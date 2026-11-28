@@ -36,8 +36,8 @@ $st=fn()=>(object)[
      (object)['id'=>'f2','branch'=>'merkez','patient'=>'p1','kind'=>'Aşı','title'=>'İç - Dış Parazit','vaccine'=>'v1','date'=>'2026-11-04','done'=>'2026-11-16','status'=>'Tamamlandı'],
      // karma: yenilenmez
      (object)['id'=>'f3','branch'=>'merkez','patient'=>'p1','kind'=>'Aşı','title'=>'Karma 1 Aşısı','vaccine'=>'v2','date'=>'2026-09-11','done'=>'2026-09-12','status'=>'Tamamlandı'],
-     // kuduz: kimliksiz aktarıldı, ada göre (kedi tanımı 1 yıl) → 23.11.2026 + 1 yıl
-     (object)['id'=>'f4','branch'=>'merkez','patient'=>'p1','kind'=>'Aşı','title'=>'kuduz  aşısı','vaccine'=>'','date'=>'2026-11-23','done'=>'2026-11-23','status'=>'Tamamlandı'],
+     // kuduz: kimliksiz aktarıldı, kayıtta yanlış '1 Gün' var; Aşı Listesi geçerli (kedi tanımı 1 yıl) → 23.11.2026 + 1 yıl
+     (object)['id'=>'f4','branch'=>'merkez','patient'=>'p1','kind'=>'Aşı','title'=>'kuduz  aşısı','vaccine'=>'','date'=>'2026-11-23','done'=>'2026-11-23','status'=>'Tamamlandı','renewEvery'=>'1','renewUnit'=>'Gün'],
      // köpek kuduz: ada göre köpek tanımı (6 ay); zaten planlı devamı var → eklenmez
      (object)['id'=>'f5','branch'=>'merkez','patient'=>'p3','kind'=>'Aşı','title'=>'Kuduz Aşısı','vaccine'=>'','date'=>'2026-06-01','done'=>'2026-06-01','status'=>'Tamamlandı'],
      (object)['id'=>'f6','branch'=>'merkez','patient'=>'p3','kind'=>'Aşı','title'=>'Kuduz Aşısı','vaccine'=>'','date'=>'2026-12-01','status'=>'Planlandı'],
@@ -45,7 +45,7 @@ $st=fn()=>(object)[
      (object)['id'=>'f7','branch'=>'merkez','patient'=>'p2','kind'=>'Aşı','title'=>'İç - Dış Parazit','vaccine'=>'v1','date'=>'2026-10-01','done'=>'2026-10-01','status'=>'Tamamlandı'],
      (object)['id'=>'f8','branch'=>'merkez','patient'=>'p3','kind'=>'Aşı','title'=>'İç - Dış Parazit','vaccine'=>'v1','date'=>'2023-01-01','done'=>'2023-01-01','status'=>'Tamamlandı'],
      (object)['id'=>'f9','branch'=>'merkez','patient'=>'p3','kind'=>'Aşı','title'=>'Karma 1 Aşısı','vaccine'=>'v2','date'=>'2026-01-01','status'=>'İptal'],
-     // sihirbazdan kayıtlı aralık (kayıt > liste): 3 hafta
+     // listede olmayan aşı: kayıttaki aralık (sihirbaz) kullanılır: 3 hafta
      (object)['id'=>'f10','branch'=>'merkez','patient'=>'p3','kind'=>'Aşı','title'=>'Özel','date'=>'2026-11-20','done'=>'2026-11-20','status'=>'Tamamlandı','renewEvery'=>'3','renewUnit'=>'Hafta'],
   ]];
 $plan=VaccineContinuation::plan($st(),$today);

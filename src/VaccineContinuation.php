@@ -97,18 +97,16 @@ final class VaccineContinuation
             if ($planned) continue;
             $patient = $patients[$last->patient ?? ''] ?? null;
             if (!$patient || ($patient->status ?? '') === 'Pasif' || !empty($patient->deceased)) continue;
-            // Aralık: kayıttaki aralık (sihirbazdan) > Aşı Listesi kimliği > aynı adlı tanım (hastanın türüne uygun olan önce)
+            // Aralık: Aşı Listesi geçerlidir (kimlik > aynı adlı tanım, hastanın türüne uygun olan önce); kayıttaki aralık yalnız listede eşleşme yoksa.
             $every = 0; $unit = '';
-            if (isset($last->renewEvery) && (string)$last->renewEvery !== '') { $every = (int)$last->renewEvery; $unit = (string)($last->renewUnit ?? ''); }
-            else {
-                $cat = $catalogById[$last->vaccine ?? ''] ?? null;
-                if (!$cat) {
-                    $same = $catalogByName[($last->branch ?? '').'|'.self::key((string)($last->title ?? ''))] ?? [];
-                    usort($same, static fn($a, $b) => (int)(self::key((string)($b->species ?? '')) === self::key((string)($patient->species ?? ''))) <=> (int)(self::key((string)($a->species ?? '')) === self::key((string)($patient->species ?? ''))));
-                    $cat = $same[0] ?? null;
-                }
-                if ($cat) { $every = (int)($cat->renewEvery ?? 0); $unit = (string)($cat->renewUnit ?? ''); }
+            $cat = $catalogById[$last->vaccine ?? ''] ?? null;
+            if (!$cat) {
+                $same = $catalogByName[($last->branch ?? '').'|'.self::key((string)($last->title ?? ''))] ?? [];
+                usort($same, static fn($a, $b) => (int)(self::key((string)($b->species ?? '')) === self::key((string)($patient->species ?? ''))) <=> (int)(self::key((string)($a->species ?? '')) === self::key((string)($patient->species ?? ''))));
+                $cat = $same[0] ?? null;
             }
+            if ($cat && (string)($cat->renewEvery ?? '') !== '') { $every = (int)$cat->renewEvery; $unit = (string)($cat->renewUnit ?? ''); }
+            elseif (isset($last->renewEvery) && (string)$last->renewEvery !== '') { $every = (int)$last->renewEvery; $unit = (string)($last->renewUnit ?? ''); }
             $next = self::next((string)$last->done, $every, $unit);
             if ($next === '') continue;
             if ($next < $stale) { $skippedOld++; continue; }
