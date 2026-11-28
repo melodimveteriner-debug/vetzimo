@@ -1659,3 +1659,5 @@ td.dealer-message-body{min-width:16em;max-width:28em;font-size:.88rem}td.dealer-
 .tb-del.armed{background:#b3261e;color:#fff;border-color:#b3261e}
 .tb-card:has(.tb-del)>strong{padding-right:54px}
 .ox-retention{display:block;margin-top:6px;opacity:.7;font-size:.78rem}
+
+.consent-grid{align-items:start}.consent-record{gap:6px;align-content:start}.consent-record>label{display:grid;gap:4px}.consent-record-note{color:var(--muted);font-size:.8rem;line-height:1.4}.consent-record-add{display:flex!important;flex-flow:row wrap;gap:6px;align-items:center}.consent-record-add .button{width:auto;flex:0 0 auto}

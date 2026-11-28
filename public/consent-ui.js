@@ -148,6 +148,20 @@ export function mountConsents(root, api) {
     record.append(el("option", tr("Bağlı kayıt yok"), {value: ""}));
     for (const r of records) record.append(el("option", r.label, {value: r.type + ":" + r.id, selected: ui.draft.record === r.type + ":" + r.id}));
     recordLabel.append(el("span", tr("İlgili kayıt")), record);
+    // İlgili kayıt listesi hastanın Ameliyat ve Yatış/Konaklama kayıtlarından gelir; boşsa nereden ekleneceği gösterilir.
+    const recordBox = el("div", "", {className: "consent-field consent-record"});
+    const recordNote = el("small", tr(records.length ? "Liste, hastanın Ameliyat ve Yatış/Konaklama kayıtlarından gelir." : "Bu hastanın ameliyat veya yatış kaydı yok. Liste, Ameliyat ve Yatış/Konaklama kayıtlarından gelir."), {className: "consent-record-note"});
+    recordBox.append(recordLabel, recordNote);
+    if (!records.length && api.addRecord) {
+      const links = el("div", "", {className: "consent-record-add"});
+      for (const [coll, label] of [["surgeries", "Ameliyat ekle"], ["stays", "Yatış ekle"]]) {
+        if (!api.addRecord(coll)) continue;
+        const b = el("button", "+ " + tr(label), {type: "button", className: "button small"});
+        b.dataset.edit = coll; b.dataset.patient = p.id;
+        links.append(b);
+      }
+      if (links.childNodes.length) recordBox.append(links);
+    }
     const titleLabel = el("label", "", {className: "consent-field wide"});
     const title = el("input", "", {maxLength: 200, required: true, value: ui.draft.title});
     titleLabel.append(el("span", tr("Başlık")), title);
@@ -175,7 +189,7 @@ export function mountConsents(root, api) {
     body.addEventListener("input", () => { ui.draft.body = body.value; });
     if (!ui.draft.body && ui.draft.template) fill();
     const grid = el("div", "", {className: "consent-grid"});
-    grid.append(templateLabel, recordLabel, titleLabel, bodyLabel);
+    grid.append(templateLabel, recordBox, titleLabel, bodyLabel);
     const hint = el("p", tr("Metni gönderebilmeden önce düzenleyebilirsiniz. Gönderildikten sonra metin mühürlenir ve değiştirilemez."), {className: "consent-hint"});
     const error = el("p", "", {className: "form-error", role: "alert"});
     // İmza yöntemi: SMS / WhatsApp / e-posta bağlantısı (hesapsız), klinikte bu cihazda, yüz yüze (kimlik doğrulanarak) veya hasta sahibi portalı.
