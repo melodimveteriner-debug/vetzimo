@@ -24,7 +24,7 @@
   let seq = 0;
 
   function enhance(sel) {
-    if (sel.dataset.vzSs || sel.multiple || sel.size > 1 || sel.dataset.noSearch !== undefined || sel.closest("[data-no-search]")) return;
+    if (sel.dataset.vzSs || sel.multiple || sel.size > 1 || sel.dataset.noSearch !== undefined || sel.closest("[data-no-search],header,.topbar,[role=banner],.vetzimo-language") || /lang|locale|theme|branch/i.test(sel.id + " " + sel.className)) return;
     if (sel.options.length < MIN) return;
     sel.dataset.vzSs = "1";
     addCss();
