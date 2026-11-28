@@ -77,7 +77,7 @@ final class HomeVisitPages
         http_response_code($code);
         $classes=trim(($notificationSkin?'notification-center ':'').(self::$clinicPanel?'clinic-visit-panel':'').($surface?'visit-surface':''));
         echo '<!doctype html><html lang="tr"'.($palette!==''?' data-theme="'.self::e($palette).'" class="'.$classes.'"':'').'><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'.
-            '<title>'.self::e($title).' · VetZimo</title><link rel="icon" href="/favicon.ico?v=51" type="image/x-icon"><link rel="stylesheet" href="/home-visits.css?v=69"><script src="/visit-live-map.js?v=1" defer></script><script src="/home-visits.js?v=63" defer></script>'.
+            '<title>'.self::e($title).' · VetZimo</title><link rel="icon" href="/favicon.ico?v=51" type="image/x-icon"><link rel="stylesheet" href="/home-visits.css?v=70"><script src="/visit-live-map.js?v=1" defer></script><script src="/home-visits.js?v=63" defer></script><script src="/select-search.js?v=2" defer></script>'.
             ($palette!==''?'<link rel="stylesheet" href="/themes.css?v=20261126-r9">':'').
             ($surface?'<link rel="stylesheet" href="/surface-themes.css?v=20261126-r5">':'').
             ($notificationSkin?'<link rel="stylesheet" href="/notification-center.css?v=53">':'').
@@ -910,6 +910,16 @@ final class HomeVisitPages
                     'Tahsilatı doğrula ve kasaya işle');
             }
             $html.='</section>';
+        }
+        if ($manager&&in_array($status,['new','review','quoted','revision'],true)) {
+            $methods=array_intersect_key(HomeVisit::METHODS,array_flip($settings['methods']?:['clinic']));
+            $guess=$q?(int)$q['total']:$settings['travel']+array_sum(array_column($visit['services'],'from'));
+            $html.='<section class="vis-confirm"><h2>Görüşüldü, onaylandı</h2><p>Hasta sahibiyle telefonda görüşüp tutar ve ödeme yönteminde anlaştıysanız teklif onayını beklemeden talebi onaylayın. Talep planlamaya geçer (havalede ödeme beklenir).</p>'.
+                self::form(self::version($row,'confirm').
+                    self::field('amount','Kararlaştırılan toplam (TL, KDV dahil)',$guess>0?HomeVisit::decimal($guess):'','text',true).
+                    self::select('method','Ödeme yöntemi',$methods,count($methods)===1?array_key_first($methods):'',true).
+                    self::memo('confirm_note','Görüşme notu (isteğe bağlı)').
+                    self::box('phone_consent','Hasta sahibiyle görüşüldü; hizmet, tutar ve ödeme yöntemini onayladı.',false,true),'✓ Görüşüldü, onaylandı').'</section>';
         }
         if ($manager&&in_array($status,['new','review','quoted','revision'],true)) {
             $fields=self::version($row,'quote');

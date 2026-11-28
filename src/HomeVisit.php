@@ -628,6 +628,13 @@ final class HomeVisit
                     default=>null,
                 };
             }
+            // "Görüşüldü, onaylandı": yetkili (bayi / şube yöneticisi) hasta sahibiyle telefonda görüşüp tutarı ve ödeme
+            // yöntemini kararlaştırdıysa teklif onayı beklenmez; teklif kaydı ve ödeme kaydı birlikte oluşur, başvuru
+            // planlamaya (havalede ödeme beklemeye) geçer.
+            if (!$owner && $manager && $action==='confirm') {
+                $next=in_array($status,['new','review','quoted','revision'],true)?$this->confirm($row,$quote,$settings,$post,$by):null;
+                if ($next) $detail=['message'=>'Hasta sahibiyle görüşüldü, talep onaylandı.'];
+            }
             if (!$owner && $action==='record' && in_array($status,['started','completed'],true) && $row['patient_id']!=='') {
                 $detail=$this->clinicalRecord($row,$actor,$post);
                 $next=$status;
@@ -783,6 +790,33 @@ final class HomeVisit
         $this->web->query('INSERT INTO clinic_visit_quote(visit_id,version,details,total,valid_until,created_by) VALUES(?,?,?,?,?,?)',
             [$row['id'],($quotes[0]['version']??0)+1,WebBuilder::json($details),$total,gmdate('Y-m-d H:i:s',time()+86400*$days),$author]);
         return 'quoted';
+    }
+
+    private function confirm(array $row,?array $quote,array $settings,array $post,string $author): string
+    {
+        if (($post['phone_consent']??'')!=='yes') throw new RuntimeException('Hasta sahibiyle görüşüldüğünü ve onay alındığını işaretleyin.',422);
+        $methods=$settings['methods']?:['clinic'];
+        $method=self::text($post['method']??'',24);
+        if (!in_array($method,$methods,true)) throw new RuntimeException('Kararlaştırılan ödeme yöntemini seçin.',422);
+        $total=self::settingsAmount($post,'amount','Toplam tutar');
+        if ($total<=0||$total>1_000_000_000) throw new RuntimeException('Kararlaştırılan toplam tutarı girin.',422);
+        $visit=$this->decode($row['snapshot']);
+        $lines=[];$sum=0;
+        foreach ($visit['services'] as $service) { $amount=max(0,(int)($service['from']??0)); $lines[]=['label'=>$service['label'],'amount'=>$amount,'quantity'=>1]; $sum+=$amount; }
+        $travel=max(0,(int)$settings['travel']);
+        $diff=$total-($sum+$travel);
+        $details=['lines'=>$lines,'travel'=>$travel,'transfer'=>0,'extras'=>max($diff,0),'discount'=>max(-$diff,0),'tax'=>0];
+        $details['subtotal']=$sum+$travel+$details['extras'];
+        if ($details['discount']>$details['subtotal']) { $details['travel']=0;$details['discount']=0;$details['extras']=0;$details['lines']=[['label'=>'Evde hizmet (telefonda kararlaştırılan)','amount'=>$total,'quantity'=>1]];$details['subtotal']=$total; }
+        $details['note']=trim('Telefonda görüşülerek onaylandı. '.self::text($post['confirm_note']??'',600));
+        $version=((int)($quote['version']??0))+1;
+        $this->web->query('INSERT INTO clinic_visit_quote(visit_id,version,details,total,valid_until,created_by) VALUES(?,?,?,?,?,?)',
+            [$row['id'],$version,WebBuilder::json($details),$total,gmdate('Y-m-d H:i:s',time()+86400*3),$author]);
+        $this->web->query('DELETE FROM clinic_visit_payment WHERE visit_id=? AND status<>\'paid\'',[$row['id']]);
+        $dest=$method==='iban'?$this->encode(['iban'=>$settings['iban'],'bank'=>$settings['bank'],'holder'=>$settings['holder']]):null;
+        $this->web->query('INSERT INTO clinic_visit_payment(visit_id,quote_version,method,status,total,destination) VALUES(?,?,?,?,?,?)',
+            [$row['id'],$version,$method,$method==='iban'?'pending':'onsite',$total,$dest]);
+        return $method==='iban'?'payment':'planning';
     }
 
     private function assign(array $row,array $settings,array $post,array $actor): string

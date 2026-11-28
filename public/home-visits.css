@@ -107,3 +107,6 @@ html:has(.visit-embedded){background:transparent;color:var(--visit-ink,#20352c)}
 [data-mode][hidden]{display:none!important}
 .vis-mode label{flex:1 1 220px;justify-content:flex-start;min-height:0}
 .vis-mode input[type=radio]{width:20px!important;height:20px!important;min-height:0!important;margin:0;padding:0;flex:0 0 20px;accent-color:var(--accent,#6d5df5)}
+/* Görüşüldü, onaylandı */
+.vis-confirm{border:2px solid color-mix(in srgb,#16a34a 45%,transparent);border-radius:18px;background:color-mix(in srgb,#16a34a 6%,var(--paper,#fff))}
+.vis-confirm button[type=submit]{background:#15803d;border-color:#15803d;color:#fff}

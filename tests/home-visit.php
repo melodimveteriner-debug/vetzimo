@@ -9,7 +9,8 @@ function rejected(string $text,callable $callback): void { try{$callback();}catc
 if (($argv[1] ?? '')==='child') {
     $db=Database::connect(getenv('VETNET_TEST_DSN'),'root','');
     $v=new HomeVisit($db,['rateSecret'=>str_repeat('r',32),'encryptionKey'=>base64_encode(str_repeat('k',32)),'origin'=>'https://example.test']);
-    try { $v->staffRequest($argv[2],json_decode($argv[3],true),json_decode($argv[4],true)); echo 'S'; } catch (RuntimeException $e) { echo 'E'.$e->getCode(); }
+    try { if (($argv[5] ?? '')==='confirm') $v->change(['id'=>$argv[2],'partner_id'=>json_decode($argv[3],true)['partner_id']],json_decode($argv[3],true),json_decode($argv[4],true),false);
+        else $v->staffRequest($argv[2],json_decode($argv[3],true),json_decode($argv[4],true)); echo 'S'; } catch (RuntimeException $e) { echo 'E'.$e->getCode(); }
     exit(0);
 }
 $db=Database::connect(getenv('VETNET_TEST_DSN'),'root','');
@@ -67,5 +68,18 @@ $same=$staffPost(['mode'=>'external','name'=>'Eş Zaman','phone'=>'05551000092',
 $procs=[];$pp=[];for($k=0;$k<5;$k++)$procs[]=proc_open([PHP_BINARY,__FILE__,'child',$partner,json_encode($actor),json_encode($same)],[1=>['pipe','w'],2=>['pipe','w']],$pp[$k],null,['VETNET_TEST_DSN'=>getenv('VETNET_TEST_DSN')]);
 $outs=[];foreach($procs as $k=>$pr){$outs[]=stream_get_contents($pp[$k][1]);$err=stream_get_contents($pp[$k][2]);proc_close($pr);ok($err==='','Alt süreç: '.$err);}
 ok(count(array_filter($outs,fn($o)=>$o==='S'))===1,'Eşzamanlı aynı talep birden fazla kaydedildi: '.implode(',',$outs));
+// "Görüşüldü, onaylandı": teklif beklemeden planlamaya; onaysız/yetkisiz reddedilir; 4 eşzamanlı onaydan yalnız biri işler.
+$rev=fn($id)=>(int)$db->query("SELECT revision FROM clinic_visit_request WHERE id='$id'")->fetchColumn();
+rejected('görüşüldüğünü',fn()=>$visits->change(['id'=>$reg,'partner_id'=>$partner],$actor,['action'=>'confirm','revision'=>$rev($reg),'amount'=>'750','method'=>'clinic'],false));
+$cpost=['action'=>'confirm','revision'=>$rev($reg),'amount'=>'750,50','method'=>array_key_first(array_flip($visits->settings($partner)['methods'] ?: ['clinic'])) ?? 'clinic','phone_consent'=>'yes'];
+$cpost['method']=($visits->settings($partner)['methods'] ?: ['clinic'])[0];
+rejected('yetkiniz yok',fn()=>$visits->change(['id'=>$reg,'partner_id'=>$partner],$staff,$cpost,false));
+$procs=[];$pp=[];for($k=0;$k<4;$k++)$procs[]=proc_open([PHP_BINARY,__FILE__,'child',$reg,json_encode($actor),json_encode($cpost),'confirm'],[1=>['pipe','w'],2=>['pipe','w']],$pp[$k],null,['VETNET_TEST_DSN'=>getenv('VETNET_TEST_DSN')]);
+$outs=[];foreach($procs as $k=>$pr){$outs[]=stream_get_contents($pp[$k][1]);$err=stream_get_contents($pp[$k][2]);proc_close($pr);ok($err==='','Alt süreç: '.$err);}
+ok(count(array_filter($outs,fn($o)=>$o==='S'))===1,'Eşzamanlı onay birden fazla işlendi: '.implode(',',$outs));
+$st=$db->query("SELECT r.status,p.total,p.method FROM clinic_visit_request r JOIN clinic_visit_payment p ON p.visit_id=r.id WHERE r.id='$reg'")->fetch();
+ok(in_array($st['status'],['planning','payment'],true) && (int)$st['total']===75050,'Onay sonrası durum/tutar yanlış: '.json_encode($st));
+ok((int)$db->query("SELECT COUNT(*) FROM clinic_visit_quote WHERE visit_id='$reg'")->fetchColumn()===1,'Onayda tek teklif kaydı oluşmalı');
+echo "PASS Görüşüldü, onaylandı: planlamaya geçiş, tutar, yetki, eşzamanlı tek onay\n";
 echo "PASS Telefonla gelen evde hizmet talebi: kayıtlı/dış hasta, harita noktası, yetki, eşzamanlı tekil kayıt\n";
 echo "PASS Evde Hizmet başvurusu: hasta sahibinin kendi hayvanı, başka sahibin hayvanı reddi, ziyaretçi başvurusu, hafif doğrulama durumu\n";
