@@ -1187,3 +1187,26 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 .vz-disc-dialog .form-error{padding:0 20px;margin:6px 0 0}
 .vz-disc-dialog footer{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px 18px}
 @media (max-width:560px){.vz-disc-row{grid-template-columns:auto minmax(0,1fr)}.vz-disc-num{grid-column:2;text-align:start}}
+/* Kayıtlı satış düzeltme: kalemler kilitli */
+.sl-main.vz-locked{opacity:.72;pointer-events:none;filter:saturate(.7)}
+.vz-fixnote{display:flex;gap:8px;align-items:flex-start;margin:0 0 6px;padding:10px 12px;border-radius:12px;background:var(--soft,#f3f0ff);color:var(--ink,#2a2350);font-size:.86rem;line-height:1.4}
+.vz-fixnote svg{flex:0 0 auto;margin-top:2px}
+.sl-main.vz-locked [name=privateNotes]{pointer-events:auto}
+/* Ana sayfa randevu satırı (telefon): ad tam genişlikte, durum rozeti adın altında, işlem düğmeleri sağda */
+@media (max-width:640px){
+ .kv-dashboard .kv-work-card .agenda-line:has(>time){grid-template-columns:max-content minmax(0,1fr) auto auto;column-gap:8px;row-gap:3px;align-items:center}
+ .kv-dashboard .kv-work-card .agenda-line:has(>time)>.avatar{display:none}
+ .kv-dashboard .kv-work-card .agenda-line:has(>time)>time{grid-row:1/span 2;align-self:center}
+ .kv-dashboard .kv-work-card .agenda-line:has(>time)>.row-actions{display:contents}
+ .kv-dashboard .kv-work-card .agenda-line:has(>time)>.row-actions>.badge{grid-column:2;grid-row:2;justify-self:start;font-size:.72rem}
+ .kv-dashboard .kv-work-card .agenda-line:has(>time) .agenda-who{grid-column:2;grid-row:1;overflow-wrap:normal;word-break:normal;white-space:normal;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+ .kv-dashboard .kv-work-card .agenda-line:has(>time) .agenda-who small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
+/* Hasta kayıt kartı ve aşı satırı: köşede düzenle / sil */
+.pr-item{position:relative}
+.pr-acts{display:flex;gap:6px;align-self:flex-start;margin-left:auto}
+.pr-act,.vz-vac-act{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:10px;border:1px solid var(--line,#e3ddf5);background:var(--paper,#fff);color:var(--ink,#3b3363);cursor:pointer;padding:0}
+.pr-act:hover,.vz-vac-act:hover{border-color:var(--accent,#6d5df5);color:var(--accent,#6d5df5)}
+.pr-act.danger,.vz-vac-act.danger{color:#b4234a;border-color:#f3c4d1}
+.pr-act.danger:hover,.vz-vac-act.danger:hover{background:#fdebef;color:#8c1c3b}
+@media (max-width:560px){.pr-act,.vz-vac-act{width:32px;height:32px}}

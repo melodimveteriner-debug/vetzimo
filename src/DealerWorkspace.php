@@ -119,6 +119,14 @@ final class DealerWorkspace
                             ->execute([$actor['partner_id'],$row->branch,$type,$row->id,$row->date,$amount,$actor['account_id']]);
                     }
                 }
+                // Satış/tahsilat bilgi düzeltmesi (müşteri, ödeme yöntemi, not): tutar değişmez; kim, ne zaman denetim kaydına yazılır.
+                foreach(['sales','collections'] as $type) {
+                    $before=array_column($original['state']->$type ?? [],null,'id');
+                    foreach($state->$type ?? [] as $row) if(isset($before[$row->id]) && $before[$row->id]!=$row) {
+                        $this->database->prepare('INSERT INTO clinic_audit(partner_id,account_id,action,revision) VALUES (?,?,?,?)')->execute([$actor['partner_id'],$actor['account_id'],$type.'.corrected',$result]);
+                        break;
+                    }
+                }
                 $previousCash=array_column($original['state']->expenses??[],null,'id');
                 foreach ($state->expenses??[] as $row) {
                     $old=$previousCash[$row->id]??null;
@@ -145,7 +153,7 @@ final class DealerWorkspace
         $collection = $input->collection ?? null;
         $id = $input->id ?? null;
         $revision = $input->revision ?? null;
-        if (!is_string($collection) || (!isset(ClinicAccess::DELETE_GRANTS[$collection]) && $collection!=='tasks') || !is_string($id) ||
+        if (!is_string($collection) || (!isset(ClinicAccess::DELETE_GRANTS[$collection]) && !in_array($collection,['tasks','followups'],true)) || !is_string($id) ||
             !preg_match('/\A[A-Za-z0-9_-]{1,80}\z/D', $id) || !is_int($revision) || $revision < 1 ||
             ($input->confirm ?? null) !== true) {
             throw new RuntimeException('Silinecek kaydı ve silme onayını kontrol edin.',422);

@@ -38,6 +38,10 @@ final class ClinicOperationDeletion
             case 'tasks':
                 if (!in_array($row->status ?? '',['Tamamlandı','Arşiv'],true)) throw new RuntimeException('Yalnız tamamlanan görev silinebilir.',422);
                 break;
+            case 'followups':
+                if (($row->vaccineLot ?? '')!=='') throw new RuntimeException('Stoktan düşülmüş aşı uygulaması silinemez. Önce kaydı "Planlandı" yapın (stok geri döner), sonra silin.',422);
+                VaccineContinuation::suppress($state,$row);
+                break;
             case 'templates':
                 foreach ($state->messages??[] as $draft) {
                     if (($draft->template??'')===$row->id) unset($draft->template);

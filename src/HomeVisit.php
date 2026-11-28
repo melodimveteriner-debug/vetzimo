@@ -309,6 +309,91 @@ final class HomeVisit
         });
     }
 
+    /**
+     * Klinikten elle başvuru (telefonla arayan hasta sahibi): kayıtlı hasta sahibinin telefonu + hayvan adıyla ya da
+     * "dış hasta" olarak ad/telefon/hayvan bilgisiyle. Başvurular listesine, takvime ve haritaya düşer. Yetki: evde hizmet
+     * yazma yetkisi olan personel (bayi, şube yöneticisi, evde hizmet personeli). Aynı başvuru iki kez kaydedilmez.
+     */
+    public function staffRequest(string $partner,array $actor,array $post): string
+    {
+        return $this->web->transaction(function() use($partner,$actor,$post) {
+            $this->lock($partner);
+            $settings=$this->settings($partner);
+            // Web/portal başvurusu kapalı olsa da klinik telefonla gelen talebi girebilir; paket evde hizmeti içermeli.
+            if (!$this->entitled($partner)) throw new RuntimeException('Evde hizmet paketinizde yok.',403);
+            if (!$this->staffAllowed($actor,$settings,true)) throw new RuntimeException('Evde hizmet başvurusu eklemek için yetkiniz yok.',403);
+            if (($post['phone_consent']??'')!=='yes') throw new RuntimeException('Hasta sahibinin telefonda bilgilendirildiğini ve adresi doğruladığını onaylayın.',422);
+            $state=$this->branchesOnly($partner) ?? $this->workspace($partner)['state'];
+            $branch=self::text($post['branch']??'',80);
+            $branches=array_values(array_filter($state->branches??[],static fn($row)=>($row->status??'')!=='Pasif'));
+            if ($branch==='' && count($branches)===1) $branch=$branches[0]->id;
+            if ($actor['role']!=='dealer') $branch=(string)($actor['branch_id']??'');
+            if (!($location=ClinicAccess::branch($state,$branch))) throw new RuntimeException('Etkin şubeyi seçin.',422);
+            $recordBranch=($location->sharedWith??'')?:$branch;
+            $customerId='';$patientId='';
+            $mode=($post['mode']??'')==='registered'?'registered':'external';
+            if ($mode==='registered') {
+                $phone=WebBuilder::phone(self::text($post['owner_phone']??'',35,true));
+                if (!$phone) throw new RuntimeException('Hasta sahibinin telefonunu doğru girin.',422);
+                $tail=substr(preg_replace('/\D/','',$phone),-10);
+                $q=$this->web->query("SELECT r.record_id,r.record_data FROM clinic_record r JOIN clinic_record_set s ON s.id=r.set_id
+                    WHERE s.workspace_id=? AND r.collection='clients' AND r.branch_id=? AND REPLACE(REPLACE(REPLACE(JSON_VALUE(r.record_data,'$.phone'),' ',''),'-',''),'+','') LIKE ? LIMIT 5",
+                    ['partner:'.$partner,$recordBranch,'%'.$tail]);
+                $clients=$q->fetchAll();
+                if (count($clients)!==1) throw new RuntimeException(count($clients)?'Bu telefon birden fazla hasta sahibinde kayıtlı; dış hasta olarak girin.':'Bu telefonla kayıtlı hasta sahibi bulunamadı. "Dış hasta" seçin.',422);
+                $client=json_decode((string)$clients[0]['record_data'],true) ?: [];
+                $customerId=(string)$clients[0]['record_id'];
+                $pets=$this->web->query("SELECT r.record_id,r.record_data FROM clinic_record r JOIN clinic_record_set s ON s.id=r.set_id
+                    WHERE s.workspace_id=? AND r.collection='patients' AND r.owner_id=? LIMIT 50",['partner:'.$partner,$customerId])->fetchAll();
+                $want=mb_strtolower(trim(self::text($post['owner_animal']??'',80)),'UTF-8');
+                $match=array_values(array_filter($pets,static function($r) use($want) {
+                    $p=json_decode((string)$r['record_data'],true) ?: [];
+                    return ($p['status']??'')!=='Pasif' && empty($p['deceased']) && ($want==='' || mb_strtolower(trim((string)($p['name']??'')),'UTF-8')===$want);
+                }));
+                if (count($match)!==1) throw new RuntimeException($match?'Hasta sahibinin birden fazla hayvanı var; hayvan adını yazın.':'Bu hasta sahibinde bu adla aktif hayvan bulunamadı.',422);
+                $patient=json_decode((string)$match[0]['record_data'],true) ?: [];
+                $patientId=(string)$match[0]['record_id'];
+                $contact=['name'=>(string)($client['name']??''),'phone'=>$phone,'animal'=>(string)($patient['name']??''),'species'=>(string)($patient['species']??'')];
+                $contact['email']=filter_var($client['email']??'',FILTER_VALIDATE_EMAIL)?(string)$client['email']:'';
+            } else {
+                foreach (['name','phone','animal','species'] as $field) $contact[$field]=self::text($post[$field]??null,160,true);
+                $contact['phone']=WebBuilder::phone($contact['phone']);
+                if (!$contact['phone']) throw new RuntimeException('Telefon geçersiz.',422);
+                $contact['email']=self::text($post['email']??'',250);
+                if ($contact['email']!=='' && !filter_var($contact['email'],FILTER_VALIDATE_EMAIL)) throw new RuntimeException('Geçerli bir e-posta girin.',422);
+            }
+            $address=$this->address($post,$settings);
+            $date=self::text($post['date']??'',10,true);
+            $from=self::time($date,self::text($post['from']??'',5,true));
+            $to=self::time($date,self::text($post['to']??'',5,true));
+            if ($to<=$from||$from<new DateTimeImmutable('today',new DateTimeZone('Europe/Istanbul'))||$from>new DateTimeImmutable('+90 days')) throw new RuntimeException('Bugünden itibaren 90 gün içinde geçerli bir saat aralığı seçin.',422);
+            $ids=$post['services']??[];
+            if (!is_array($ids)||!$ids||count($ids)>12) throw new RuntimeException('En az bir, en fazla 12 hizmet seçin.',422);
+            $services=[];
+            foreach ($ids as $id) {
+                $id=self::text($id,32,true);
+                $service=$settings['services'][$id]??[];
+                if (empty($service['active'])) throw new RuntimeException('Seçilen hizmet etkin değil.',422);
+                $services[$id]=$service;
+            }
+            $notes=self::text($post['notes']??null,1800);
+            $selected=array_keys($services);sort($selected);
+            $digest=hash_hmac('sha256',WebBuilder::json([$contact['phone'],$patientId?:$contact['animal'],$date,$from->format('H:i'),$to->format('H:i'),
+                $selected,$address['region'],$address['address']]),$this->config['rateSecret']);
+            if ($this->web->query('SELECT id FROM clinic_visit_request WHERE partner_id=? AND request_hash=?',[$partner,$digest])->fetchColumn()) {
+                throw new RuntimeException('Aynı başvuru daha önce kaydedilmiş.',409);
+            }
+            $id=bin2hex(random_bytes(16));
+            $snapshot=$contact+['location'=>$address,'services'=>$services,'date'=>$date,'from'=>$from->format('H:i'),'to'=>$to->format('H:i'),
+                'notes'=>$notes,'source'=>'Telefon (klinik elle girdi)','enteredBy'=>(string)($actor['name']??''),'external'=>$mode==='external',
+                'consent_at'=>gmdate('c'),'privacy_hash'=>hash('sha256',(string)$settings['privacy'])];
+            $this->web->query('INSERT INTO clinic_visit_request(id,partner_id,branch_id,customer_id,patient_id,status,snapshot,request_hash,token_hash,token_expires)
+                VALUES(?,?,?,?,?,?,?,?,?,?)',[$id,$partner,$branch,$customerId,$patientId,'new',$this->encode($snapshot),$digest,null,null]);
+            $this->event(['id'=>$id,'partner_id'=>$partner],1,'new',(string)$actor['account_id'],'request','clinic');
+            return $id;
+        });
+    }
+
     public function saveSettings(array $actor,array $post): void
     {
         if ($actor['role']!=='dealer') throw new RuntimeException('Bayi yöneticisi yetkisi gerekli.',403);

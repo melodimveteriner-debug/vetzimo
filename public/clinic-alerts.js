@@ -2,7 +2,7 @@
 // Yeni uyarı gelince kart düşer (önemli olanlar kapatılana kadar kalır); "Tamamlandı" ya da "Aç" ile işlem yapılan uyarı
 // kişi bazında listeden kalkar. Okunan mesaj ve çözülen işler sunucuda kendiliğinden düşer.
 const STYLE = "/clinic-alerts.css?v=2";
-const ICON = {daily: "📋", pregnancy: "🍼", inbox: "💬", permit: "🛡", job: "⚠", phone: "📱", web: "🌐", subscription: "⏳", device: "🧪", family: "📷", reset: "🔑", stay: "🛏"};
+const ICON = {daily: "📋", pregnancy: "🍼", inbox: "💬", permit: "🛡", job: "⚠", phone: "📱", web: "🌐", subscription: "⏳", device: "🧪", family: "📷", reset: "🔑", stay: "🛏", task: "✅"};
 let dailyEditable = false, api, scope, tr = s => s, onChange = () => {}, items = [], seen = new Set(), timer = 0, stack, started = false;
 
 const h = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -38,6 +38,11 @@ async function chime(kind) {
     }
     pendingTone = "";
   } catch {}
+}
+// Görev ataması sesli de okunur (tarayıcının kendi konuşma motoru; ücretsiz, çevrimdışı çalışabilir). Ses kapalıysa okunmaz.
+function speak(text) {
+  if (!soundOn() || !("speechSynthesis" in window) || !text) return;
+  try { const u = new SpeechSynthesisUtterance(text.slice(0, 220)); u.lang = document.documentElement.lang || "tr-TR"; u.rate = 1; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {}
 }
 const unlock = () => { if (pendingTone) chime(pendingTone); else if (audio?.state === "suspended") audio.resume().catch(() => {}); };
 document.addEventListener("pointerup", unlock, {passive: true});
@@ -78,6 +83,8 @@ function set(list, toastNew) {
     const rank = i => i.kind === "daily" ? "daily" : i.tone;
     const order = ["danger", "warn", "daily", "info", "ok"];
     chime(shown.map(rank).sort((a, b) => order.indexOf(a) - order.indexOf(b))[0]);
+    const task = shown.find(i => i.kind === "task");
+    if (task) setTimeout(() => speak(tr(task.title) + ". " + (task.body || "")), 900);
   }
   if (!toastNew && list.some(i => i.tone === "danger")) list.filter(i => i.tone === "danger").slice(0, 2).forEach(toast);
   onChange(items.length);

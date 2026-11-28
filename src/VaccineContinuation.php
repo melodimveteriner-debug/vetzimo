@@ -89,6 +89,7 @@ final class VaccineContinuation
                 }
             }
             if (!$last) continue;
+            if (($last->noContinue ?? '') === 'Evet') continue;
             foreach ($rows as $f) {
                 if (($f->status ?? '') !== 'Tamamlandı' && empty($f->done) && (string)($f->date ?? '') >= (string)$last->done) { $planned = true; break; }
                 if ($f !== $last && ($f->status ?? '') === 'Tamamlandı' && (string)($f->done ?? '') === (string)$last->done && ($f->previousId ?? '') === $last->id) { $planned = true; break; }
@@ -116,6 +117,23 @@ final class VaccineContinuation
                 'previousId' => $last->id, 'createdAt' => $today, 'createdBy' => 'Aşı devamı (otomatik)'];
         }
         return ['units' => $units, 'add' => $add, 'skippedOld' => $skippedOld];
+    }
+
+    /**
+     * Planlı (yapılmamış) bir aşı silinince aynı aşının son yapılan dozuna "devam oluşturma" işareti konur; böylece
+     * eksik devam taraması silinen aşıyı yeniden oluşturmaz. Yeni bir doz yapılınca devamlar yine otomatik sürer.
+     */
+    public static function suppress(object $state, object $removed): void
+    {
+        if (($removed->kind ?? '') !== 'Aşı' || ($removed->status ?? '') === 'Tamamlandı' || !empty($removed->done)) return;
+        $key = self::key((string)($removed->title ?? ''));
+        $last = null;
+        foreach ($state->followups ?? [] as $f) {
+            if ($f === $removed || ($f->id ?? '') === ($removed->id ?? '') || ($f->kind ?? '') !== 'Aşı' || ($f->status ?? '') !== 'Tamamlandı') continue;
+            if (($f->branch ?? '') !== ($removed->branch ?? '') || ($f->patient ?? '') !== ($removed->patient ?? '') || self::key((string)($f->title ?? '')) !== $key) continue;
+            if (!$last || (string)($f->done ?? '') > (string)($last->done ?? '')) $last = $f;
+        }
+        if ($last) $last->noContinue = 'Evet';
     }
 
     /** Planı duruma uygular (birim düzeltmesi + yeni planlı aşılar). @return array{added:int,units:int,skippedOld:int} */

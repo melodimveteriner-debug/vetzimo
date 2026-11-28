@@ -702,3 +702,19 @@ if (mailFeedback) {
     tick(); setInterval(() => document.hidden || tick(), 15000);
   }
 })();
+// Telefonla gelen talep formu: "Kayıtlı hasta sahibi" / "Dış hasta" seçimine göre ilgili alanlar açılır ve zorunlu olur.
+(() => {
+  const form = document.querySelector("#telefon form");
+  if (!form) return;
+  const need = ["owner_phone", "name", "phone", "animal", "species"];
+  const sync = () => {
+    const mode = form.querySelector("[name=mode]:checked")?.value;
+    form.querySelectorAll("[data-mode]").forEach(box => {
+      const on = box.dataset.mode === mode;
+      box.hidden = !on;
+      box.querySelectorAll("input,select").forEach(i => { i.disabled = !on; i.required = on && need.includes(i.name); });
+    });
+  };
+  form.addEventListener("change", e => { if (e.target.name === "mode") sync(); });
+  sync();
+})();

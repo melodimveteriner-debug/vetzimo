@@ -35,7 +35,7 @@ function statusTone(event, today) {
   return event.status ? "neutral" : "";
 }
 
-export function mountPatientRecords(root, events, {openRecord, openExam, comparison} = {}) {
+export function mountPatientRecords(root, events, {openRecord, openExam, removeRecord, comparison} = {}) {
   const today = todayIso();
   const monthFmt = new Intl.DateTimeFormat(lang(), {month: "long", year: "numeric", timeZone: "UTC"});
   const dayFmt = new Intl.DateTimeFormat(lang(), {day: "2-digit", timeZone: "UTC"});
@@ -142,7 +142,14 @@ export function mountPatientRecords(root, events, {openRecord, openExam, compari
       body.append(linked);
     }
     item.append(date, dot, body);
-    if (canOpen) item.append(make("span", "›", "pr-go"));
+    // Köşe düğmeleri: düzenle (kaydı açar) ve sil (yetki varsa; aşı ve takip kayıtları).
+    const canRemove = removeRecord?.allowed(event);
+    if (canOpen || canRemove) {
+      const acts = make("div", "", "pr-acts");
+      if (canOpen) { const e = make("button", "", "pr-act"); e.type = "button"; e.title = e.ariaLabel = "Düzenle"; e.innerHTML = svg('<path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/>'); e.addEventListener("click", () => openRecord.run(event)); acts.append(e); }
+      if (canRemove) { const d = make("button", "", "pr-act danger"); d.type = "button"; d.title = d.ariaLabel = "Sil"; d.innerHTML = svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'); d.addEventListener("click", () => removeRecord.run(event)); acts.append(d); }
+      item.append(acts);
+    }
     return item;
   }
 

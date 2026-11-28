@@ -69,13 +69,37 @@ final class Finance
         }
         return $total;
     }
+    /**
+     * Kayıtlı satış/tahsilatta tutar, kalem, tarih, şube ve stok hiçbir zaman değişmez; yalnız aşağıdaki bilgi alanları
+     * düzeltilebilir (müşteri sonradan eklenir, kartla girilen ödeme nakde çevrilir vb.). Kasaya girmeyen "İndirim" ve
+     * "Borç silme" yöntemlerine geçiş ya da bunlardan çıkış yapılamaz (para hareketi doğurur).
+     */
+    private const CORRECTABLE = [
+        'sales' => ['client','patient','method','invoice','detail','publicNotes','privateNotes','clinician','updatedAt','updatedBy','correctedAt','correctedBy'],
+        'collections' => ['method','notes','updatedAt','updatedBy','correctedAt','correctedBy'],
+    ];
+    private const NON_CASH = ['İndirim','Borç silme'];
+    private static function correctable(string $key,object $old,object $new): bool
+    {
+        $strip=static function(object $row) use ($key): array { $a=(array)$row; foreach(self::CORRECTABLE[$key] as $f) unset($a[$f]); ksort($a); return $a; };
+        if($strip($old)!=$strip($new)) return false;
+        $was=in_array($old->method ?? '',self::NON_CASH,true); $now=in_array($new->method ?? '',self::NON_CASH,true);
+        if(($was||$now) && ($old->method ?? '')!==($new->method ?? '')) return false;
+        foreach(self::CORRECTABLE[$key] as $f) if(isset($new->$f) && !is_string($new->$f)) return false;
+        return mb_strlen((string)($new->method ?? ''))<=40;
+    }
     public static function validate(object $old,object $next,bool $cashCorrection=false): void
     {
         $products=self::index($next->products); $sales=self::index($next->sales); $purchases=self::index($next->purchases);
         // Financial records remain immutable. Corrections require explicit reversal flows.
         foreach(['sales','purchases','collections','payments','expenses','stockMoves'] as $key) {
             $index=self::index($next->$key);
-            foreach($old->$key as $row) if(!isset($index[$row->id])||($row!=$index[$row->id] && !($key==='expenses' && $cashCorrection))) throw new RuntimeException('Mali hareket değiştirilemez; ters kayıt işlemi gereklidir.',422);
+            foreach($old->$key as $row) {
+                if(!isset($index[$row->id])) throw new RuntimeException('Mali hareket değiştirilemez; ters kayıt işlemi gereklidir.',422);
+                if($row==$index[$row->id] || ($key==='expenses' && $cashCorrection)) continue;
+                if(isset(self::CORRECTABLE[$key]) && self::correctable($key,$row,$index[$row->id])) continue;
+                throw new RuntimeException('Mali hareket değiştirilemez; ters kayıt işlemi gereklidir.',422);
+            }
         }
         $oldSales=self::index($old->sales);
         foreach($next->sales as $sale) {

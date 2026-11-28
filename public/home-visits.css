@@ -100,3 +100,10 @@ html:has(.visit-embedded){background:transparent;color:var(--visit-ink,#20352c)}
 .vis-cta small{opacity:.9;font-size:.86rem}
 .vis-cta-off{color:inherit;background:#f6f3ff;border:1px dashed #cdbff5;box-shadow:none}
 .vis-cta-off:hover{transform:none}
+/* Telefonla gelen talep: hasta türü seçimi */
+.vis-mode{display:flex;flex-wrap:wrap;gap:10px}
+.vis-mode label{display:flex;align-items:center;gap:8px;padding:10px 14px;border:1px solid var(--line,#ddd6f3);border-radius:12px;cursor:pointer;font-weight:700}
+.vis-mode label:has(input:checked){border-color:var(--accent,#6d5df5);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#6d5df5) 18%,transparent)}
+[data-mode][hidden]{display:none!important}
+.vis-mode label{flex:1 1 220px;justify-content:flex-start;min-height:0}
+.vis-mode input[type=radio]{width:20px!important;height:20px!important;min-height:0!important;margin:0;padding:0;flex:0 0 20px;accent-color:var(--accent,#6d5df5)}

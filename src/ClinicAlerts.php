@@ -12,7 +12,7 @@ use PDO;
  */
 final class ClinicAlerts
 {
-    private const KINDS = ['inbox', 'permit', 'job', 'phone', 'web', 'subscription', 'device', 'pregnancy', 'daily', 'family', 'reset', 'stay'];
+    private const KINDS = ['inbox', 'permit', 'job', 'phone', 'web', 'subscription', 'device', 'pregnancy', 'daily', 'family', 'reset', 'stay', 'task'];
 
     public function __construct(private readonly PDO $db) {}
 
@@ -87,6 +87,33 @@ final class ClinicAlerts
                         'body' => $waiting['whatsapp'].' WhatsApp mesajı gönderilmeyi bekliyor. '.$why,
                         'href' => '#telefon-baglantisi', 'time' => $wa['wa_seen'] ? (int)$wa['wa_seen'] : $now, 'auto' => true];
                 }
+            }
+        });
+        // İş Takibi: bana (adıma) ya da tüm ekibe atanan, açık görevler (son 14 gün). Görevi ben oluşturduysam/son ben
+        // değiştirdiysem uyarı çıkmaz. Anahtar son güncellemeyi içerir: yeniden atanan veya değişen görev yeniden düşer.
+        if (ClinicAccess::allowed($actor, 'tasks')) $safe(function () use (&$items, $partner, $actor, $now) {
+            $name = trim((string)($actor['name'] ?? ''));
+            if ($name === '') return;
+            $args = ['partner:'.$partner, $name];
+            $branch = '';
+            if (($actor['role'] ?? '') !== 'dealer') { $branch = ' AND r.branch_id=?'; $args[] = (string)($actor['branch_id'] ?? ''); }
+            $q = $this->db->prepare("SELECT r.record_data FROM clinic_record r JOIN clinic_record_set s ON s.id=r.set_id
+                WHERE s.workspace_id=? AND r.collection='tasks' AND JSON_VALUE(r.record_data,'$.assignee') IN (?, '@team')$branch
+                AND COALESCE(JSON_VALUE(r.record_data,'$.status'),'') NOT IN ('Tamamlandı','Arşiv') LIMIT 300");
+            $q->execute($args);
+            $fresh = $now - 14 * 86400;
+            foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $json) {
+                $t = json_decode((string)$json, true) ?: [];
+                $by = (string)($t['updatedBy'] ?? $t['createdBy'] ?? '');
+                $at = strtotime((string)($t['updatedAt'] ?? $t['createdAt'] ?? '')) ?: 0;
+                if ($by === $name || $at < $fresh) continue;
+                $team = ($t['assignee'] ?? '') === '@team';
+                $due = (string)($t['due'] ?? '');
+                $items[] = ['key' => 'task:'.preg_replace('/[^A-Za-z0-9_-]/', '', (string)($t['id'] ?? '')).':'.$at, 'kind' => 'task', 'tone' => ($t['priority'] ?? '') === 'Acil' ? 'warn' : 'info',
+                    'title' => $team ? 'Ekibe yeni görev' : 'Size görev atandı',
+                    'body' => trim(mb_substr((string)($t['title'] ?? ''), 0, 120).($due !== '' ? ' · son tarih '.$due : '').($by !== '' ? ' · '.$by : ''), ' ·'),
+                    'href' => '#is-takibi', 'time' => $at, 'auto' => false];
+                if (count($items) > 400) break;
             }
         });
         // Süresi dolan yatışlar: durumu "Yatışta" olup çıkış tarihi/saati geçmiş konaklamalar (taburcu edilmemiş).

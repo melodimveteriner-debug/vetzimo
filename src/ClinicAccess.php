@@ -79,6 +79,8 @@ final class ClinicAccess
     {
         // İş Takibi: tamamlanan görevi yalnız bayi ve şube yöneticisi siler (arşiv yok).
         if ($collection==='tasks') return in_array($actor['role'],['dealer','branch'],true) && self::allowed($actor,'tasks',true);
+        // Aşı ve takip kaydı: modülde yazma + (bayi/şube yöneticisi ya da randevu silme yetkisi olan personel).
+        if ($collection==='followups') return self::allowed($actor,'followups',true) && (in_array($actor['role'],['dealer','branch'],true) || self::action($actor,'deleteAppointments',true));
         $grant=self::DELETE_GRANTS[$collection]??'';
         if ($grant==='' || !self::action($actor,$grant,true)) return false;
         if ($collection==='clinicNotes') return in_array($actor['role'],['dealer','branch','staff'],true);

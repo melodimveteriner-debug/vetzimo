@@ -77,7 +77,7 @@ final class HomeVisitPages
         http_response_code($code);
         $classes=trim(($notificationSkin?'notification-center ':'').(self::$clinicPanel?'clinic-visit-panel':'').($surface?'visit-surface':''));
         echo '<!doctype html><html lang="tr"'.($palette!==''?' data-theme="'.self::e($palette).'" class="'.$classes.'"':'').'><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'.
-            '<title>'.self::e($title).' · VetZimo</title><link rel="icon" href="/favicon.ico?v=51" type="image/x-icon"><link rel="stylesheet" href="/home-visits.css?v=67"><script src="/visit-live-map.js?v=1" defer></script><script src="/home-visits.js?v=62" defer></script>'.
+            '<title>'.self::e($title).' · VetZimo</title><link rel="icon" href="/favicon.ico?v=51" type="image/x-icon"><link rel="stylesheet" href="/home-visits.css?v=69"><script src="/visit-live-map.js?v=1" defer></script><script src="/home-visits.js?v=63" defer></script>'.
             ($palette!==''?'<link rel="stylesheet" href="/themes.css?v=20261126-r9">':'').
             ($surface?'<link rel="stylesheet" href="/surface-themes.css?v=20261126-r5">':'').
             ($notificationSkin?'<link rel="stylesheet" href="/notification-center.css?v=53">':'').
@@ -430,7 +430,7 @@ final class HomeVisitPages
                 $visit=$_GET['talep']??'';
                 if ($view==='bildirim-ayarlari') self::redirect('/clinic#bildirim-merkezi');
                 $suffix=is_string($visit)&&preg_match('/\A[a-f0-9]{32}\z/D',$visit)?$visit:
-                    (in_array($view,['rota','takvim','ayarlar'],true)?$view:'');
+                    (in_array($view,['rota','takvim','ayarlar','telefon'],true)?$view:'');
                 self::redirect('/clinic#evde-hizmet'.($suffix?'/'.$suffix:''));
             }
             if ($staff && ($_GET['panel']??'')==='1') {
@@ -485,6 +485,10 @@ final class HomeVisitPages
                     if ($actor) self::redirect('/hasta-sahibi/evde-hizmet?talep='.$id.$panelQuery);
                     self::redirect($this->visits->web->standardUrl($site).'/evde-hizmet?alindi=1');
                 }
+                if ($action==='staff_request' && $staff) {
+                    $id=$this->visits->staffRequest($partner,$actor,$_POST);
+                    self::redirect($path.'?talep='.$id.(self::$clinicPanel?'&panel=1':''));
+                }
                 if (!$row) throw new RuntimeException('Başvuru bulunamadı.',404);
                 if ($action==='delete'&&$staff) {
                     if (($_POST['confirm_delete']??'')!=='yes') throw new RuntimeException('Başvuruyu silmek için onay verin.',422);
@@ -514,7 +518,8 @@ final class HomeVisitPages
         }
         $show=$_GET['gorunum']??'';
         $canRequest=$owner&&$this->visits->entitled($partner)&&$settings['enabled'];
-        $html=$error.$this->listing($items,$staff,$actor,$show,$canRequest,$embedded);
+        $html=$error.$this->listing($items,$staff,$actor,$show==='telefon'?'telefon':$show,$canRequest,$embedded);
+        if ($staff && $show==='telefon') $html=$error.$this->listing([],$staff,$actor,'telefon',false,$embedded).$this->staffForm($partner,$settings,$actor,$post?$_POST:[]);
         if ($canRequest) $html.=$this->requestForm($partner,$settings,$actor,$post?$_POST:[]);
         if ($owner) $html='<div class="visit-owner">'.$html.'</div>';
         self::page('Evde Hizmet',$staff?'/clinic':'/hasta-sahibi',$html,$status,false,$embedded);
@@ -606,6 +611,55 @@ final class HomeVisitPages
             '<p>Talep, klinik onayı ve planlama sonrası kesinleşir.</p>'.self::form($fields,'Talebi gönder',$action).'</section>';
     }
 
+    /** Klinik personeli: telefonla gelen evde hizmet talebi (kayıtlı hasta sahibi veya dış hasta). */
+    private function staffForm(string $partner,array $s,array $actor,array $values): string
+    {
+        if (!$this->visits->staffAllowed($actor,$s,true)) return '<p>Evde hizmet başvurusu eklemek için yetkiniz yok.</p>';
+        if (!$this->visits->entitled($partner)) return '<p>Evde hizmet paketinizde yok.</p>';
+        if (!array_filter($s['services'],static fn($i)=>!empty($i['active']))) return '<p>Önce evde hizmet ayarlarından en az bir hizmeti etkinleştirin.</p>';
+        $v=static fn($key,$default='')=>is_string($values[$key]??null)?$values[$key]:$default;
+        $provinces=array_column(HomeVisit::location('provinces'),1,0);
+        $province=$v('province');$districts=array_column(HomeVisit::location('districts',(int)$province),1,0);
+        $district=$v('district');$neighborhoods=array_column(HomeVisit::location('neighborhoods',(int)$district),1,0);
+        $branches=$this->visits->web->branches($partner);
+        $branchField=$actor['role']!=='dealer'||count($branches)===1 ? self::hidden('branch',$actor['role']!=='dealer'?($actor['branch_id']??''):$branches[0]->id)
+            : self::select('branch','Şube',array_column($branches,'name','id'),$v('branch'),true);
+        $mode=$v('mode','registered');
+        $fields=self::hidden('action','staff_request').
+            '<fieldset class="wide visit-subgrid"><legend>Hasta</legend>'.$branchField.
+            '<div class="wide vis-mode" role="radiogroup" aria-label="Hasta türü">'.
+            '<label><input type="radio" name="mode" value="registered"'.($mode==='registered'?' checked':'').'> Kayıtlı hasta sahibi</label>'.
+            '<label><input type="radio" name="mode" value="external"'.($mode==='external'?' checked':'').'> Dış hasta (kayıtlı değil)</label></div>'.
+            '<div class="wide visit-subgrid" data-mode="registered">'.self::field('owner_phone','Hasta sahibinin telefonu',$v('owner_phone'),'tel').
+            self::field('owner_animal','Hayvan adı (birden fazla hayvanı varsa)',$v('owner_animal')).'</div>'.
+            '<div class="wide visit-subgrid" data-mode="external">'.self::field('name','Ad soyad',$v('name')).self::field('phone','Telefon',$v('phone'),'tel').
+            self::field('animal','Hayvan adı',$v('animal')).self::select('species','Hayvan türü',array_combine(['Kedi','Köpek','Kuş','Diğer'],['Kedi','Köpek','Kuş','Diğer']),$v('species')).
+            self::field('email','E-posta (isteğe bağlı)',$v('email'),'email').'</div></fieldset>'.
+            '<fieldset class="wide service-picker"><legend>Hizmetler</legend>';
+        foreach ($s['services'] as $id=>$item) if ($item['active']) $fields.='<div>'.self::box('services[]',$item['label'],in_array($id,is_array($values['services']??null)?$values['services']:[],true),false,$id).
+            '<small>'.self::e($item['category'].' · '.HomeVisit::MODES[$item['mode']]).'</small></div>';
+        $fields.='</fieldset><fieldset class="wide visit-subgrid"><legend>Ziyaret adresi</legend><p class="wide" data-location-feedback role="status"></p>'.
+            self::select('province','İl',$provinces,$province,true).self::select('district','İlçe',$districts,$district,true).
+            self::select('neighborhood','Mahalle',$neighborhoods,$v('neighborhood'),true).
+            self::select('title','Adres başlığı',['Ev'=>'Ev','İş'=>'İş','Diğer'=>'Diğer'],$v('title','Ev'),true).
+            self::field('street','Sokak / cadde',$v('street'),'text',true).self::field('building','Bina no',$v('building'),'text',true).
+            self::field('floor','Kat (yoksa Uygulanamaz)',$v('floor','Uygulanamaz'),'text',true).self::field('unit','Daire (yoksa Uygulanamaz)',$v('unit','Uygulanamaz'),'text',true).
+            self::field('landmark','Bilinen yer (yoksa Uygulanamaz)',$v('landmark','Uygulanamaz'),'text',true).self::field('alt_phone','Alternatif telefon',$v('alt_phone'),'tel').
+            self::memo('address','Açık adres',$v('address'),true).
+            '<details class="wide" open><summary>Haritada göstermek için konum (önerilir)</summary><div class="visit-subgrid">'.
+            self::field('latitude','Enlem',$v('latitude')).self::field('longitude','Boylam',$v('longitude')).
+            '<p class="wide"><small>Google Haritalar\'da adrese uzun basıp çıkan iki sayıyı (ör. 41.0151, 28.9795) buraya yazın.</small></p></div>'.
+            self::box('pin_confirm','Harita noktası yazılı adresle eşleşiyor.',$v('pin_confirm')==='yes').'</details>'.
+            '</fieldset><fieldset class="wide visit-subgrid"><legend>Ziyaret zamanı</legend>'.
+            self::field('date','Gün',$v('date'),'date',true).self::field('from','Başlangıç',$v('from'),'time',true).self::field('to','Bitiş',$v('to'),'time',true).
+            self::memo('notes','Not (şikâyet, özel durum)',$v('notes')).'</fieldset>'.
+            self::box('phone_consent','Hasta sahibi telefonda aydınlatma metni hakkında bilgilendirildi ve adresi doğruladı.',$v('phone_consent')==='yes',true).
+            '';
+        return '<section id="telefon" class="visit-application"><h2>Telefonla gelen evde hizmet talebi</h2>'.
+            '<p>Arayan hasta sahibini telefon numarasıyla bulun ya da kayıtlı değilse dış hasta olarak girin. Talep başvurulara, günlük takvime ve (konum girildiyse) haritaya düşer.</p>'.
+            self::form($fields,'Talebi kaydet').'</section>';
+    }
+
     private static function regionPicker(string $name,string $value,string $empty): string
     {
         $html='<fieldset class="wide region-picker" data-region-picker><legend>Hizmet bölgeleri</legend>'.
@@ -682,9 +736,11 @@ final class HomeVisitPages
         $links=$staff?'<a class="visit-link" href="?gorunum=rota"'.($show==='rota'?' aria-current="page"':'').'>Harita ve rota</a> ':'';
         if ($staff&&$actor['role']==='dealer') $links.='<a class="visit-link" href="?gorunum=ayarlar">Hizmet, bölge ve ödeme ayarları</a>';
         if ($staff) $links.=' <a class="visit-link" href="?gorunum=takvim"'.($show==='takvim'?' aria-current="page"':'').'>Günlük takvim</a>';
+        if ($staff && $this->visits->staffAllowed($actor,$this->visits->settings($actor['partner_id']),true)) $links.=' <a class="visit-link" href="?gorunum=telefon'.(self::$clinicPanel?'&panel=1':'').'"'.($show==='telefon'?' aria-current="page"':'').'>📞 Telefonla talep ekle</a>';
         $html='<nav class="vis-actions" aria-label="Evde Hizmet görünümleri">'.
             ($staff?'<a class="visit-link" href="?"'.($show===''?' aria-current="page"':'').'>Başvurular</a>':
                 ($embedded?'':'<a href="/hasta-sahibi">← Hasta sahibi paneli</a>')).$links.'</nav>';
+        if ($staff && $show==='telefon') return $html;
         // Hasta sahibi: her zaman görünen "Evde hizmet talep et" düğmesi. Klinik henüz açmadıysa ne yapılacağı yazılır.
         if (!$staff) $html.=$canRequest
             ? '<a class="vis-cta" href="#yeni"><span aria-hidden="true">🏠</span><span><strong>Evde hizmet talep et</strong><small>Veteriner hekim evinize gelsin: muayene, aşı, kan alma ve daha fazlası.</small></span></a>'
