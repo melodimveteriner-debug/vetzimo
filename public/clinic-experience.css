@@ -1302,3 +1302,14 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 .vz-owner-link:hover .vz-owner-go{transform:translateX(3px)}
 .patient-profile-facts .has-owner{grid-column:1/-1}
 .vz-owner-txt small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pr-item.is-up{grid-template-columns:52px minmax(0,1fr) auto;align-items:center}
+.pr-item.is-up .pr-acts{align-self:center;align-items:center;gap:8px}
+.pr-item.is-up .pr-dot{width:34px;height:34px;margin-right:4px;box-shadow:none}
+/* Hasta başlığı: ad | hasta sahibi | düğmeler aynı satırda, dikey ortalı ve eşit boşluklu */
+.patient-profile-header{grid-template-columns:minmax(min(100%,240px),max-content) minmax(0,1fr) minmax(0,max-content);align-items:center;column-gap:clamp(14px,2vw,28px)}
+.patient-profile-header>:not(.patient-profile-name):not(.patient-profile-owner):not(.patient-profile-actions){grid-column:1/-1}
+.patient-profile-owner{display:grid;gap:4px;align-self:center;justify-self:center;width:min(100%,380px);min-width:0}
+.patient-profile-owner>span{font-size:.7rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted,#5b6475)}
+.patient-profile-owner .vz-owner-link{margin:0}
+@media(max-width:1180px){.patient-profile-header{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.patient-profile-owner{justify-self:end}.patient-profile-actions{grid-column:1/-1}}
+@media(max-width:640px){.patient-profile-header{grid-template-columns:minmax(0,1fr)}.patient-profile-owner{justify-self:stretch;width:100%}}

@@ -2,6 +2,17 @@
 // 1) Hasta sahibi kartında bölüm: ekle (bayi/şube yöneticisi/personel, hasta sahibi yazma yetkisiyle), onayla/reddet/sil.
 // 2) Müşteriler › Aile Fotoğrafları sayfası: tüm aileler, durum süzgeci, arama, sayfalama.
 const CSS = `
+.fam-deck{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;padding:14px 6px 6px}
+.fam-slot{--r:0deg;position:relative;transform:rotate(var(--r));transition:transform .2s,box-shadow .2s;min-width:0}
+.fam-slot:nth-child(1){--r:-2.5deg}.fam-slot:nth-child(3){--r:2.5deg}
+.fam-slot:hover,.fam-slot:focus-within{transform:rotate(0) translateY(-4px);z-index:2}
+.fam-slot .fam-item{padding:10px 10px 12px;border-radius:14px;box-shadow:0 10px 24px rgba(40,20,90,.12);background:var(--paper,#fff)}
+.fam-slot .fam-item img{aspect-ratio:4/5}
+.fam-slot.is-empty{display:grid;place-items:center;align-content:center;gap:6px;min-height:240px;padding:14px;border:2px dashed color-mix(in srgb,var(--accent,#6a3df0) 35%,transparent);border-radius:14px;background:repeating-linear-gradient(45deg,color-mix(in srgb,var(--accent,#6a3df0) 4%,var(--paper,#fff)) 0 10px,color-mix(in srgb,#ec4899 4%,var(--paper,#fff)) 10px 20px);color:var(--accent,#6a3df0);font:inherit;text-align:center;cursor:default}
+button.fam-slot.is-empty{cursor:pointer}button.fam-slot.is-empty:hover{border-style:solid;box-shadow:0 10px 24px color-mix(in srgb,var(--accent,#6a3df0) 18%,transparent)}
+.fam-slot-ico{font-size:2rem}.fam-slot.is-empty small{color:var(--muted,#6b6585);font-size:.74rem}
+@media (max-width:640px){.fam-deck{grid-template-columns:1fr 1fr}.fam-slot:nth-child(3){grid-column:1/-1;max-width:calc(50% - 9px);justify-self:center;width:100%}}
+@media (max-width:380px){.fam-deck{grid-template-columns:1fr}.fam-slot:nth-child(3){max-width:none}}
 .fam-page h1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}\n.fam-clinic .fam-body{padding:0 15px 15px}\n.fam-clinic .panel-head h2 .fam-badge{vertical-align:middle;margin-inline-start:6px}\n.fam-grid-card{grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),260px))}\n.fam-emptystate .tile{font-size:1.1rem}\n.fam-err-line{margin:0 0 10px}
 .fam-badge{font-size:.72rem;font-weight:800;background:#fff3d6;color:#8a5a00;border-radius:999px;padding:2px 9px}
 .fam-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:12px}
@@ -153,34 +164,32 @@ export function mountFamilyClinic(main, client, {api, tr = s => s, canWrite = fa
   anchor ? anchor.after(box) : main.append(box);
   const surname = String(clientName || "").trim().split(/\s+/).slice(-1)[0] || "";
   const error = m => { const n = el("p", m, {className: "form-error fam-err-line", role: "alert"}); box.querySelector(".fam-body")?.prepend(n); setTimeout(() => n.remove(), 5000); };
+  // Anı fotoğrafları: doğum takipteki gibi 3 yuvalı deste. Dolu yuvada fotoğraf + durum + paylaşım izni + işlemler,
+  // boş yuvada (yetki varsa) "Fotoğraf ekle". Yayın izni olan onaylı fotoğraflar web sitesinde "… Ailesi" kartı olur.
   async function load() {
     let data = {items: [], canDecide: false, max: 3};
     try { const r = await api("/api/family-photos?client=" + encodeURIComponent(client)); if (r.ok) data = await r.json(); } catch {}
     if (!box.isConnected) return;
-    if (!data.items.length && !canWrite) { box.remove(); return; }
-    const max = data.max || 3, pending = data.items.filter(p => p.status === "pending").length;
+    const max = data.max || 3, pending = data.items.filter(p => p.status === "pending").length, shared = data.items.filter(p => p.status === "approved" && p.publish).length;
     const head = el("header", "", {className: "panel-head"});
-    const title = el("div"), h2 = el("h2", tr("Aile fotoğrafları"));
+    const title = el("div"), h2 = el("h2", "📸 " + tr("Anı fotoğrafları"));
     if (pending) h2.append(" ", el("span", pending + " " + tr("onay bekliyor"), {className: "fam-badge"}));
-    title.append(h2, el("p", data.items.length + "/" + max + " · " + tr("Onaylı ve paylaşım izni olan fotoğraflar web sitenizde “... Ailesi” kartı olarak yayınlanır.")));
+    title.append(h2, el("p", data.items.length + "/" + max + " · " + (shared ? shared + " " + tr("fotoğraf web sitenizde yayında") : tr("İzin verilen onaylı fotoğraflar web sitenizde “... Ailesi” kartı olarak yayınlanır."))));
     head.append(title);
-    if (canWrite && data.items.length < max) {
-      const add = el("button", "", {type: "button", className: "button small primary"});
-      add.append(el("span", "📷", {ariaHidden: "true"}), " " + tr("Aile fotoğrafı ekle"));
-      add.addEventListener("click", () => h.editor(client, surname, load));
-      head.append(add);
-    }
     const body = el("div", "", {className: "fam-body"});
-    if (data.items.length) {
-      const grid = el("div", "", {className: "fam-grid fam-grid-card"});
-      for (const p of data.items) grid.append(h.card(p, {canDecide: data.canDecide && canWrite, onChange: load, onError: error}));
-      body.append(grid);
-    } else {
-      const empty = el("div", "", {className: "empty fam-emptystate"});
-      empty.append(el("span", "📷", {className: "tile mint"}), el("strong", tr("Henüz aile fotoğrafı yok")),
-        el("p", tr("Hasta sahibi panelinden ekleyebilir ya da siz “Aile fotoğrafı ekle” ile en fazla 3 fotoğraf ekleyebilirsiniz.")));
-      body.append(empty);
+    const deck = el("div", "", {className: "fam-deck"});
+    for (const p of data.items.slice(0, max)) {
+      const slot = el("div", "", {className: "fam-slot"});
+      slot.append(h.card(p, {canDecide: data.canDecide && canWrite, onChange: load, onError: error}));
+      deck.append(slot);
     }
+    for (let k = data.items.length; k < max; k++) {
+      const slot = el(canWrite ? "button" : "div", "", {className: "fam-slot is-empty", ...(canWrite ? {type: "button"} : {})});
+      slot.append(el("span", ["🐾", "💞", "🏡"][k % 3], {className: "fam-slot-ico", ariaHidden: "true"}), el("strong", canWrite ? tr("Fotoğraf ekle") : tr("Henüz fotoğraf yok")), el("small", tr("Hasta sahibi de kendi panelinden ekleyebilir.")));
+      if (canWrite) slot.addEventListener("click", () => h.editor(client, surname, load));
+      deck.append(slot);
+    }
+    body.append(deck);
     box.replaceChildren(head, body);
   }
   load();

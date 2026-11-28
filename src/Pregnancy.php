@@ -214,7 +214,13 @@ final class Pregnancy
             $this->db->prepare('INSERT INTO clinic_pregnancy_photo(partner_id,patient_id,kind,image,note,updated_at) VALUES (?,?,?,?,?,?)
                 ON DUPLICATE KEY UPDATE image=IF(?,image,VALUES(image)),note=VALUES(note),updated_at=VALUES(updated_at)')
                 ->execute([$partner,$patient,$kind,$image,$note,$now,$keep?1:0]);
-            return ['pregnancy'=>$this->forPatients($partner,[$patient])[$patient] ?? null];
+            // "Web sitesinde yayınlansın" izni: fotoğraf hasta sahibinin kalıcı anı fotoğraflarına da eklenir.
+            $shared=null;
+            if (!empty($body->publish) && $image!==null) {
+                $label=['family'=>'Aile','us'=>'Ultrason','xray'=>'Röntgen'][$kind];
+                $shared=FamilyPhotos::fromPregnancy($this->db,$partner,$patient,$raw,substr($image,5,strpos($image,';')-5),trim($label.($note!==''?' · '.$note:'')),$source==='clinic',$author,$now);
+            }
+            return ['pregnancy'=>$this->forPatients($partner,[$patient])[$patient] ?? null,'shared'=>$shared];
         }
         if ($action==='expected') {
             // Ultrason / röntgende (45. gün) görülen yavru sayısı: cetvelin sonunda o kadar yavru gösterilir. Boş = bilinmiyor.

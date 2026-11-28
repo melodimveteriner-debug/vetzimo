@@ -121,10 +121,10 @@ export function mountPatientRecords(root, events, {openRecord, openExam, removeR
     pager.append(sizes, nums, make("span", from + "–" + to + " / " + total, "pr-meta"));
   }
 
-  function row(event, compact = false) {
+  function row(event, compact = false, up = false) {
     const meta = TYPES[event.type] || {label: event.label, hue: "#7a7f8c", icon: ""};
     const tone = statusTone(event, today);
-    const item = make("article", "", "pr-item" + (compact ? " compact" : ""));
+    const item = make("article", "", "pr-item" + (compact ? " compact" : "") + (up ? " is-up" : ""));
     item.style.setProperty("--hue", meta.hue);
     const canOpen = openRecord?.allowed(event);
     if (canOpen) {
@@ -167,11 +167,13 @@ export function mountPatientRecords(root, events, {openRecord, openExam, removeR
       linked.addEventListener("click", () => openExam.run(event));
       body.append(linked);
     }
-    item.append(date, dot, body);
+    item.append(date, ...(up ? [] : [dot]), body);
+    // Yaklaşan satırı: tür simgesi sağda, düzenle düğmesinin önünde.
+    if (up) { const box = make("div", "", "pr-acts"); box.append(dot); item.append(box); }
     // Köşe düğmeleri: düzenle (kaydı açar) ve sil (yetki varsa; aşı ve takip kayıtları).
     const canRemove = removeRecord?.allowed(event);
     if (canOpen || canRemove) {
-      const acts = make("div", "", "pr-acts");
+      const acts = up ? item.querySelector(".pr-acts") : make("div", "", "pr-acts");
       if (canOpen) { const e = make("button", "", "pr-act"); e.type = "button"; e.title = e.ariaLabel = "Düzenle"; e.innerHTML = svg('<path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/>'); e.addEventListener("click", () => openRecord.run(event)); acts.append(e); }
       if (canRemove) { const d = make("button", "", "pr-act danger"); d.type = "button"; d.title = d.ariaLabel = "Sil"; d.innerHTML = svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'); d.addEventListener("click", () => removeRecord.run(event)); acts.append(d); }
       item.append(acts);
@@ -192,7 +194,7 @@ export function mountPatientRecords(root, events, {openRecord, openExam, removeR
       const head = make("div", "", "pr-group-head");
       head.append(make("h3", "Yaklaşan"), make("span", String(future.length), "pr-count"));
       const strip = make("div", "", "pr-upcoming-list");
-      future.forEach(e => strip.append(row(e)));
+      future.forEach(e => strip.append(row(e, false, true)));
       upcoming.append(head, strip);
     }
     list.replaceChildren();

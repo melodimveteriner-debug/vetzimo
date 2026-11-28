@@ -144,6 +144,7 @@ function css() {
 .pg-card .ph img{width:100%;height:100%;object-fit:cover;display:block}
 .pg-card .ph span{display:grid;justify-items:center;gap:4px;font-size:.72rem;font-weight:700;color:#7c3aed;text-align:center;padding:6px}
 .pg-card .ph span i{font-style:normal;font-size:1.6rem}
+.pg-pub{display:flex;gap:8px;align-items:flex-start;font-size:.82rem;font-weight:600;padding:8px 10px;border-radius:10px;background:#f5f3ff;color:#4c1d95}.pg-pub input{margin-top:2px;width:auto}
 .pg-card .cap{position:absolute;left:8px;right:8px;bottom:6px;font-size:.7rem;line-height:1.25;color:#4b5563;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:"Segoe Print","Bradley Hand",cursive}
 .pg-view{width:min(860px,calc(100vw - 20px))}
 .pg-view form{gap:10px}
@@ -387,6 +388,9 @@ export function mountPregnancy(root, opts) {
     const del = el("button", "✕ " + tr("Fotoğrafı kaldır"), {type: "button", className: "pg-btn pg-btn-soft pg-mini"});
     const close = el("button", tr("Kapat"), {type: "submit", className: "pg-btn pg-btn-soft pg-mini"});
     const nav = el("div", "", {className: "nav"}), acts = el("div", "", {className: "pg-actions"});
+    // Yayın izni: işaretlenirse yeni seçilen fotoğraf hasta sahibinin anı fotoğraflarına eklenir ve web sitesinde yayınlanır.
+    const pub = el("input", "", {type: "checkbox"}), pubL = el("label", "", {className: "pg-pub"});
+    pubL.append(pub, el("span", owner ? tr("Bu fotoğrafın klinik web sitesinde paylaşılmasına izin veriyorum.") : tr("Hasta sahibi izin verdi: anı fotoğraflarına ekle ve web sitesinde yayınla.")));
     nav.append(tabs, close);
     const show = async () => {
       pending = null; err.textContent = "";
@@ -397,16 +401,17 @@ export function mountPregnancy(root, opts) {
       const src = await getImg(kind);
       big.replaceChildren(src ? el("img", "", {src, alt: tr(KIND[kind])}) : el("span", canPhoto(kind) ? tr("Henüz fotoğraf yok. \"Fotoğraf seç\" ile ekleyin.") : tr("Henüz fotoğraf yok")));
       acts.replaceChildren(...(canPhoto(kind) ? [pick, saveB, ...(m ? [del] : [])] : []));
+      pub.checked = false; pubL.hidden = !canPhoto(kind);
     };
     pick.addEventListener("click", () => file.click());
     file.addEventListener("change", async () => { const f = file.files?.[0]; file.value = ""; if (!f) return; err.textContent = "";
       try { pending = await resize(f); big.replaceChildren(el("img", "", {src: pending, alt: tr(KIND[kind])})); } catch (x) { err.textContent = x.message; } });
     saveB.addEventListener("click", async () => { saveB.disabled = true; err.textContent = "";
-      try { item = await save({action: "photo", kind, note: note.value, ...(pending ? {image: pending} : {})}); pending = null; await show(); draw(); }
+      try { item = await save({action: "photo", kind, note: note.value, ...(pending ? {image: pending, publish: pub.checked} : {})}); pending = null; await show(); draw(); }
       catch (x) { err.textContent = x.message || tr("Kaydedilemedi."); } finally { saveB.disabled = false; } });
     del.addEventListener("click", async () => { if (!confirm(tr("Fotoğraf ve notu kaldırılsın mı?"))) return;
       try { item = await save({action: "photo", kind, remove: true}); await show(); draw(); } catch (x) { err.textContent = x.message; } });
-    form.append(el("h2", "📸 " + tr("Anı fotoğrafları")), nav, big, note, acts, err, file);
+    form.append(el("h2", "📸 " + tr("Anı fotoğrafları")), nav, big, note, pubL, acts, err, file);
     dlg.addEventListener("close", () => dlg.remove());
     dlg.addEventListener("click", e => { if (e.target === dlg) dlg.close(); });
     document.body.append(dlg); dlg.showModal(); show();

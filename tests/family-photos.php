@@ -117,4 +117,32 @@ $db->exec("DELETE FROM clinic_family_photo WHERE client_id='c3'");
 $f->upload($customer('m-conc',$p,'merkez','c3'),(object)['surname'=>'Yedek','publish'=>false,'image'=>jpeg(9)],$now);
 $fb=$db->query("SELECT id,image IS NOT NULL FROM clinic_family_photo WHERE client_id='c3'")->fetch(PDO::FETCH_NUM);
 ok($fb && (int)$fb[1]===1 && $f->image($fb[0],$dealer)!==null,'Disk yazılamazken fotoğraf kaybedildi');
+putenv('VETNET_STORAGE');
+// Doğum takip fotoğrafı "web sitesinde yayınlansın" izniyle: hasta sahibinin anı fotoğraflarına onaylı + yayında eklenir;
+// aynı fotoğraf ikinci kez eklenmez; 3 dolunca eklenmez; sahibi olmayan hastada eklenmez.
+$repo=new VetNet\Cpanel\WorkspaceRepository($db);$w=$repo->load('partner:'.$p);$st=$w['state'];
+$st->clients[]=(object)['id'=>'c9','branch'=>'merkez','name'=>'Ayşe Doğum','phone'=>'05321110099'];
+$st->patients[]=(object)['id'=>'pt9','branch'=>'merkez','name'=>'Pamuk','owner'=>'c9','species'=>'Kedi','sex'=>'Dişi'];
+$st->patients[]=(object)['id'=>'pt8','branch'=>'merkez','name'=>'Sahipsiz','owner'=>'','species'=>'Kedi','sex'=>'Dişi'];
+ok($repo->save('partner:'.$p,$w['revision'],$st)!==null,'Durum kaydedilemedi');
+$raw=fn($n)=>base64_decode(substr(jpeg($n),23));
+ok(FamilyPhotos::fromPregnancy($db,$p,'pt9',$raw(51),'image/jpeg','Ultrason · 4 yavru',true,'Hekim',$now)==='added','Doğum fotoğrafı eklenmedi');
+ok(FamilyPhotos::fromPregnancy($db,$p,'pt9',$raw(51),'image/jpeg','Ultrason',true,'Hekim',$now)==='exists','Aynı fotoğraf iki kez eklendi');
+$row=$db->query("SELECT surname,status,publish,caption FROM clinic_family_photo WHERE client_id='c9'")->fetch(PDO::FETCH_ASSOC);
+ok($row['surname']==='Doğum' && $row['status']==='approved' && (int)$row['publish']===1,'Doğum fotoğrafı kaydı yanlış: '.json_encode($row,JSON_UNESCAPED_UNICODE));
+ok(in_array('Doğum Ailesi',array_column($f->publicFamilies($p),'family'),true),'Doğum fotoğrafı sitede görünmüyor');
+foreach([110,170] as $k){$r=FamilyPhotos::fromPregnancy($db,$p,"pt9",$raw($k),"image/jpeg","Röntgen",true,"Hekim",$now);ok($r==="added","Ek fotoğraf: ".$r);}
+ok(FamilyPhotos::fromPregnancy($db,$p,'pt9',$raw(230),'image/jpeg','Fazla',true,'Hekim',$now)==='full','3 sınırı aşıldı');
+ok(FamilyPhotos::fromPregnancy($db,$p,'pt8',$raw(20),'image/jpeg','x',true,'Hekim',$now)==='noowner','Sahipsiz hastaya eklendi');
+// Eşzamanlı: aynı yeni fotoğraf 6 süreçten aynı anda → tek kayıt; farklı 6 fotoğraf aynı anda → en fazla 3.
+$w2=$repo->load('partner:'.$p);$s2=$w2['state'];
+$s2->clients[]=(object)['id'=>'c7','branch'=>'merkez','name'=>'Eş Zaman'];$s2->patients[]=(object)['id'=>'pt7','branch'=>'merkez','name'=>'Tarçın','owner'=>'c7'];
+$s2->clients[]=(object)['id'=>'c6','branch'=>'merkez','name'=>'Yarış Ailesi'];$s2->patients[]=(object)['id'=>'pt6','branch'=>'merkez','name'=>'Duman','owner'=>'c6'];
+ok($repo->save('partner:'.$p,$w2['revision'],$s2)!==null,'Durum 2 kaydedilemedi');
+$race=function(string $pt,array $seeds)use($dsn,$p){$h=[];$pp=[];foreach($seeds as $k=>$sd){$h[$k]=proc_open([PHP_BINARY,'-r','require "'.__DIR__.'/bootstrap.php"; require_once "'.dirname(__DIR__).'/src/FamilyPhotos.php"; $im=imagecreatetruecolor(400,300); imagefill($im,0,0,imagecolorallocate($im,'.$sd.',120,200)); ob_start(); imagejpeg($im,null,80); echo VetNet\\Cpanel\\FamilyPhotos::fromPregnancy(VetNet\\Cpanel\\Database::connect(getenv("VETNET_TEST_DSN"),"root",""),"'.$p.'","'.$pt.'",(string)ob_get_clean(),"image/jpeg","Aile",true,"Hekim",time());'],[1=>['pipe','w'],2=>['pipe','w']],$pp[$k],null,['VETNET_TEST_DSN'=>$dsn]);}
+ $o=[];foreach($h as $k=>$x){$o[]=trim(stream_get_contents($pp[$k][1]).stream_get_contents($pp[$k][2]));proc_close($x);}return $o;};
+$o=$race('pt7',[90,90,90,90,90,90]);sort($o);
+ok($o===['added','exists','exists','exists','exists','exists'],'Eşzamanlı aynı fotoğraf: '.json_encode($o));
+$o=$race('pt6',[10,50,90,130,170,210]);
+ok(count(array_keys($o,'added'))===3 && count(array_keys($o,'full'))===3,'Eşzamanlı 3 sınırı: '.json_encode($o));
 echo "Aile fotoğrafları testleri geçti\n";

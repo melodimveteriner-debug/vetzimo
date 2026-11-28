@@ -310,6 +310,42 @@ final class FamilyPhotos
         return array_slice(array_values($families), 0, $limit);
     }
 
+    /**
+     * Doğum takip anı fotoğrafı (aile / ultrason / röntgen) "sitede yayınlansın" izniyle kaydedilince hasta sahibinin kalıcı
+     * anı fotoğraflarına kopyalanır (doğum takibi bitince silinse de kalır). Klinik eklediyse onaylı, hasta sahibi eklediyse
+     * onay bekler. Sınır yine 3'tür; aynı fotoğraf ikinci kez eklenmez. Dönüş: added | exists | full | noowner.
+     */
+    public static function fromPregnancy(PDO $db, string $partner, string $patient, string $raw, string $mime, string $caption, bool $clinic, string $by, int $now): string
+    {
+        $slice = (new ClinicRecords($db))->slice('partner:'.$partner, ['patients' => [$patient]]);
+        $pet = null;
+        foreach ($slice?->patients ?? [] as $p) if (($p->id ?? '') === $patient) $pet = $p;
+        $client = (string)($pet->owner ?? '');
+        if ($client === '') return 'noowner';
+        $owner = null;
+        $cs = (new ClinicRecords($db))->slice('partner:'.$partner, ['clients' => [$client]]);
+        foreach ($cs?->clients ?? [] as $c) if (($c->id ?? '') === $client) $owner = $c;
+        $parts = preg_split('/\s+/u', trim((string)($owner->name ?? ''))) ?: [];
+        $surname = preg_replace('/[^\p{L}\'’ .-]/u', '', (string)end($parts)) ?: (string)($pet->name ?? 'Aile');
+        self::ensure($db);
+        $id = substr(hash('sha256', $partner.'|'.$patient.'|'.hash('sha256', $raw)), 0, 32);
+        $db->beginTransaction();
+        try {
+            $db->prepare('SELECT id FROM partner_account WHERE id=? FOR UPDATE')->execute([$partner]);
+            $e = $db->prepare('SELECT 1 FROM clinic_family_photo WHERE id=?'); $e->execute([$id]);
+            if ($e->fetchColumn()) { $db->commit(); return 'exists'; }
+            $n = $db->prepare("SELECT COUNT(*) FROM clinic_family_photo WHERE partner_id=? AND client_id=? AND status<>'rejected'"); $n->execute([$partner, $client]);
+            if ((int)$n->fetchColumn() >= self::MAX) { $db->commit(); return 'full'; }
+            $m = $db->prepare("SELECT id FROM identity_membership WHERE partner_id=? AND role='customer' AND customer_id=? AND status<>'revoked' LIMIT 1"); $m->execute([$partner, $client]);
+            $onDisk = self::writeFile($id, $raw);
+            $db->prepare('INSERT INTO clinic_family_photo(id,partner_id,branch_id,membership_id,client_id,surname,caption,publish,status,mime,image,created_at,decided_at,decided_by)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([$id, $partner, (string)($owner->branch ?? $pet->branch ?? ''), (string)($m->fetchColumn() ?: ''), $client,
+                mb_substr($surname, 0, 40), mb_substr($caption, 0, 120), 1, $clinic ? 'approved' : 'pending', $mime, $onDisk ? null : $raw, $now, $clinic ? $now : null, $clinic ? $by : '']);
+            $db->commit();
+            return 'added';
+        } catch (\Throwable $x) { if ($db->inTransaction()) $db->rollBack(); self::removeFile($id); throw $x; }
+    }
+
     /** Klinik uyarıları: onay bekleyen fotoğraflar. */
     public function pendingAlerts(array $actor): array
     {
