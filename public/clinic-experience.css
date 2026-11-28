@@ -1313,3 +1313,6 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 .patient-profile-owner .vz-owner-link{margin:0}
 @media(max-width:1180px){.patient-profile-header{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.patient-profile-owner{justify-self:end}.patient-profile-actions{grid-column:1/-1}}
 @media(max-width:640px){.patient-profile-header{grid-template-columns:minmax(0,1fr)}.patient-profile-owner{justify-self:stretch;width:100%}}
+/* Aşı kartında İşlemler menüsü açıkken kart öne gelsin (giriş animasyonu her kartı ayrı katman yapıyor; menü alttaki kartın altında kalıyordu). */
+.vzk-card:has(.row-menu[open]),.vzk-card:focus-within{z-index:40}
+.vzk-card:has(.row-menu[open]){animation:none;transform:none}
