@@ -34,8 +34,8 @@
     input.type = "text"; input.className = "vz-ss-input " + (sel.className || "");
     input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list"); input.setAttribute("aria-expanded", "false");
     input.setAttribute("aria-controls", id); input.autocomplete = "off"; input.spellcheck = false;
-    const label = sel.id && document.querySelector(`label[for="${CSS.escape(sel.id)}"]`);
-    input.setAttribute("aria-label", sel.getAttribute("aria-label") || label?.textContent.trim() || "");
+    const label = (sel.id ? document.querySelector(`label[for="${CSS.escape(sel.id)}"]`) : null) || sel.closest("label");
+    input.setAttribute("aria-label", sel.getAttribute("aria-label") || (label?.textContent || "").trim() || "");
     input.placeholder = "Yazarak arayın…"; input.setAttribute("data-ui-attributes", "placeholder");
     const list = document.createElement("ul"); list.id = id; list.className = "vz-ss-list"; list.setAttribute("role", "listbox"); list.hidden = true;
     sel.parentNode.insertBefore(wrap, sel);

@@ -1275,3 +1275,30 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 .pr-item.compact .pr-body{padding-right:66px}
 .pr-upcoming-list{grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))}
 .pr-item:not(.compact) .pr-acts{align-self:center}
+/* Kayıtlar: Yaklaşan tek sütun (tam satır), sayfalama 15/50/100/Tümü */
+.pr-upcoming-list{grid-template-columns:1fr!important;gap:6px}
+.pr-upcoming .pr-item{background:var(--paper,#fff);border-color:color-mix(in srgb,#2f7de1 18%,var(--line,#d9dce4))}
+.pr-pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 4px 2px;border-top:1px solid var(--line,#e5e7eb)}
+.pr-pager[hidden]{display:none}
+.pr-sizes,.pr-pages{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.pr-size,.pr-page{min-width:38px;height:34px;padding:0 10px;border-radius:10px;border:1px solid var(--line,#e5e7eb);background:var(--paper,#fff);color:var(--ink,#1b1f2a);font-weight:700;cursor:pointer}
+.pr-size[aria-pressed=true],.pr-page.is-current{background:var(--brand,#6d5df5);border-color:var(--brand,#6d5df5);color:#fff}
+.pr-page:disabled{opacity:.4;cursor:default}
+.pr-gap{padding:0 2px;color:var(--muted,#5b6475)}
+/* Hasta sekmeleri tek sırada, kaydırılabilir */
+.patient-profile-tabs{flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:thin;padding-bottom:4px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
+.patient-profile-tabs>button{flex:0 0 auto;scroll-snap-align:start;white-space:nowrap}
+/* Hasta dosyası: hasta sahibi bağlantısı */
+.patient-profile-facts .has-owner dd{margin:0}
+.vz-owner-link{display:grid;grid-template-columns:40px minmax(0,1fr) auto;align-items:center;gap:10px;margin-top:4px;padding:8px 10px 8px 8px;border-radius:14px;text-decoration:none;color:var(--ink,#1b1f2a);
+ background:linear-gradient(120deg,color-mix(in srgb,var(--brand,#6d5df5) 10%,var(--paper,#fff)),color-mix(in srgb,#06b6d4 8%,var(--paper,#fff)));border:1px solid color-mix(in srgb,var(--brand,#6d5df5) 25%,transparent);transition:transform .15s,box-shadow .15s}
+.vz-owner-link:hover,.vz-owner-link:focus-visible{transform:translateY(-1px);box-shadow:0 8px 20px color-mix(in srgb,var(--brand,#6d5df5) 22%,transparent);outline:none}
+.vz-owner-av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:.9rem;color:#fff;background:linear-gradient(135deg,var(--brand,#6d5df5),#06b6d4)}
+.vz-owner-txt{display:grid;gap:1px;min-width:0}
+.vz-owner-txt strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vz-owner-txt small{font-size:.78rem;color:var(--muted,#5b6475)}
+.vz-owner-txt em{font-style:normal;font-size:.74rem;font-weight:700;color:#b45309}
+.vz-owner-go{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--paper,#fff);color:var(--brand,#6d5df5);transition:transform .15s}
+.vz-owner-link:hover .vz-owner-go{transform:translateX(3px)}
+.patient-profile-facts .has-owner{grid-column:1/-1}
+.vz-owner-txt small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

@@ -42,7 +42,8 @@ export function mountPatientRecords(root, events, {openRecord, openExam, removeR
   const monFmt = new Intl.DateTimeFormat(lang(), {month: "short", timeZone: "UTC"});
   const fullFmt = new Intl.DateTimeFormat(lang(), {dateStyle: "medium", timeZone: "UTC"});
   const asDate = iso => new Date(iso + "T00:00:00Z");
-  let type = "", query = "", limit = 30;
+  let type = "", query = "", page = 1, size = 15;
+  try { const v = localStorage.getItem("vz-pr-size"); if (v) size = v === "all" ? Infinity : Math.max(15, +v || 15); } catch {}
 
   root.className = "pr-records";
   root.replaceChildren();
@@ -76,7 +77,7 @@ export function mountPatientRecords(root, events, {openRecord, openExam, removeR
     if (key) b.style.setProperty("--hue", TYPES[key].hue);
     b.append(make("span", label), make("b", String(count)));
     b.setAttribute("aria-pressed", String(type === key));
-    b.addEventListener("click", () => { type = key; limit = 30; render(); });
+    b.addEventListener("click", () => { type = key; page = 1; render(); });
     return b;
   };
   const search = make("input", "", "pr-search");
@@ -84,16 +85,41 @@ export function mountPatientRecords(root, events, {openRecord, openExam, removeR
   search.placeholder = "Kayıtlarda ara";
   search.setAttribute("aria-label", "Kayıtlarda ara");
   let timer;
-  search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { query = fold(search.value.trim()); limit = 30; render(); }, 180); });
+  search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { query = fold(search.value.trim()); page = 1; render(); }, 180); });
   bar.append(chips, search);
   const status = make("p", "", "pr-status");
   status.setAttribute("role", "status");
   const upcoming = make("section", "", "pr-upcoming");
   const list = make("div", "", "pr-timeline");
-  const more = make("button", "Daha fazla kayıt göster", "button secondary pr-more");
-  more.type = "button";
-  more.addEventListener("click", () => { limit += 30; render(); });
-  root.append(bar, status, upcoming, list, more);
+  // Sayfalama: sayfa başına 15 / 50 / 100 / Tümü + sayfa numaraları (seçim bu tarayıcıda hatırlanır).
+  const pager = make("nav", "", "pr-pager");
+  pager.setAttribute("aria-label", "Sayfalama");
+  root.append(bar, status, upcoming, list, pager);
+  function drawPager(total) {
+    pager.replaceChildren();
+    if (total <= 15) { pager.hidden = true; return; }
+    pager.hidden = false;
+    const pages = size === Infinity ? 1 : Math.ceil(total / size);
+    if (page > pages) page = pages;
+    const sizes = make("div", "", "pr-sizes");
+    sizes.append(make("span", "Sayfa başına", "pr-meta"));
+    for (const [v, label] of [[15, "15"], [50, "50"], [100, "100"], [Infinity, "Tümü"]]) {
+      const b = make("button", label, "pr-size"); b.type = "button"; b.setAttribute("aria-pressed", String(size === v));
+      b.addEventListener("click", () => { size = v; page = 1; try { localStorage.setItem("vz-pr-size", v === Infinity ? "all" : String(v)); } catch {} render(); list.scrollIntoView({block: "start", behavior: "smooth"}); });
+      sizes.append(b);
+    }
+    const nums = make("div", "", "pr-pages");
+    const go = (n, label = String(n), cur = false) => { const b = make("button", label, "pr-page" + (cur ? " is-current" : "")); b.type = "button"; if (cur) b.setAttribute("aria-current", "page"); b.disabled = n < 1 || n > pages; b.addEventListener("click", () => { page = n; render(); list.scrollIntoView({block: "start", behavior: "smooth"}); }); return b; };
+    if (pages > 1) {
+      nums.append(go(page - 1, "‹"));
+      const want = new Set([1, pages, page - 1, page, page + 1].filter(n => n >= 1 && n <= pages));
+      let prev = 0;
+      for (const n of [...want].sort((a, b) => a - b)) { if (n - prev > 1) nums.append(make("span", "…", "pr-gap")); nums.append(go(n, String(n), n === page)); prev = n; }
+      nums.append(go(page + 1, "›"));
+    }
+    const from = size === Infinity ? 1 : (page - 1) * size + 1, to = size === Infinity ? total : Math.min(total, page * size);
+    pager.append(sizes, nums, make("span", from + "–" + to + " / " + total, "pr-meta"));
+  }
 
   function row(event, compact = false) {
     const meta = TYPES[event.type] || {label: event.label, hue: "#7a7f8c", icon: ""};
@@ -166,9 +192,8 @@ export function mountPatientRecords(root, events, {openRecord, openExam, removeR
       const head = make("div", "", "pr-group-head");
       head.append(make("h3", "Yaklaşan"), make("span", String(future.length), "pr-count"));
       const strip = make("div", "", "pr-upcoming-list");
-      future.slice(0, 6).forEach(e => strip.append(row(e, true)));
+      future.forEach(e => strip.append(row(e)));
       upcoming.append(head, strip);
-      if (future.length > 6) { const extra = make("small", "", "pr-meta"); extra.append(make("span", "+" + (future.length - 6) + " "), make("span", "planlı kayıt daha")); upcoming.append(extra); }
     }
     list.replaceChildren();
     if (!filtered.length) {
@@ -177,7 +202,8 @@ export function mountPatientRecords(root, events, {openRecord, openExam, removeR
       list.append(empty);
     }
     let month = "", group = null;
-    for (const e of past.slice(0, limit)) {
+    const start = size === Infinity ? 0 : (page - 1) * size;
+    for (const e of past.slice(start, size === Infinity ? undefined : start + size)) {
       const key = e.date ? e.date.slice(0, 7) : "—";
       if (key !== month) {
         month = key;
@@ -190,7 +216,7 @@ export function mountPatientRecords(root, events, {openRecord, openExam, removeR
       }
       group.append(row(e));
     }
-    more.hidden = past.length <= limit;
+    drawPager(past.length);
   }
   render();
 }
