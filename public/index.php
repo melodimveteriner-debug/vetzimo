@@ -12,7 +12,7 @@ use VetNet\Cpanel\SessionRepository;
 
 require_once dirname(__DIR__).'/src/StaffPlan.php';
 
-foreach (['AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','FamilyPhotos','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','Finance','ClinicApi','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','PhoneGateway','ClientPermit','PrintTemplates','Support','Commerce','Appearance'] as $class) {
+foreach (['AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','FamilyPhotos','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','ClinicApi','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','PhoneGateway','ClientPermit','PrintTemplates','Support','Commerce','Appearance'] as $class) {
     require_once dirname(__DIR__) . '/src/' . $class . '.php';
 }
 
@@ -1935,10 +1935,29 @@ try {
         // Yavaş bağlantı: tarayıcıdaki kopyanın revizyonundan bu yana yalnız değişenler gönderilir.
         if (isset($_GET['since'],$_GET['sig'],$_GET['scope']) && hash_equals((string)$actor['membership_id'],(string)$_GET['scope'])
             && (new VetNet\Cpanel\WorkspaceStream($db))->delta($actor,$session,(int)$_GET['since'],(string)$_GET['sig'])) exit;
+        // İlk açılış (yeni istemci, snap=1): klinik verisi paylaşılan, önceden sıkıştırılmış anlık görüntüden gelir.
+        // Aynı revizyonu isteyen yüzlerce cihaz için veri bir kez hazırlanır; burada yalnız küçük oturum bilgisi ve
+        // imzalı, kısa ömürlü paket bağlantısı döner. Hazırlanamazsa bilinen akıtma yoluna düşülür.
+        if (($_GET['snap'] ?? '') === '1') {
+            $snapshots=new VetNet\Cpanel\WorkspaceSnapshot($db,(string)($config['rateSecret'] ?? $config['encryptionKey'] ?? ''));
+            $snap=$snapshots->ensure($actor);
+            if ($snap !== null) {
+                $sessionData=$session((object)['branches'=>array_map(static fn($b)=>(object)$b,$snap['branches'] ?? [])]);
+                if (!empty($snap['archive'])) $sessionData['archive']=$snap['archive'];
+                $sessionData['cacheSig']=VetNet\Cpanel\WorkspaceStream::signature($actor);
+                header('Cache-Control: no-store');
+                reply(['revision'=>(int)$snap['revision'],'snapshot'=>$snapshots->token($actor,$snap['key'],$now),'session'=>$sessionData]);
+            }
+        }
         // Büyük kliniklerde kayıtlar veritabanından doğrudan akıtılır (bellek kullanımı sabit).
         if ((new VetNet\Cpanel\WorkspaceStream($db))->send($actor,$session)) exit;
         $data=$workspaces->visibleFor($actor);
         reply($data + ['session'=>$session($data['state'])]);
+    }
+    if ($path === '/api/workspace/snapshot' && $method === 'GET') {
+        $actor=$workspaces->actor($_COOKIE,$now);
+        (new VetNet\Cpanel\WorkspaceSnapshot($db,(string)($config['rateSecret'] ?? $config['encryptionKey'] ?? '')))
+            ->serve($actor,(string)($_GET['k'] ?? ''),(int)($_GET['e'] ?? 0),(string)($_GET['m'] ?? ''),$now);
     }
     if ($path === '/api/workspace/history' && $method === 'GET') {
         // Arşiv (soğuk kayıtlar): hasta geçmişi, tarih aralığı veya tamamı. Veri taşınmaz; yalnız istenince okunur.

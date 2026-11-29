@@ -64,19 +64,7 @@ final class WorkspaceStream
             http_response_code(200);
             header('Content-Type: application/json; charset=utf-8');
             echo '{"revision":', (int)$row['revision'], ',"state":{';
-            $first = true;
-            foreach ($visible as $key => $value) {
-                echo $first ? '' : ',', json_encode((string)$key, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), ':';
-                $first = false;
-                // ClinicAccess::visible ile aynı kural: hekim için yalnız izinsiz modül listeleri boşalır,
-                // şube personeli için izinsiz her liste boşalır.
-                $allowed = $branch === null
-                    ? ClinicAccess::module((string)$key) === null || ClinicAccess::allowed($actor, (string)$key)
-                    : ClinicAccess::allowed($actor, (string)$key);
-                $streamed = in_array($key, ClinicRecords::COLLECTIONS, true) && is_array($value) && $allowed;
-                if (!$streamed) { echo json_encode($value, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR); continue; }
-                $this->rows((int)$row['set_id'], $key, $branch);
-            }
+            $this->emitState($visible, $actor, $branch, (int)$row['set_id']);
             echo '},"session":', json_encode($sessionData, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), '}';
             $this->db->exec('COMMIT');
             return true;
@@ -193,6 +181,81 @@ final class WorkspaceStream
             return true;
         } catch (\Throwable $error) {
             try { $this->db->exec('ROLLBACK'); } catch (\Throwable) {}
+            throw $error;
+        }
+    }
+
+    /** Durum nesnesinin içini ("anahtar":değer,...) yazar; satır listeleri veritabanından doğrudan akar. */
+    private function emitState(object $visible, array $actor, ?string $branch, int $setId): void
+    {
+        $first = true;
+        foreach ($visible as $key => $value) {
+            echo $first ? '' : ',', json_encode((string)$key, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), ':';
+            $first = false;
+            // ClinicAccess::visible ile aynı kural: hekim için yalnız izinsiz modül listeleri boşalır,
+            // şube personeli için izinsiz her liste boşalır.
+            $allowed = $branch === null
+                ? ClinicAccess::module((string)$key) === null || ClinicAccess::allowed($actor, (string)$key)
+                : ClinicAccess::allowed($actor, (string)$key);
+            $streamed = in_array($key, ClinicRecords::COLLECTIONS, true) && is_array($value) && $allowed;
+            if (!$streamed) { echo json_encode($value, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR); continue; }
+            $this->rows($setId, $key, $branch);
+        }
+    }
+
+    /** Şube kapsamı: personel/şube yöneticisi için görünen şubenin veri kimliği; bayi için null (tüm şubeler). */
+    public function branchScope(array $actor): ?string
+    {
+        if (!in_array($actor['role'], ['staff','branch'], true)) return null;
+        $branches = (new DealerWorkspace($this->db))->visibleBranches($actor);
+        return ($branches[0]->sharedWith ?? '') ?: $branches[0]->id;
+    }
+
+    /**
+     * Paylaşılan anlık görüntü (WorkspaceSnapshot): {"state":{...}} gzip dosyasına yazılır; bellek kullanımı sabittir.
+     * Yetki/şube/arşiv süzgeci send() ile birebir aynıdır. Dönüş: revision, branches (oturum için), archive.
+     */
+    public function buildSnapshot(array $actor, ?string $branch, string $file): ?array
+    {
+        $workspace = 'partner:'.$actor['partner_id'];
+        $this->cold = [];
+        if (class_exists(ColdStorage::class)) {
+            $storage = new ColdStorage($this->db);
+            $setId = $storage->setId($workspace);
+            if ($setId !== null) $this->cold = $storage->coldIds($setId);
+        }
+        $gz = gzopen($file, 'wb6');
+        if ($gz === false) return null;
+        $this->db->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY');
+        $buffering = false;
+        try {
+            $head = $this->db->prepare('SELECT w.revision, w.payload, s.id AS set_id FROM clinic_workspace w
+                 JOIN clinic_record_set s ON s.workspace_id=w.user_id WHERE w.user_id=?');
+            $head->execute([$workspace]);
+            $row = $head->fetch();
+            $head->closeCursor();
+            if (!$row) { $this->db->exec('COMMIT'); gzclose($gz); return null; }
+            $metadata = json_decode($row['payload'], false, 512, JSON_THROW_ON_ERROR);
+            if (!$metadata instanceof \stdClass) { $this->db->exec('COMMIT'); gzclose($gz); return null; }
+            foreach (ClinicRecords::COLLECTIONS as $collection) {
+                if (!isset($metadata->$collection) || !is_array($metadata->$collection)) $metadata->$collection = [];
+            }
+            $visible = ClinicAccess::visible($metadata, $actor);
+            ob_start(static function (string $chunk) use ($gz): string { if ($chunk !== '') gzwrite($gz, $chunk); return ''; }, 1 << 16);
+            $buffering = true;
+            echo '{"state":{';
+            $this->emitState($visible, $actor, $branch, (int)$row['set_id']);
+            echo '}}';
+            ob_end_flush();
+            $buffering = false;
+            $this->db->exec('COMMIT');
+            gzclose($gz);
+            $archive = class_exists(ColdStorage::class) ? ColdStorage::summary($this->cold, ColdStorage::cutoff()) : null;
+            return ['revision' => (int)$row['revision'], 'branches' => $visible->branches ?? [], 'archive' => $archive];
+        } catch (\Throwable $error) {
+            if ($buffering) ob_end_clean();
+            try { $this->db->exec('ROLLBACK'); } catch (\Throwable) {}
+            @gzclose($gz);
             throw $error;
         }
     }

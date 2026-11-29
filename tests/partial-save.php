@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 // Seçici kaydetme (PartialSave) her istekte tam yükleme yoluyla aynı kararı ve aynı sonucu üretmelidir.
-use VetNet\Cpanel\{Database,Installer,DealerLogin,SessionRepository,DealerWorkspace,ClinicApi,IdentityApi,PartialSave,WorkspaceRepository,WorkspaceStream};
+use VetNet\Cpanel\{Database,Installer,DealerLogin,SessionRepository,DealerWorkspace,ClinicApi,IdentityApi,PartialSave,WorkspaceRepository,WorkspaceStream,WorkspaceSnapshot};
 require __DIR__.'/bootstrap.php';
 function ok(bool $value,string $message): void { if(!$value) throw new RuntimeException($message); }
 final class StopBeforeWrite extends Exception { public function __construct(public object $next,public array $updates,public bool $partial){parent::__construct('stop');} }
@@ -96,5 +96,32 @@ foreach ([['hekim',$dealer],['personel',$staff]] as [$label,$who]) {
     ob_start(); $wrong=(new WorkspaceStream($db))->delta($who_actor,$session,(int)$got['revision'],'yanlis'); ob_end_clean();
     ok(!$wrong && !$db->inTransaction(),"$label: yanlış imzalı delta kabul edildi");
     ok(!$db->inTransaction(),"$label: okuma işlemi açık kaldı");
+    // Paylaşılan anlık görüntü (ilk açılış hızı): akıtılan veriyle birebir aynı; ikinci istek hazır dosyayı kullanır.
+    $snaps=new WorkspaceSnapshot($db,str_repeat('k',32));
+    $m1=$snaps->ensure($who_actor); ok($m1!==null,"$label: anlık görüntü hazırlanmadı");
+    $file=glob(WorkspaceSnapshot::dir().'/*/'.$m1['key'].'.json.gz')[0] ?? '';
+    ok($file!=='' && (fileperms($file)&0777)===0600,"$label: paket dosyası yok veya izinleri geniş");
+    $snapState=json_decode(gzdecode((string)file_get_contents($file)),true)['state'] ?? null;
+    ok($snapState===$got['state'] && $m1['revision']===$got['revision'],"$label: anlık görüntü akıtılan veriden farklı");
+    $t1=filemtime($file); $m2=$snaps->ensure($who_actor); clearstatcache();
+    ok($m2['key']===$m1['key'] && filemtime($file)===$t1,"$label: hazır anlık görüntü yeniden üretildi");
+    ok(json_decode(json_encode($m1['branches']),true)==$got['session']['branches'],"$label: oturum şube bilgisi farklı");
+    $url=$snaps->token($who_actor,$m1['key'],$now); parse_str((string)parse_url($url,PHP_URL_QUERY),$qq);
+    ok(preg_match('/\A[a-f0-9]{32}\z/',$qq['m'])===1 && (int)$qq['e']===$now+WorkspaceSnapshot::TTL,"$label: paket bağlantısı imzası biçimsiz");
 }
-echo "PASS seçici kaydetme $checked senaryoda tam yolla aynı karar ve aynı sonuç (hekim ve personel, şube yalıtımı, kontrol randevusu, tahsilat bakiyesi, sıra); akıtılan açılış verisi eski yolla aynı\n";
+// Kayıt sonrası yeni revizyon → yeni anlık görüntü (eski veri asla sunulmaz).
+$dealerActor=$work->actor($dealer,$now); $snaps=new WorkspaceSnapshot($db,str_repeat('k',32));
+$before=$snaps->ensure($dealerActor);
+$api->save($dealer,$scope,$now,(object)['revision'=>$repo->revision($workspace),'patch'=>json_decode(json_encode((object)['clients'=>['prepend'=>[(object)['id'=>'c9','branch'=>'merkez','name'=>'Yeni Sahip','phone'=>'05551000029']]]]))]);
+$after=$snaps->ensure($dealerActor);
+ok($after['key']!==$before['key'] && $after['revision']===$repo->revision($workspace),'Kayıttan sonra yeni anlık görüntü üretilmedi');
+$af=glob(WorkspaceSnapshot::dir().'/*/'.$after['key'].'.json.gz')[0];
+ok(in_array('Yeni Sahip',array_column(json_decode(gzdecode((string)file_get_contents($af)),true)['state']['clients'],'name'),true),'Yeni anlık görüntüde yeni kayıt yok');
+// Tek uçuş: yeni revizyonu 8 süreç aynı anda ister → tek paket, aynı anahtar, artık geçici dosya kalmaz.
+$api->save($dealer,$scope,$now,(object)['revision'=>$repo->revision($workspace),'patch'=>json_decode(json_encode((object)['clients'=>['prepend'=>[(object)['id'=>'c10','branch'=>'merkez','name'=>'Eşzamanlı','phone'=>'05551000030']]]]))]);
+$procs=[];$pipes=[];
+for($k=0;$k<8;$k++) $procs[]=proc_open([PHP_BINARY,'-r','require "'.__DIR__.'/bootstrap.php"; $db=VetNet\Cpanel\Database::connect(getenv("VETNET_TEST_DSN"),"root",""); $w=new VetNet\Cpanel\DealerWorkspace($db); $a=$w->actor(json_decode(getenv("C"),true),(int)getenv("N")); echo (new VetNet\Cpanel\WorkspaceSnapshot($db,str_repeat("k",32)))->ensure($a)["key"] ?? "yok";'],[1=>['pipe','w'],2=>['pipe','w']],$pipes[$k],null,['VETNET_TEST_DSN'=>getenv('VETNET_TEST_DSN'),'VETNET_STORAGE'=>getenv('VETNET_STORAGE'),'C'=>json_encode($dealer),'N'=>(string)$now]);
+$keys=[];foreach($procs as $k=>$p){$keys[]=trim(stream_get_contents($pipes[$k][1]));$err=stream_get_contents($pipes[$k][2]);proc_close($p);ok($err==='','Eşzamanlı süreç hatası: '.$err);}
+ok(count(array_unique($keys))===1 && preg_match('/\A[a-f0-9]{40}\z/',$keys[0])===1,'Eşzamanlı istekler farklı paket aldı: '.implode(',',$keys));
+ok(count(glob(WorkspaceSnapshot::dir().'/*/'.$keys[0].'.json.gz'))===1 && glob(WorkspaceSnapshot::dir().'/*/*.tmp')===[],'Eşzamanlı istekte yinelenen veya yarım paket kaldı');
+echo "PASS seçici kaydetme $checked senaryoda tam yolla aynı karar ve aynı sonuç (hekim ve personel, şube yalıtımı, kontrol randevusu, tahsilat bakiyesi, sıra); akıtılan açılış verisi eski yolla aynı; paylaşılan anlık görüntü aynı veri, imzalı bağlantı, revizyonla yenilenme ve 8 eşzamanlı süreçte tek paket\n";
