@@ -1569,3 +1569,5 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 .hn-link b,.hn-link small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hn-seg{width:100%}.hn-seg button{padding:6px 8px;font-size:.78rem;flex:1;justify-content:center}
 }
+.kv-to-next{color:inherit;text-decoration:underline;text-underline-offset:3px;font:inherit;font-weight:800;letter-spacing:inherit}
+@media (max-width:640px){.hn .hn-foot{display:block!important;padding:4px 0 8px}.hn .hn-keys{display:none}}
