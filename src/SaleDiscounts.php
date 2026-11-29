@@ -6,7 +6,8 @@ use PDO;
 use RuntimeException;
 
 /**
- * Kalanı indirimle kapatma (sunucuda): kısmen ödenmiş satışların gerçek kalanı tüm kayıtlardan (arşiv dahil) hesaplanır,
+ * Kalanı indirimle kapatma (sunucuda): açık kalanı olan satışların (kısmen ödenmiş veya hiç ödenmemiş; kullanıcı yalnız
+ * indirim olanları seçer, gerçek borçlar açık kalır) gerçek kalanı tüm kayıtlardan (arşiv dahil) hesaplanır,
  * seçilen satışların kalanı kasaya girmeyen "İndirim" tahsilat kaydıyla kapatılır. Tarayıcıdaki kopya eski ya da eksik
  * olsa bile "Ödeme toplamı açık bakiyeyi aşamaz" hatası çıkmaz: kalanı olmayan satış atlanır, diğerleri kapanır.
  * Çalışma alanı satırı kilitlenir; eşzamanlı istekler aynı satışı iki kez kapatamaz.
@@ -40,7 +41,7 @@ final class SaleDiscounts
         return $b ? (($b->sharedWith ?? '') ?: $b->id) : '-';
     }
 
-    public static function candidates(object $state, ?string $branch): array
+    public static function candidates(object $state, ?string $branch, bool $unpaid = false): array
     {
         $settled = self::settled($state); $cash = self::cash($state);
         $clients = array_column($state->clients ?? [], 'name', 'id');
@@ -50,11 +51,11 @@ final class SaleDiscounts
             $amount = Finance::money((string)($s->amount ?? '0')); $paid = Finance::money((string)($s->paid ?? '0'));
             $rem = $amount - $paid - ($settled[$s->id] ?? 0);
             $got = $paid + ($cash[$s->id] ?? 0);
-            if ($rem <= 0 || $got <= 0) continue;
+            if ($rem <= 0 || (!$unpaid && $got <= 0)) continue;
             $rows[] = ['id' => $s->id, 'client' => (string)($s->client ?? ''), 'clientName' => (string)($clients[$s->client ?? ''] ?? ''), 'date' => (string)($s->date ?? ''),
                 'detail' => (string)($s->detail ?? ''), 'amount' => $amount, 'paid' => $got, 'remaining' => $rem];
         }
-        usort($rows, static fn($a, $b) => $a['remaining'] * max(1, $b['amount']) <=> $b['remaining'] * max(1, $a['amount']));
+        usort($rows, static fn($a, $b) => ($b['paid'] > 0) <=> ($a['paid'] > 0) ?: ($a['remaining'] * max(1, $b['amount']) <=> $b['remaining'] * max(1, $a['amount'])) ?: strcmp($b['date'], $a['date']));
         return $rows;
     }
 
@@ -68,7 +69,7 @@ final class SaleDiscounts
     {
         self::guard($actor, false);
         $state = $workspaces->load('partner:'.$actor['partner_id'])['state'];
-        $rows = self::candidates($state, self::visibleBranch($actor, $state));
+        $rows = self::candidates($state, self::visibleBranch($actor, $state), true);
         return ['items' => array_slice($rows, 0, 5000), 'count' => count($rows), 'total' => array_sum(array_column($rows, 'remaining'))];
     }
 
@@ -89,7 +90,7 @@ final class SaleDiscounts
             if ($head < 1 || $current['revision'] !== $head) throw new RuntimeException('Kayıtlar güncellendi. Tekrar deneyin.', 409);
             $state = $current['state'];
             $branch = self::visibleBranch($actor, $state);
-            $open = array_column(self::candidates($state, $branch), null, 'id');
+            $open = array_column(self::candidates($state, $branch, true), null, 'id');
             $sales = array_column($state->sales ?? [], null, 'id');
             $closed = 0; $skipped = 0; $sum = 0; $new = [];
             foreach ($ids as $id) {
