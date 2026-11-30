@@ -1,9 +1,18 @@
 // VetZimo DICOM görüntüleyici: röntgen, ultrason, BT ve MR dosyalarını tamamen tarayıcıda açar.
 // Dosya sunucuya gönderilmez; hekim pencere/seviye ayarını yapıp "Tetkike ekle" dediğinde yalnız görüntü (JPEG) tetkik kaydına eklenir.
-// Desteklenen aktarım sözdizimleri: sıkıştırılmamış (örtük/açık VR, küçük/büyük uç) ve JPEG temel (1.2.840.10008.1.2.4.50/51).
+// Desteklenen aktarım sözdizimleri: sıkıştırılmamış (örtük/açık VR, küçük/büyük uç), JPEG temel (.4.50/51), JPEG Lossless (.4.57/70),
+// JPEG-LS (.4.80/81), JPEG 2000 ve HTJ2K (.4.90/91/201-203), RLE (.5). Sıkıştırma çözücüleri açık kaynaktır (MIT) ve
+// VetZimo sunucusundan yüklenir (/dicom-codecs), yalnız gerektiğinde. DICOM olmayan JPEG/PNG/WebP/BMP röntgen fotoğrafları da açılır.
 
 const IMPLICIT = "1.2.840.10008.1.2", EXPLICIT_LE = "1.2.840.10008.1.2.1", EXPLICIT_BE = "1.2.840.10008.1.2.2";
 const JPEG_BASELINE = ["1.2.840.10008.1.2.4.50", "1.2.840.10008.1.2.4.51"];
+const JPEG_LOSSLESS = ["1.2.840.10008.1.2.4.57", "1.2.840.10008.1.2.4.70"];
+const JPEG_LS = ["1.2.840.10008.1.2.4.80", "1.2.840.10008.1.2.4.81"];
+const JPEG_2000 = ["1.2.840.10008.1.2.4.90", "1.2.840.10008.1.2.4.91", "1.2.840.10008.1.2.4.201", "1.2.840.10008.1.2.4.202", "1.2.840.10008.1.2.4.203"];
+const RLE = "1.2.840.10008.1.2.5";
+const CODEC_BASE = "/dicom-codecs/";
+const CODEC_VERSION = "1";
+const MAX_SIDE = 6000;
 const LONG_VR = new Set(["OB", "OD", "OF", "OL", "OV", "OW", "SQ", "SV", "UC", "UN", "UR", "UT", "UV"]);
 const TEXT_TAGS = {
   "00020010": "transfer", "00080060": "modality", "00080020": "studyDate", "00081030": "study", "0008103E": "series",
@@ -23,7 +32,7 @@ export function parseDicom(buffer) {
   let offset = 0;
   if (bytes.length > 132 && String.fromCharCode(...bytes.subarray(128, 132)) === "DICM") offset = 132;
   else if (!(bytes.length > 8 && (view.getUint16(0, true) === 0x0002 || view.getUint16(0, true) === 0x0008))) {
-    throw new DicomError("Bu dosya DICOM biçiminde görünmüyor.");
+    throw new DicomError("Bu dosya DICOM ya da tanınan bir görüntü biçiminde değil. Röntgen cihazından .dcm veya JPEG/PNG olarak dışa aktarın.");
   }
   const info = {};
   let mode = { explicit: true, little: true };
@@ -121,14 +130,157 @@ function firstFrameFragments(dicom) {
   return info.frameCount > 1 ? fragments.slice(0, 1) : fragments;
 }
 
+// ── Sıkıştırma çözücüleri (yalnız gerektiğinde, bir kez yüklenir)
+const loaded = {};
+function loadScript(name, globalName) {
+  if (globalThis[globalName]) return Promise.resolve(globalThis[globalName]);
+  return loaded[name] ||= new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = CODEC_BASE + name + "?v=" + CODEC_VERSION;
+    script.onload = () => globalThis[globalName] ? resolve(globalThis[globalName]) : reject(new DicomError("Görüntü çözücüsü yüklenemedi."));
+    script.onerror = () => { delete loaded[name]; reject(new DicomError("Görüntü çözücüsü yüklenemedi. İnternet bağlantınızı kontrol edip tekrar deneyin.")); };
+    document.head.append(script);
+  });
+}
+const wasmModules = {};
+async function wasmCodec(script, globalName, wasm) {
+  return wasmModules[globalName] ||= (async () => {
+    const factory = await loadScript(script, globalName);
+    return factory({ locateFile: () => CODEC_BASE + wasm + "?v=" + CODEC_VERSION });
+  })().catch(error => { delete wasmModules[globalName]; throw error instanceof DicomError ? error : new DicomError("Görüntü çözücüsü başlatılamadı: " + error.message); });
+}
+function joinFragments(fragments) {
+  const total = fragments.reduce((sum, part) => sum + part.length, 0);
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const part of fragments) { out.set(part, at); at += part.length; }
+  return out;
+}
+async function wasmDecode(kind, encoded) {
+  const module = kind === "j2k" ? await wasmCodec("openjpegwasm_decode.js", "OpenJPEGWASM", "openjpegwasm_decode.wasm")
+    : await wasmCodec("charlswasm_decode.js", "CharLSWASM", "charlswasm_decode.wasm");
+  const decoder = kind === "j2k" ? new module.J2KDecoder() : new module.JpegLSDecoder();
+  try {
+    decoder.getEncodedBuffer(encoded.length).set(encoded);
+    decoder.decode();
+    const frame = decoder.getFrameInfo();
+    const raw = decoder.getDecodedBuffer();
+    const bytesPer = frame.bitsPerSample > 8 ? 2 : 1;
+    const copy = new Uint8Array(raw.length); copy.set(raw);
+    const samples = bytesPer === 2 ? (frame.isSigned ? new Int16Array(copy.buffer) : new Uint16Array(copy.buffer)) : copy;
+    return { width: frame.width, height: frame.height, components: frame.componentCount, samples, interleaved: true };
+  } finally { decoder.delete?.(); }
+}
+async function losslessDecode(encoded, info) {
+  const { Decoder } = await import(CODEC_BASE + "jpeg-lossless.js?v=" + CODEC_VERSION);
+  const out = new Decoder().decode(encoded.buffer, encoded.byteOffset, encoded.length, info.bitsAllocated > 8 ? 2 : 1);
+  const samples = info.bitsAllocated > 8 ? (info.signed ? new Int16Array(out.buffer, out.byteOffset, out.byteLength / 2) : new Uint16Array(out.buffer, out.byteOffset, out.byteLength / 2)) : new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+  return { width: info.columns, height: info.rows, components: info.samples || 1, samples, interleaved: true };
+}
+// DICOM RLE: 64 baytlık başlık + her bayt düzlemi için PackBits segmenti.
+function rleDecode(encoded, info) {
+  const view = new DataView(encoded.buffer, encoded.byteOffset, encoded.byteLength);
+  const segments = view.getUint32(0, true), pixels = info.rows * info.columns, bytesPer = info.bitsAllocated / 8;
+  const planes = [];
+  for (let s = 0; s < segments; s++) {
+    const start = view.getUint32(4 + s * 4, true), end = s + 1 < segments ? view.getUint32(8 + s * 4, true) : encoded.length;
+    const plane = new Uint8Array(pixels);
+    let i = start, o = 0;
+    while (i < end && o < pixels) {
+      const n = (encoded[i++] << 24) >> 24;
+      if (n >= 0) { for (let k = 0; k <= n && o < pixels; k++) plane[o++] = encoded[i++]; }
+      else if (n !== -128) { const v = encoded[i++]; for (let k = 0; k < 1 - n && o < pixels; k++) plane[o++] = v; }
+    }
+    planes.push(plane);
+  }
+  const components = info.samples || 1;
+  if (bytesPer === 1) {
+    const samples = new Uint8Array(pixels * components);
+    for (let p = 0; p < pixels; p++) for (let c = 0; c < components; c++) samples[p * components + c] = planes[c]?.[p] ?? 0;
+    return { width: info.columns, height: info.rows, components, samples, interleaved: true };
+  }
+  const samples = info.signed ? new Int16Array(pixels) : new Uint16Array(pixels);
+  for (let p = 0; p < pixels; p++) samples[p] = ((planes[0]?.[p] ?? 0) << 8) | (planes[1]?.[p] ?? 0); // en anlamlı bayt önce
+  return { width: info.columns, height: info.rows, components: 1, samples, interleaved: true };
+}
+// Çözülmüş örnekleri görüntüleyicinin değer dizisine çevirir (eğim/kesişim, işaret, renk).
+function fromSamples(decoded, info) {
+  const { width, height, components, samples } = decoded, pixels = width * height;
+  if (components >= 3) {
+    const rgba = new Uint8ClampedArray(pixels * 4), values = new Float32Array(pixels);
+    const shift = (info.bitsStored || 8) > 8 ? (info.bitsStored - 8) : 0;
+    for (let i = 0; i < pixels; i++) {
+      const r = samples[i * components] >> shift, g = samples[i * components + 1] >> shift, b = samples[i * components + 2] >> shift;
+      rgba[i * 4] = r; rgba[i * 4 + 1] = g; rgba[i * 4 + 2] = b; rgba[i * 4 + 3] = 255;
+      values[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+    }
+    return { width, height, values, rgb: rgba, min: 0, max: 255 };
+  }
+  const slope = parseFloat(info.slope || "1") || 1, intercept = parseFloat(info.intercept || "0") || 0;
+  const bits = info.bitsStored || (samples.BYTES_PER_ELEMENT * 8);
+  const signedFix = info.signed && !(samples instanceof Int16Array) && bits < samples.BYTES_PER_ELEMENT * 8;
+  const values = new Float32Array(pixels);
+  let min = Infinity, max = -Infinity;
+  for (let i = 0; i < pixels; i++) {
+    let raw = samples[i];
+    if (signedFix && raw & (1 << (bits - 1))) raw -= 1 << bits;
+    const value = raw * slope + intercept;
+    values[i] = value;
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  return { width, height, values, rgb: null, min, max };
+}
+
+/** DICOM olmayan görüntü (JPEG, PNG, WebP, BMP, GIF): röntgen fotoğrafı veya cihazın dışa aktardığı görüntü. */
+export async function decodeImageFile(file) {
+  let bitmap = await createImageBitmap(file).catch(() => null);
+  if (!bitmap) throw new DicomError(/heic|heif/i.test(file.type + file.name) ? "HEIC fotoğraflar bu tarayıcıda açılamıyor. Telefonda fotoğrafı JPEG olarak paylaşın veya ekran görüntüsü alın." : "Görüntü açılamadı. Dosya bozuk ya da desteklenmeyen bir biçimde olabilir.");
+  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+  if (scale < 1) { const small = await createImageBitmap(bitmap, { resizeWidth: Math.round(bitmap.width * scale), resizeHeight: Math.round(bitmap.height * scale), resizeQuality: "high" }); bitmap.close?.(); bitmap = small; }
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const context = canvas.getContext("2d");
+  context.drawImage(bitmap, 0, 0);
+  const rgba = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+  const values = new Float32Array(bitmap.width * bitmap.height);
+  let gray = true;
+  for (let i = 0; i < values.length; i++) {
+    const r = rgba[i * 4], g = rgba[i * 4 + 1], b = rgba[i * 4 + 2];
+    values[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (gray && (Math.abs(r - g) > 6 || Math.abs(g - b) > 6)) gray = false;
+  }
+  return { width: bitmap.width, height: bitmap.height, values, rgb: gray ? null : rgba, min: 0, max: 255 };
+}
+
+/** Dosyanın ilk baytlarına bakarak normal görüntü mü (JPEG/PNG/GIF/WebP/BMP/HEIC) anlar; uzantıya güvenmez. */
+export function looksLikeImage(bytes) {
+  if (bytes.length > 132 && String.fromCharCode(...bytes.subarray(128, 132)) === "DICM") return false;
+  if (bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF) return true;
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47) return true;
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return true;
+  if (bytes[0] === 0x42 && bytes[1] === 0x4D) return true;
+  const ascii = String.fromCharCode(...bytes.subarray(0, 12));
+  return (ascii.startsWith("RIFF") && ascii.slice(8, 12) === "WEBP") || /ftyp(heic|heix|mif1|avif)/.test(String.fromCharCode(...bytes.subarray(4, 12)));
+}
+
 export async function decodeDicom(dicom) {
   const { info, bytes, view } = dicom;
   const rows = info.rows, columns = info.columns;
   if (!rows || !columns) throw new DicomError("Görüntü boyutu okunamadı.");
-  if (info.compressed) {
-    if (!JPEG_BASELINE.includes(info.transfer)) {
-      throw new DicomError("Bu DICOM dosyası tarayıcının açamadığı bir sıkıştırmayla kaydedilmiş (" + (info.transfer || "bilinmiyor") + "). Cihazdan 'sıkıştırılmamış' DICOM ya da JPEG olarak dışa aktarın.");
+  if (info.compressed && !JPEG_BASELINE.includes(info.transfer)) {
+    const encoded = info.transfer === RLE ? firstFrameFragments(dicom)[0] : joinFragments(firstFrameFragments(dicom));
+    if (!encoded?.length) throw new DicomError("Sıkıştırılmış görüntü verisi bulunamadı.");
+    try {
+      if (JPEG_2000.includes(info.transfer)) return fromSamples(await wasmDecode("j2k", encoded), info);
+      if (JPEG_LS.includes(info.transfer)) return fromSamples(await wasmDecode("jls", encoded), info);
+      if (JPEG_LOSSLESS.includes(info.transfer)) return fromSamples(await losslessDecode(encoded, info), info);
+      if (info.transfer === RLE) return fromSamples(rleDecode(encoded, info), info);
+    } catch (error) {
+      throw error instanceof DicomError ? error : new DicomError("Sıkıştırılmış görüntü çözülemedi (" + info.transfer + "): " + error.message);
     }
+    throw new DicomError("Bu DICOM dosyası desteklenmeyen bir sıkıştırmayla kaydedilmiş (" + (info.transfer || "bilinmiyor") + "). Cihazdan 'sıkıştırılmamış' DICOM ya da JPEG olarak dışa aktarın.");
+  }
+  if (info.compressed) {
     const fragments = firstFrameFragments(dicom);
     const blob = new Blob(fragments, { type: "image/jpeg" });
     const bitmap = await createImageBitmap(blob).catch(() => { throw new DicomError("JPEG sıkıştırılmış görüntü çözülemedi."); });
@@ -252,9 +404,17 @@ export function openViewer(file, { onAttach, esc = value => String(value) } = {}
   const sync = () => { centerInput.value = state.center; widthInput.value = state.width; };
   (async () => {
     try {
-      const dicom = parseDicom(await file.arrayBuffer());
-      info = dicom.info;
-      image = await decodeDicom(dicom);
+      const buffer = await file.arrayBuffer();
+      const head = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 140));
+      if (looksLikeImage(head)) {
+        info = { modality: "", photometric: "", samples: 3, kind: "image" };
+        image = await decodeImageFile(file);
+      } else {
+        if (/^DICOMDIR$/i.test(file.name)) throw new DicomError("DICOMDIR yalnız CD'nin içerik listesidir. Aynı klasördeki görüntü dosyalarından (ör. IM0001, I0000001 veya .dcm) birini seçin.");
+        const dicom = parseDicom(buffer);
+        info = dicom.info;
+        image = await decodeDicom(dicom);
+      }
       base = defaultWindow(info, image);
       state = { ...base, invert: false, monochrome1: info.photometric === "MONOCHROME1" };
       const span = Math.max(1, image.max - image.min);
