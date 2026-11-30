@@ -196,7 +196,7 @@ export function mountBusinessReports(root, api) {
         {t: "Net kâr", num: true, f: r => `<b class="${r.netProfit < 0 ? "neg" : ""}">${money(r.netProfit)}</b>`}, {t: "Müşteri", num: true, f: r => num(r.customers)},
         {t: "Ort. sepet", num: true, f: r => money(r.avgTicket)}, {t: "Muayene", num: true, f: r => num(r.exams)},
         {t: "Randevu", num: true, f: r => `${num(r.apptDone)} / ${num(r.appointments)}`}], rows)
-        + `<p class="br-note">${tr("Şubeler aynı hasta, müşteri ve stok kayıtlarını ortak kullansa da satış, tahsilat, gider, muayene ve randevular kaydın girildiği şubeye göre ayrılır. Bu özellikten önce girilen kayıtlar, kayıtların tutulduğu şubede görünür.")}</p>`)}
+        + `<p class="br-note">${tr("Satış, muayene ve randevular, işlemi yapan personelin şubesine yazılır (iki şubede çalışan personelde ve personel seçilmeyen kayıtlarda kaydın girildiği şube). Tahsilat ve giderler girildiği şubeye yazılır. Şubeler hasta, müşteri ve stok kayıtlarını ortak kullansa da raporlar ayrı hesaplanır.")}</p>`)}
       ${matrix.length ? panel("Personel × şube cirosu", table([{t: "Personel", f: r => `<strong>${esc(r.name)}</strong>`}, ...rows.map(b => ({t: b.name, num: true, f: r => cell(r, b.id)})),
         {t: "Toplam", num: true, f: r => `<b>${money(r.revenue)}</b>`}], matrix, linkStaff)) : ""}`;
   }

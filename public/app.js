@@ -883,7 +883,7 @@ let out=[];for(let d of by.values()){if(d.cents<=0)continue;let c=W("clients",d.
 function vzDebts(root){if(!root)return;root.textContent=We("Yükleniyor…");import("./debt-reminders.js?v=3").then(({mountDebtReminders})=>{if(!root.isConnected)return;let preset=vzDebtPreset;vzDebtPreset=null;mountDebtReminders(root,{preset,tr:We,money:x=>ce(x),debtors:vzDebtors,call:Ke,branch:()=>Se,toast:m=>be(m),clinic:()=>({name:Ft(),phone:ni()?.phone||Je().phone||""})})}).catch(x=>{root.isConnected&&(root.textContent=x.message)})}
 
 // Personel prim raporu (commission-report.js). Oranlar klinik ayarlarında saklanır; yalnız yönetici değiştirir.
-function vzCommission(root){if(!root)return;root.textContent=We("Yükleniyor…");import("./commission-report.js?v=2").then(({mountCommissionReport})=>{if(!root.isConnected)return;
+function vzCommission(root){if(!root)return;root.textContent=We("Yükleniyor…");vzStaffAll();Promise.race([new Promise(r=>{let n=0,i=setInterval(()=>{(vzStaffAllC?.names||++n>40)&&(clearInterval(i),r())},100)})]).then(()=>import("./commission-report.js?v=2")).then(({mountCommissionReport})=>{if(!root.isConnected)return;
 mountCommissionReport(root,{tr:We,money:x=>ce(x),branches:()=>vzSiteList(),saleSite:x=>vzSiteOf(x),rules:()=>U.preferences?.commissionRules||"",canEditRules:S.role==="dealer"&&Ne!=="readonly"&&!S.subscriptionRestricted,
 sales:()=>Y("sales"),lines:x=>dt(x),clientName:id=>id?W("clients",id)?.name||"":"",toast:m=>be(m),
 productIndex(){let m=new Map;for(let x of Y("products")){m.set(x.id,x);x.name&&m.set(String(x.name).toLocaleLowerCase("tr"),x)}return m},
@@ -1118,7 +1118,7 @@ document.addEventListener("click",e=>{let b=e.target.closest?.("[data-vz-writeof
 // İşletme analizi (business-reports.js): sunucuda arşiv dahil hesaplanan ciro, kâr-zarar, ürün/hizmet/müşteri/personel raporları.
 function vzBizCard(){return H("sales")&&vzTotals()?`<a class="panel vz-biz-card" href="#isletme-analizi"><span>${me("chart",22)}</span><div><strong>${p(ae("İşletme Analizi"))}</strong><small>${p(ae("Kâr / zarar, en çok kazandıran hizmet ve ürünler, en değerli müşteriler, personel performansı, alacak ve stok — haftalık, aylık, yıllık veya tarih aralığına göre."))}</small></div>${me("right",18)}</a>`:""}
 function vzBiz(root){if(!root)return;root.textContent=ae("Yükleniyor…");if(!document.querySelector('link[href^="/business-reports.css"]')){let l=document.createElement("link");l.rel="stylesheet";l.href="/business-reports.css?v=1";document.head.append(l)}
- import("./business-reports.js?v=2").then(({mountBusinessReports})=>{if(!root.isConnected)return;mountBusinessReports(root,{tr:ae,money:x=>ce(x),date:x=>x?he(x,{day:"numeric",month:"short",year:"numeric"}):"—",
+ import("./business-reports.js?v=3").then(({mountBusinessReports})=>{if(!root.isConnected)return;mountBusinessReports(root,{tr:ae,money:x=>ce(x),date:x=>x?he(x,{day:"numeric",month:"short",year:"numeric"}):"—",
   isDealer:()=>S.role==="dealer",branch:()=>Se,branches:()=>(U.branches||[]).filter(b=>b.status!=="Pasif").map(b=>({id:b.id,name:b.name||b.id})),
   canDebt:()=>H("sales")&&H("clients")&&vzF("debtReminders"),
   async fetch(url){let r=await Ye(url),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||ae("Rapor yüklenemedi."));return d},
@@ -1457,7 +1457,7 @@ function vzSurgStaff(cur){let seen=new Set,out=[],add=x=>{x=String(x||"").trim()
 function vzSurgAppt(s,a,n){if(!Array.isArray(s.appointments)||!(typeof H=="function"&&H("appointments"))||!ne(S,Fe("appointments"),!0))return;let m=s.appointments.find(h=>h.surgeryId===a.id&&h.branch===a.branch),closed=m&&["Tamamlandı","Gelmedi"].includes(m.status);if(a.status!=="İptal"&&a.date&&a.time){if(closed&&a.status!=="Tamamlandı")return;let pt=s.patients.find(f=>f.id===a.patient&&f.branch===a.branch),keep=m&&!["İptal","İptal Edildi"].includes(m.status)?m.status:"Planlandı",note=[a.anesthetist?"Anestezi: "+a.anesthetist:"",a.asa&&a.asa!=="Belirlenmedi"?a.asa:""].filter(Boolean).join(" · "),g={...m,id:m?.id||crypto.randomUUID(),surgeryId:a.id,branch:a.branch,patient:a.patient,client:pt?.owner||"",date:a.date,time:a.time,endTime:m?.endTime||"",service:"Ameliyat"+(a.procedure?": "+a.procedure:""),clinician:a.surgeon||"",notes:note||m?.notes||"",status:a.status==="Tamamlandı"?"Tamamlandı":keep};s.appointments=Aa(s,"appointments",g,null,n).appointments}else m&&!closed&&(m.status="İptal")}
 
 // Girildiği şube: ortak kayıtlı şubelerde satış/tahsilat hangi şubede yapıldı (eski kayıtlar: kayıt şubesi).
-function vzSiteOf(r){return String(r?.site||r?.branch||"")}
+function vzSiteOf(r){let x=r?.clinician?vzStaffAllC?.info?.get(De(r.clinician)):null;if(x&&!x.manager&&Array.isArray(x.branchIds)&&x.branchIds.length===1)return x.branchIds[0];return String(r?.site||r?.branch||"")}
 function vzSiteList(){let bs=(U.branches||[]).filter(b=>b.status!=="Pasif"),ids=new Set(bs.map(b=>b.id));if(S.role!=="dealer"){let me=bs.find(b=>b.id===Se);return me?[{id:me.id,name:me.name||me.id}]:[]}let shared=bs.filter(b=>b.sharedWith===Ge||b.id===Ge);return(shared.length>1?shared:bs.filter(b=>b.id===Se)).filter(b=>ids.has(b.id)).map(b=>({id:b.id,name:b.name||b.id}))}
 
 // Kilo geçmişi: her ölçüm kaynağıyla (kilo kaydı, muayene, aşı/takip, hasta kaydı) listelenir; yetkiye göre Düzelt ve Sil.

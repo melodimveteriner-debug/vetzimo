@@ -19,6 +19,7 @@ fresh test_core;      run core.php    env VETNET_TEST_DSN='mysql:host=127.0.0.1;
 fresh test_installer empty; run install.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_installer' php tests/install.php
 fresh test_roles empty;     run roles.php   env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_roles' php tests/roles.php
 fresh test_partial empty;  run partial-save.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_partial' VETNET_STORAGE="$(mktemp -d)" php tests/partial-save.php
+run asset-versions.php php tests/asset-versions.php
 run external-import.php php tests/external-import.php
 fresh test_scale;  run scale.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_scale' php -d memory_limit=1G tests/scale.php
 fresh test_conc;  run concurrency.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_conc' php tests/concurrency.php

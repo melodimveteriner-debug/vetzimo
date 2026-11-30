@@ -59,6 +59,13 @@ final class BusinessReport
         $dataBranches = array_flip(array_values($allowedBranches));
         $branchNames = []; foreach ($branches as $b) if (isset($b->id)) $branchNames[(string)$b->id] = (string)($b->name ?? '') ?: (string)$b->id;
         $allMode = $actor['role'] === 'dealer' && ($branch === null || $branch === '');
+        // Personelin şubesi: satış, muayene ve randevu, kaydı yapan personelin şubesine yazılır (yalnız tek şubede çalışan personel için).
+        $staffSite = [];
+        $sq = $this->db->prepare("SELECT name, branch_id FROM identity_membership WHERE partner_id=? AND status='active' AND role IN ('branch','staff') AND name<>''");
+        $sq->execute([(string)$actor['partner_id']]);
+        $seen = [];
+        foreach ($sq->fetchAll(PDO::FETCH_ASSOC) as $m) { $k = mb_strtolower(trim((string)$m['name']), 'UTF-8'); $seen[$k][(string)$m['branch_id']] = true; }
+        foreach ($seen as $k => $ids) if (count($ids) === 1 && isset($branchNames[array_key_first($ids)])) $staffSite[$k] = (string)array_key_first($ids);
         $q = $this->db->prepare('SELECT id FROM clinic_record_set WHERE workspace_id=?');
         $q->execute([$workspace]);
         $set = $q->fetchColumn();
@@ -67,7 +74,7 @@ final class BusinessReport
         // Önbellek: aynı klinik + şube + aralık + gün, klinikte yeni kayıt olana kadar (en çok 10 dk) yeniden hesaplanmaz.
         // Aynı rapor eşzamanlı istenirse yalnız biri hesaplar; ağır hesaplar sunucu genelinde sınırlı sayıda yürür.
         $revision = (int)(new WorkspaceRepository($this->db))->revision($workspace);
-        $key = sha1(json_encode(['v2', array_keys($allowedBranches), array_values($allowedBranches), $from, $to, date('Y-m-d')]));
+        $key = sha1(json_encode(['v3', $staffSite, array_keys($allowedBranches), array_values($allowedBranches), $from, $to, date('Y-m-d')]));
         $cached = $this->cached((int)$set, $key, $revision);
         if ($cached !== null) return $cached;
         $lockName = 'vzrep-'.$set.'-'.substr($key, 0, 20);
@@ -77,7 +84,7 @@ final class BusinessReport
             if (($cached = $this->cached((int)$set, $key, $revision)) !== null) return $cached;
             $slot = $this->slot();
             WorkspaceRepository::headroom(768);
-            $result = $empty + $this->compute($set, $from, $to, $prevFrom, $prevTo, $days, $allowedBranches, $dataBranches, $branchNames, $allMode);
+            $result = $empty + $this->compute($set, $from, $to, $prevFrom, $prevTo, $days, $allowedBranches, $dataBranches, $branchNames, $allMode, $staffSite);
             $this->store((int)$set, $key, $revision, $result);
             return $result;
         } finally {
@@ -136,11 +143,15 @@ final class BusinessReport
         } catch (\PDOException) {}
     }
 
-    private function compute(int|string $set, string $from, string $to, string $prevFrom, string $prevTo, int $days, array $allowedBranches, array $dataBranches, array $branchNames = [], bool $allMode = true): array
+    private function compute(int|string $set, string $from, string $to, string $prevFrom, string $prevTo, int $days, array $allowedBranches, array $dataBranches, array $branchNames = [], bool $allMode = true, array $staffSite = []): array
     {
         // Girildiği şube: ortak kayıt/depo kullanan şubelerde işlemler "site" alanına göre ayrılır (eski kayıtlar kayıt şubesine yazılır).
         $sites = array_flip(array_map('strval', array_keys($allowedBranches)));
-        $siteOf = static fn(array $r): string => (string)($r['site'] ?? '') !== '' ? (string)$r['site'] : (string)($r['branch'] ?? '');
+        $siteOf = static function (array $r) use ($staffSite): string {
+            $who = mb_strtolower(trim((string)($r['clinician'] ?? '')), 'UTF-8');
+            if ($who !== '' && isset($staffSite[$who])) return $staffSite[$who];
+            return (string)($r['site'] ?? '') !== '' ? (string)$r['site'] : (string)($r['branch'] ?? '');
+        };
         $inSite = static fn(array $r): bool => $allMode || isset($sites[$siteOf($r)]);
         $bb = [];
         $bbRow = static fn(): array => ['revenue' => 0, 'profit' => 0, 'count' => 0, 'cashIn' => 0, 'expenses' => 0, 'income' => 0, 'supplier' => 0, 'exams' => 0, 'appointments' => 0, 'apptDone' => 0, 'customers' => []];

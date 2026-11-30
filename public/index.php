@@ -68,6 +68,13 @@ function marketLogin(string $html): string {
         .'.head-login:hover,.head-login:focus-visible{background:var(--accent-bg,#176345);color:var(--inverse,#fff);transform:translateY(-1px)}'
         .'.head-login svg{flex:none}@media(max-width:760px){.head-login{min-height:40px;padding:.45rem .8rem;font-size:.85rem}}'
         .'@media(max-width:420px){.head-actions .theme{max-width:8.5rem}}</style>';
+    $css.='<style>.head-theme{display:inline-grid;place-items:center;width:44px;height:44px;flex:none;border-radius:50%;border:1.5px solid var(--line,#d9e5dc);'
+        .'background:var(--card,#fff);color:var(--text,#142b24);cursor:pointer;transition:transform .2s,background .2s}.head-theme:hover,.head-theme:focus-visible{transform:rotate(-12deg);border-color:var(--accent,#166345)}'
+        .'.head-actions{flex-wrap:nowrap;gap:.6rem}.head-actions .head-trial{white-space:nowrap}'
+        .'@media(max-width:1440px){.header-inner nav a{padding-inline:.4rem}.header-inner nav{gap:.1rem}}'
+        .'@media(max-width:1320px){.header-inner nav a{font-size:.9rem;padding-inline:.3rem}.vetzimo-wordmark{width:128px;height:auto}}'
+        .'@media(min-width:1051px) and (max-width:1300px){.header-inner{flex-wrap:wrap;row-gap:.45rem;padding-block:.4rem}.head-actions{margin-left:auto}}</style>'
+        .'<script type="module" src="/market-header.js?v=1"></script>';
     return preg_replace('~</head>~',$css.'</head>',$out,1) ?? $out;
 }
 
@@ -1909,9 +1916,9 @@ try {
             $people=[];
             foreach ($query->fetchAll(PDO::FETCH_ASSOC) as $m) {
                 $key=mb_strtolower(trim($m['name']),'UTF-8');
-                $people[$key]??=['name'=>trim($m['name']),'branches'=>[],'manager'=>false];
+                $people[$key]??=['name'=>trim($m['name']),'branches'=>[],'branchIds'=>[],'manager'=>false];
                 if ($m['role']==='dealer') $people[$key]['manager']=true;
-                elseif (isset($branchNames[$m['branch_id']]) && !in_array($branchNames[$m['branch_id']],$people[$key]['branches'],true)) $people[$key]['branches'][]=$branchNames[$m['branch_id']];
+                elseif (isset($branchNames[$m['branch_id']]) && !in_array($m['branch_id'],$people[$key]['branchIds'],true)) { $people[$key]['branches'][]=$branchNames[$m['branch_id']]; $people[$key]['branchIds'][]=$m['branch_id']; }
             }
             $people=array_values($people);
             reply(['names'=>array_column($people,'name'),'staff'=>$people]);
