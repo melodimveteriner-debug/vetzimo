@@ -108,7 +108,9 @@ final class ClinicApi
         }
         if($actor['role']==='dealer') {
             $rows=$submitted->branches ?? null;
-            $branchLimit=max(1,$actor['packageLimits']['branches'] ?? 2);
+            // Paket şube sınırı (null = sınırsız; paket bilgisi yoksa 2).
+            $lim=$actor['packageLimits'] ?? null;
+            $branchLimit=is_array($lim)&&array_key_exists('branches',$lim) ? ($lim['branches']===null ? PHP_INT_MAX : max(1,(int)$lim['branches'])) : 2;
             if(!is_array($rows)||count($rows)<1||(count($rows)>$branchLimit&&count($rows)>count($original->branches ?? []))) throw new RuntimeException('Şube hakkınız bitmiştir: paketiniz en fazla '.$branchLimit.' şubeye izin veriyor. Abonelik mağazası › Ek paketler bölümünden ek şube alabilirsiniz.',422);
             $ids=[];
             foreach($rows as $row) {
