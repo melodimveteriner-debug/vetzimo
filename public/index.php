@@ -54,6 +54,23 @@ function oopsPage(int $status, string $message): never {
     exit;
 }
 
+/** Satış sitesi üst çubuğu: belirgin "Giriş yap" düğmesi (/app). Önceden üretilmiş sayfalara sunulurken eklenir. */
+function marketLogin(string $html): string {
+    if (str_contains($html,'class="head-login"')) return $html;
+    $icon='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>';
+    $link='<a href="/app" class="head-login">'.$icon.'<span>Giriş yap</span></a>';
+    $out=preg_replace('~<a href="/platform/deneme" class="button primary head-trial"~',$link.'$0',$html,1,$n);
+    if (!$n) $out=preg_replace('~(<div class="head-actions"[^>]*>)~',$link.'$1',$html,1,$n);
+    if (!$n || !is_string($out)) return $html;
+    $css='<style>.head-login{display:inline-flex;align-items:center;gap:.45rem;min-height:44px;padding:.55rem 1.05rem;border-radius:999px;'
+        .'border:1.5px solid var(--accent,#166345);color:var(--accent,#166345);background:var(--card,#fff);font-weight:750;font-size:.9rem;'
+        .'text-decoration:none;white-space:nowrap;box-shadow:0 6px 18px #12392614;transition:background .2s,color .2s,transform .2s}'
+        .'.head-login:hover,.head-login:focus-visible{background:var(--accent-bg,#176345);color:var(--inverse,#fff);transform:translateY(-1px)}'
+        .'.head-login svg{flex:none}@media(max-width:760px){.head-login{min-height:40px;padding:.45rem .8rem;font-size:.85rem}}'
+        .'@media(max-width:420px){.head-actions .theme{max-width:8.5rem}}</style>';
+    return preg_replace('~</head>~',$css.'</head>',$out,1) ?? $out;
+}
+
 /** Paket veya rol bu özelliği kapatmışsa isteği reddeder. */
 function requireFeature(array $actor,string $key,bool $write=false): void {
     if (in_array($actor['role'] ?? '',['dealer','branch','staff'],true) && !VetNet\Cpanel\ClinicAccess::feature($actor,$key,$write)) {
@@ -226,7 +243,7 @@ try {
             $html=$marketLegal->applyFooter(VetNet\Cpanel\MarketFooter::apply($html,$marketLegal->company(),time()),time());
             $palette = htmlspecialchars($theme['palette'],ENT_QUOTES,'UTF-8');
             $html = preg_replace('~<html lang="tr"[^>]*>~', '<html lang="tr" data-site-palette="'.$palette.'" data-theme-lock="'.($theme['locked']?'true':'false').'" data-theme="'.($palette ?: 'classic').'">', $html, 1);
-            echo VetNet\Cpanel\UiLocale::page($html,$config);
+            echo VetNet\Cpanel\UiLocale::page(marketLogin($html),$config);
             exit;
         }
         // Klinik rehberi satış sitesinden kaldırıldı; içerik yalnız ücretli paketlerde uygulama içinde (Diğer › Klinik Rehberi).
@@ -268,7 +285,7 @@ try {
         $html=$marketLegal->applyFooter($html,time());
         $palette = htmlspecialchars($theme['palette'],ENT_QUOTES,'UTF-8');
         $html = preg_replace('~<html lang="tr"[^>]*>~', '<html lang="tr" data-site-palette="'.$palette.'" data-theme-lock="'.($theme['locked']?'true':'false').'" data-theme="'.($palette ?: 'classic').'">', $html, 1);
-        echo VetNet\Cpanel\UiLocale::page($html,$config);
+        echo VetNet\Cpanel\UiLocale::page(marketLogin($html),$config);
         exit;
     }
     if (!$externalWeb && $method === 'GET' && in_array($path, ['/clinic', '/app','/hasta-sahibi','/yonetim'], true)) {

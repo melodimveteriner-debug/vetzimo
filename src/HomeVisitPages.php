@@ -415,7 +415,15 @@ final class HomeVisitPages
         $settings=[];
         $partner='';
         if ($staff||$owner) {
-            if (!$actor) self::redirect('/app');
+            if (!$actor) {
+                // Klinik çerçevesinde /app'e yönlenmek boş/kırık kutu gösterir (/app çerçevede açılmaz): çerçeve içinde uyarı ver.
+                if ($staff && ($_GET['panel']??'')==='1') {
+                    self::$clinicPanel=true;
+                    self::page('Oturum gerekli','/clinic#overview',self::warning('Oturumunuzun süresi doldu. Evde Hizmet\'i açmak için yeniden giriş yapın.').
+                        '<p><a class="visit-button" href="/app" target="_top">Yeniden giriş yap</a></p>',401);
+                }
+                self::redirect('/app');
+            }
             if ($settingsPage && $actor['role']!=='dealer') self::settingsError('Evde Hizmet ayarlarını değiştirmek için bayi yöneticisi hesabıyla giriş yapın.',403);
             if ($owner!==($actor['role']==='customer')) throw new RuntimeException('Hesap yetkiniz yeterli değil.',403);
             if ($owner) self::$surfacePalette=(new Appearance($this->db))->read()['palette']?:'prizma';

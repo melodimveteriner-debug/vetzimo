@@ -1617,3 +1617,7 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 .vz-oc-slot:empty{display:none}
 .customer-password-form .customer-note{margin:4px 0}
 .customer-password-form .customer-note{color:var(--muted,#5b6475)!important;font-size:.86rem}
+
+.workspace .vz-otab-bar{top:var(--vz-otab-top,0px);z-index:5}
+.vz-otabs{scroll-margin-top:calc(var(--vz-otab-top,0px) + 8px)}
+.vz-frame-fail{padding:28px 16px;text-align:center}.vz-frame-fail .actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px}
