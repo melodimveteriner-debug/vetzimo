@@ -116,6 +116,7 @@ export function mountBusinessReports(root, api) {
       <div class="br-grid3">${panel("Personel cirosu", hbars(d.staff.slice(0, 6), r => r.revenue, r => r.name, r => short(r.revenue), linkStaff), `<button class="button small" data-br-tab="staff">${tr("Tümü")}</button>`)}
       ${panel("Haftanın günlerine göre ciro", hbars(d.weekday, r => r.revenue, r => tr(r.name), r => short(r.revenue)))}
       ${panel("Türlere göre ciro", hbars(d.species.slice(0, 7), r => r.revenue, r => tr(r.name), r => short(r.revenue)))}</div>
+      ${(d.branchBreakdown || []).length > 1 ? panel("Şubelere göre ciro ve net kâr", hbars(d.branchBreakdown, r => r.revenue, r => r.name, r => `${short(r.revenue)} · ${tr("net")} ${short(r.netProfit)}`), `<button class="button small" data-br-tab="branches">${tr("Şube karşılaştırması")}</button>`) : ""}
       ${panel("Önemli bulgular", insights(d))}`;
   }
   function insights(d) {
@@ -174,8 +175,30 @@ export function mountBusinessReports(root, api) {
       ${panel("Personele göre brüt kâr", hbars([...d.staff].sort((a, b) => b.profit - a.profit).slice(0, 12), r => r.profit, r => r.name, r => short(r.profit), linkStaff))}</div>
       ${panel("Personel performansı", table([{t: "Personel", f: r => `<strong>${esc(r.name)}</strong>`}, {t: "Satış", num: true, f: r => num(r.count)},
         {t: "Ciro", num: true, f: r => money(r.revenue)}, {t: "Pay", num: true, f: r => "%" + num(r.revenue * 100 / total)}, {t: "Brüt kâr", num: true, f: r => money(r.profit)},
-        {t: "Ort. sepet", num: true, f: r => money(r.avgTicket)}, {t: "Müşteri", num: true, f: r => num(r.customers)}, {t: "Muayene", num: true, f: r => num(r.exams)}, {t: "Randevu", num: true, f: r => num(r.appointments)}], d.staff, linkStaff)
+        {t: "Ort. sepet", num: true, f: r => money(r.avgTicket)}, {t: "Müşteri", num: true, f: r => num(r.customers)}, {t: "Muayene", num: true, f: r => num(r.exams)}, {t: "Randevu", num: true, f: r => num(r.appointments)},
+        ...((d.branchBreakdown || []).length > 1 ? [{t: "Şubeye göre", f: r => (r.branches || []).map(b => `<small class="kv-cell-note">${esc(b.name)} · ${money(b.revenue)}</small>`).join("") || "—"}] : [])], d.staff, linkStaff)
         + `<p class="br-note">${tr("Satışlar, satış kaydındaki Personel alanına göre gruplanır. Personeli boş satışlar \"Belirtilmemiş\" altında görünür.")}</p>`)}`;
+  }
+  // Şubeler: ortak kayıt/depo kullanılsa da işlemler girildiği şubeye göre ayrılır.
+  function branchesTab(d) {
+    const rows = d.branchBreakdown || [];
+    if (!rows.length) return `<p class="br-empty">${tr("Bu dönemde kayıt yok.")}</p>`;
+    const total = rows.reduce((a, r) => a + r.revenue, 0) || 1;
+    const names = rows.map(r => r.name);
+    const matrix = d.staff.filter(s => (s.branches || []).length).slice(0, 40);
+    const cell = (s, id) => { const x = (s.branches || []).find(b => b.id === id); return x ? `${money(x.revenue)}<small class="kv-cell-note">${num(x.count)} ${tr("satış")}</small>` : "—"; };
+    return `<div class="br-grid2">${panel("Şubelere göre ciro", hbars(rows, r => r.revenue, r => r.name, r => short(r.revenue)))}
+      ${panel("Şubelere göre net kâr", hbars([...rows].sort((a, b) => b.netProfit - a.netProfit), r => Math.max(0, r.netProfit), r => r.name, r => money(r.netProfit)))}</div>
+      ${panel("Şube karşılaştırması", table([{t: "Şube", f: r => `<strong>${esc(r.name)}</strong>`}, {t: "Satış", num: true, f: r => num(r.count)},
+        {t: "Ciro", num: true, f: r => money(r.revenue)}, {t: "Pay", num: true, f: r => "%" + num(r.revenue * 100 / total)}, {t: "Brüt kâr", num: true, f: r => money(r.profit)},
+        {t: "Tahsilat", num: true, f: r => money(r.cashIn)}, {t: "Gider", num: true, f: r => money(r.expenses)}, {t: "Diğer gelir", num: true, f: r => money(r.income)},
+        {t: "Tedarikçi ödemesi", num: true, f: r => money(r.supplier)},
+        {t: "Net kâr", num: true, f: r => `<b class="${r.netProfit < 0 ? "neg" : ""}">${money(r.netProfit)}</b>`}, {t: "Müşteri", num: true, f: r => num(r.customers)},
+        {t: "Ort. sepet", num: true, f: r => money(r.avgTicket)}, {t: "Muayene", num: true, f: r => num(r.exams)},
+        {t: "Randevu", num: true, f: r => `${num(r.apptDone)} / ${num(r.appointments)}`}], rows)
+        + `<p class="br-note">${tr("Şubeler aynı hasta, müşteri ve stok kayıtlarını ortak kullansa da satış, tahsilat, gider, muayene ve randevular kaydın girildiği şubeye göre ayrılır. Bu özellikten önce girilen kayıtlar, kayıtların tutulduğu şubede görünür.")}</p>`)}
+      ${matrix.length ? panel("Personel × şube cirosu", table([{t: "Personel", f: r => `<strong>${esc(r.name)}</strong>`}, ...rows.map(b => ({t: b.name, num: true, f: r => cell(r, b.id)})),
+        {t: "Toplam", num: true, f: r => `<b>${money(r.revenue)}</b>`}], matrix, linkStaff)) : ""}`;
   }
   function debt(d) {
     const ag = ["0–30 gün", "31–60 gün", "61–90 gün", "91–180 gün", "180+ gün"].map((t, i) => ({name: t, v: d.debt.aging[i]}));
@@ -195,7 +218,7 @@ export function mountBusinessReports(root, api) {
       ${panel("Gider kalemleri", table([{t: "Açıklama", f: r => esc(r.name)}, {t: "Adet", num: true, f: r => num(r.count)}, {t: "Tutar", num: true, f: r => money(r.amount)}], d.expenseGroups))}`;
   }
 
-  const TABS = [["summary", "Özet"], ["pnl", "Kâr / Zarar"], ["services", "Hizmetler"], ["products", "Ürünler"], ["customers", "Müşteriler"], ["staff", "Personel"], ["debt", "Tahsilat ve alacak"], ["stock", "Stok"], ["expenses", "Giderler"]];
+  const TABS = [["summary", "Özet"], ["pnl", "Kâr / Zarar"], ["services", "Hizmetler"], ["products", "Ürünler"], ["customers", "Müşteriler"], ["staff", "Personel"], ["branches", "Şubeler"], ["debt", "Tahsilat ve alacak"], ["stock", "Stok"], ["expenses", "Giderler"]];
   function draw(animate = false) {
     const d = st.data, k = d?.kpi, p = d?.previous;
     const pre = [["today", "Bugün"], ["week", "Bu hafta"], ["month", "Bu ay"], ["lastMonth", "Geçen ay"], ["quarter", "Son 3 ay"], ["year", "Bu yıl"], ["lastYear", "Geçen yıl"], ["custom", "Tarih aralığı"]];
@@ -219,8 +242,8 @@ export function mountBusinessReports(root, api) {
         ${card("Müşteri", k.customers, k.customers, undefined, {kind: "count", sub: `${num(k.newCustomers)} ${tr("yeni")} · ${num(k.returningCustomers)} ${tr("tekrar")}`, go: "customers"})}
         ${card("Stok değeri", d.stock.value, undefined, undefined, {note: `${d.stock.idleCount} ${tr("satılmayan ürün")}`, go: "stock"})}
       </div>
-      <nav class="br-tabs" role="tablist">${TABS.map(([kk, t]) => `<button role="tab" data-br-tab="${kk}" aria-selected="${st.tab === kk}">${esc(tr(t))}</button>`).join("")}</nav>
-      <div class="br-body">${({summary, pnl, services: x => items(x, "services"), products: x => items(x, "products"), customers, staff, debt, stock, expenses}[st.tab] || summary)(d)}</div>` : ""}`;
+      <nav class="br-tabs" role="tablist">${TABS.filter(([kk]) => kk !== "branches" || (d.branchBreakdown || []).length > 1 || (api.isDealer() && api.branches().length > 1)).map(([kk, t]) => `<button role="tab" data-br-tab="${kk}" aria-selected="${st.tab === kk}">${esc(tr(t))}</button>`).join("")}</nav>
+      <div class="br-body">${({summary, pnl, services: x => items(x, "services"), products: x => items(x, "products"), customers, staff, branches: branchesTab, debt, stock, expenses}[st.tab] || summary)(d)}</div>` : ""}`;
     if (animate) countUp();
   }
   function countUp() {
@@ -246,6 +269,8 @@ export function mountBusinessReports(root, api) {
       itemSheet("Hizmetler", d.services.byRevenue), itemSheet("Ürünler", d.products.byRevenue),
       {name: tr("Müşteriler"), headers: [tr("Müşteri"), tr("Telefon"), tr("Ziyaret"), tr("İşlem"), tr("Ciro"), tr("Kâr"), tr("Ort. sepet"), tr("Son ziyaret"), tr("Borç")], rows: d.customers.byRevenue.map(r => [r.name, r.phone, r.visits, r.count, c(r.revenue), c(r.profit), c(r.avgTicket), r.last, c(r.debt)])},
       {name: tr("Personel"), headers: [tr("Personel"), tr("Satış"), tr("Ciro"), tr("Brüt kâr"), tr("Ort. sepet"), tr("Müşteri"), tr("Muayene"), tr("Randevu")], rows: d.staff.map(r => [r.name, r.count, c(r.revenue), c(r.profit), c(r.avgTicket), r.customers, r.exams, r.appointments])},
+      ...((d.branchBreakdown || []).length ? [{name: tr("Şubeler"), headers: [tr("Şube"), tr("Satış"), tr("Ciro"), tr("Brüt kâr"), tr("Tahsilat"), tr("Gider"), tr("Diğer gelir"), tr("Tedarikçi ödemesi"), tr("Net kâr"), tr("Müşteri"), tr("Muayene"), tr("Randevu")],
+        rows: d.branchBreakdown.map(r => [r.name, r.count, c(r.revenue), c(r.profit), c(r.cashIn), c(r.expenses), c(r.income), c(r.supplier), c(r.netProfit), r.customers, r.exams, r.appointments])}] : []),
       {name: tr("Alacaklar"), headers: [tr("Müşteri"), tr("Telefon"), tr("Borç")], rows: d.debt.top.map(r => [r.name, r.phone, c(r.debt)])},
       {name: tr("Giderler"), headers: [tr("Açıklama"), tr("Adet"), tr("Tutar")], rows: d.expenseGroups.map(r => [r.name, r.count, c(r.amount)])},
     ]);

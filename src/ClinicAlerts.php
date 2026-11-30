@@ -94,11 +94,18 @@ final class ClinicAlerts
         if (ClinicAccess::allowed($actor, 'tasks')) $safe(function () use (&$items, $partner, $actor, $now) {
             $name = trim((string)($actor['name'] ?? ''));
             if ($name === '') return;
+            // Kişiye atanan görev hangi şubede açılmış olursa olsun (iki şubede çalışan personel) uyarı düşer;
+            // "Tüm ekip" görevleri yalnız kişinin şubesinde (ortak kayıt kullanan şubede kayıtların tutulduğu şube dahil).
             $args = ['partner:'.$partner, $name];
-            $branch = '';
-            if (($actor['role'] ?? '') !== 'dealer') { $branch = ' AND r.branch_id=?'; $args[] = (string)($actor['branch_id'] ?? ''); }
+            $branch = " AND JSON_VALUE(r.record_data,'$.assignee') IN (?, '@team')";
+            if (($actor['role'] ?? '') !== 'dealer') {
+                $own = (string)($actor['branch_id'] ?? ''); $data = $own;
+                try { foreach ((new WorkspaceRepository($this->db))->branches('partner:'.$partner) as $b) if (($b->id ?? '') === $own && !empty($b->sharedWith)) $data = (string)$b->sharedWith; } catch (\Throwable) {}
+                $branch = " AND (JSON_VALUE(r.record_data,'$.assignee')=? OR (JSON_VALUE(r.record_data,'$.assignee')='@team' AND r.branch_id IN (?,?)))";
+                array_push($args, $own, $data);
+            }
             $q = $this->db->prepare("SELECT r.record_data FROM clinic_record r JOIN clinic_record_set s ON s.id=r.set_id
-                WHERE s.workspace_id=? AND r.collection='tasks' AND JSON_VALUE(r.record_data,'$.assignee') IN (?, '@team')$branch
+                WHERE s.workspace_id=? AND r.collection='tasks'$branch
                 AND COALESCE(JSON_VALUE(r.record_data,'$.status'),'') NOT IN ('Tamamlandı','Arşiv') LIMIT 300");
             $q->execute($args);
             $fresh = $now - 14 * 86400;

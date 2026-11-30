@@ -498,6 +498,16 @@ final class IdentityApi
                 $existing->execute([$actor['partner_id'],$member['account_id'],$member['role'],$branch,$member['customer_id'],$member['id']]);
                 if ($existing->fetchColumn()) throw new RuntimeException('Bu hesap seçilen şubede zaten kayıtlı.',409);
                 $this->db->prepare('UPDATE identity_membership SET name=?,branch_id=? WHERE id=?')->execute([$name,$branch,$member['id']]);
+            } elseif ($action==='add-branch') {
+                // Aynı kişiyi (aynı hesap, rol, ad ve izinler) başka bir şubeye de ekler; giriş yaptığında şubeler arasında seçim yapar.
+                if ($member['role']==='customer') throw new RuntimeException('Hasta sahibi üyeliği başka şubeye eklenemez.',422);
+                $branch=$input->branchId??null;
+                if (!is_string($branch) || !ClinicAccess::branch($this->state($actor),$branch)) throw new RuntimeException('Etkin bir şube seçin.',422);
+                $existing=$this->db->prepare("SELECT 1 FROM identity_membership WHERE partner_id=? AND account_id=? AND role=? AND branch_id=? AND customer_id=''");
+                $existing->execute([$actor['partner_id'],$member['account_id'],$member['role'],$branch]);
+                if ($existing->fetchColumn()) throw new RuntimeException('Bu kişi seçilen şubede zaten kayıtlı.',409);
+                $this->db->prepare('INSERT INTO identity_membership(id,account_id,partner_id,role,branch_id,customer_id,name,modules,status) VALUES (?,?,?,?,?,?,?,?,?)')
+                    ->execute([bin2hex(random_bytes(16)),$member['account_id'],$actor['partner_id'],$member['role'],$branch,'',$member['name'],$member['modules'],$member['status']==='revoked'?'pending':$member['status']]);
             } else {
                 $this->db->prepare('UPDATE identity_membership SET modules=? WHERE id=?')->execute([
                     self::grants($member['role'],is_object($input->modules??null)?$input->modules:(object)[]),$member['id']]);

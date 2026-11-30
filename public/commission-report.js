@@ -25,7 +25,7 @@ export function mountCommissionReport(root, api) {
   const now = new Date();
   const state = {
     from: iso(new Date(now.getFullYear(), now.getMonth(), 1)), to: iso(now),
-    rules: parseRules(api.rules()), editing: false, open: null,
+    rules: parseRules(api.rules()), editing: false, open: null, site: "",
   };
   const money = cents => api.money(cents / 100);
 
@@ -37,6 +37,7 @@ export function mountCommissionReport(root, api) {
     for (const sale of api.sales()) {
       const date = String(sale.date || "");
       if (date < from || date > to) continue;
+      if (state.site && (api.saleSite ? api.saleSite(sale) : "") !== state.site) continue;
       const amount = Math.round(num(sale.amount) * 100);
       if (amount <= 0) continue;
       const assigned = (sale.clinician || "").trim();
@@ -143,6 +144,15 @@ export function mountCommissionReport(root, api) {
     const y = now.getFullYear(), m = now.getMonth();
     const dates = el("div", "", {className: "cr-dates"});
     dates.append(from, el("span", "–"), to, preset("Bu ay", new Date(y, m, 1), now), preset("Geçen ay", new Date(y, m - 1, 1), new Date(y, m, 0)), preset("Bu yıl", new Date(y, 0, 1), now));
+    const sites = api.branches ? api.branches() : [];
+    if (sites.length > 1) {
+      const sel = el("select", "", {"aria-label": tr("Şube")});
+      sel.append(el("option", tr("Tüm şubeler"), {value: ""}));
+      for (const b of sites) { const o = el("option", b.name, {value: b.id}); o.setAttribute("data-ui-preserve", ""); sel.append(o); }
+      sel.value = state.site;
+      sel.addEventListener("change", () => { state.site = sel.value; draw(); });
+      dates.append(sel);
+    }
     const ex = el("button", tr("Excel'e aktar"), {type: "button", className: "button"});
     ex.addEventListener("click", () => exportRows(rows));
     tools.append(ex);

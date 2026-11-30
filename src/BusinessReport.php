@@ -57,6 +57,8 @@ final class BusinessReport
             $allowedBranches = [$own->id => ($own->sharedWith ?? '') ?: $own->id];
         }
         $dataBranches = array_flip(array_values($allowedBranches));
+        $branchNames = []; foreach ($branches as $b) if (isset($b->id)) $branchNames[(string)$b->id] = (string)($b->name ?? '') ?: (string)$b->id;
+        $allMode = $actor['role'] === 'dealer' && ($branch === null || $branch === '');
         $q = $this->db->prepare('SELECT id FROM clinic_record_set WHERE workspace_id=?');
         $q->execute([$workspace]);
         $set = $q->fetchColumn();
@@ -65,7 +67,7 @@ final class BusinessReport
         // Önbellek: aynı klinik + şube + aralık + gün, klinikte yeni kayıt olana kadar (en çok 10 dk) yeniden hesaplanmaz.
         // Aynı rapor eşzamanlı istenirse yalnız biri hesaplar; ağır hesaplar sunucu genelinde sınırlı sayıda yürür.
         $revision = (int)(new WorkspaceRepository($this->db))->revision($workspace);
-        $key = sha1(json_encode([array_values($allowedBranches), $from, $to, date('Y-m-d')]));
+        $key = sha1(json_encode(['v2', array_keys($allowedBranches), array_values($allowedBranches), $from, $to, date('Y-m-d')]));
         $cached = $this->cached((int)$set, $key, $revision);
         if ($cached !== null) return $cached;
         $lockName = 'vzrep-'.$set.'-'.substr($key, 0, 20);
@@ -75,7 +77,7 @@ final class BusinessReport
             if (($cached = $this->cached((int)$set, $key, $revision)) !== null) return $cached;
             $slot = $this->slot();
             WorkspaceRepository::headroom(768);
-            $result = $empty + $this->compute($set, $from, $to, $prevFrom, $prevTo, $days, $allowedBranches, $dataBranches);
+            $result = $empty + $this->compute($set, $from, $to, $prevFrom, $prevTo, $days, $allowedBranches, $dataBranches, $branchNames, $allMode);
             $this->store((int)$set, $key, $revision, $result);
             return $result;
         } finally {
@@ -134,8 +136,14 @@ final class BusinessReport
         } catch (\PDOException) {}
     }
 
-    private function compute(int|string $set, string $from, string $to, string $prevFrom, string $prevTo, int $days, array $allowedBranches, array $dataBranches): array
+    private function compute(int|string $set, string $from, string $to, string $prevFrom, string $prevTo, int $days, array $allowedBranches, array $dataBranches, array $branchNames = [], bool $allMode = true): array
     {
+        // Girildiği şube: ortak kayıt/depo kullanan şubelerde işlemler "site" alanına göre ayrılır (eski kayıtlar kayıt şubesine yazılır).
+        $sites = array_flip(array_map('strval', array_keys($allowedBranches)));
+        $siteOf = static fn(array $r): string => (string)($r['site'] ?? '') !== '' ? (string)$r['site'] : (string)($r['branch'] ?? '');
+        $inSite = static fn(array $r): bool => $allMode || isset($sites[$siteOf($r)]);
+        $bb = [];
+        $bbRow = static fn(): array => ['revenue' => 0, 'profit' => 0, 'count' => 0, 'cashIn' => 0, 'expenses' => 0, 'income' => 0, 'supplier' => 0, 'exams' => 0, 'appointments' => 0, 'apptDone' => 0, 'customers' => []];
 
         $money = static function ($v): int {
             if (is_int($v)) return $v * 100;
@@ -174,9 +182,10 @@ final class BusinessReport
             $lotValue += (int)round($buy * $rem);
         });
         $purchaseCost = []; $purchasesIn = 0; $purchasesPrev = 0;
-        $stream('purchases', function (array $p) use (&$purchaseCost, &$purchasesIn, &$purchasesPrev, $money, $from, $to, $prevFrom, $prevTo) {
+        $stream('purchases', function (array $p) use (&$purchaseCost, &$purchasesIn, &$purchasesPrev, $money, $from, $to, $prevFrom, $prevTo, $inSite) {
             $amount = $money($p['amount'] ?? '0'); $qty = max(0.0, (float)($p['quantity'] ?? 0)); $d = (string)($p['date'] ?? '');
             if (!empty($p['product']) && $qty > 0 && $amount > 0 && ($purchaseCost[$p['product']][1] ?? '') <= $d) $purchaseCost[$p['product']] = [(int)round($amount / $qty), $d];
+            if (!$inSite($p)) return;
             if ($d >= $from && $d <= $to) $purchasesIn += $amount;
             elseif ($d >= $prevFrom && $d <= $prevTo) $purchasesPrev += $amount;
         });
@@ -197,15 +206,17 @@ final class BusinessReport
 
         // ── Tahsilatlar (satış bazında toplam; dönem içi nakit girişi; borç silme ayrı)
         $collectedBySale = []; $writeOffBySale = []; $cashIn = ['cur' => 0, 'prev' => 0]; $writeOffs = ['cur' => 0, 'prev' => 0]; $methods = []; $collectionSeries = [];
-        $stream('collections', function (array $c) use (&$collectedBySale, &$writeOffBySale, &$cashIn, &$writeOffs, &$methods, &$collectionSeries, $money, $from, $to, $prevFrom, $prevTo) {
+        $stream('collections', function (array $c) use (&$collectedBySale, &$writeOffBySale, &$cashIn, &$writeOffs, &$methods, &$collectionSeries, &$bb, $bbRow, $siteOf, $inSite, $money, $from, $to, $prevFrom, $prevTo) {
             $amount = $money($c['amount'] ?? '0'); $sale = (string)($c['sale'] ?? ''); $d = (string)($c['date'] ?? '');
             $wo = in_array($c['method'] ?? '', [self::WRITE_OFF, 'İndirim'], true); // borç silme ve tahsilat indirimi kasaya girmez
             if ($wo) $writeOffBySale[$sale] = ($writeOffBySale[$sale] ?? 0) + $amount; else $collectedBySale[$sale] = ($collectedBySale[$sale] ?? 0) + $amount;
+            if (!$inSite($c)) return;
             $slot = $d >= $from && $d <= $to ? 'cur' : ($d >= $prevFrom && $d <= $prevTo ? 'prev' : null);
             if ($slot === null) return;
             if ($wo) { $writeOffs[$slot] += $amount; return; }
             $cashIn[$slot] += $amount;
-            if ($slot === 'cur') { $m = (string)($c['method'] ?? '') ?: 'Diğer'; $methods[$m] = ($methods[$m] ?? 0) + $amount; $collectionSeries[$d] = ($collectionSeries[$d] ?? 0) + $amount; }
+            if ($slot === 'cur') { $m = (string)($c['method'] ?? '') ?: 'Diğer'; $methods[$m] = ($methods[$m] ?? 0) + $amount; $collectionSeries[$d] = ($collectionSeries[$d] ?? 0) + $amount;
+                $bb[$siteOf($c)] ??= $bbRow(); $bb[$siteOf($c)]['cashIn'] += $amount; }
         });
 
         // ── Satışlar
@@ -214,7 +225,8 @@ final class BusinessReport
         $firstSale = []; $periodClients = []; $receivables = [0, 0, 0, 0, 0]; $receivableTotal = 0; $debtors = [];
         $soldProducts = [];
         $stream('sales', function (array $s) use (&$sum, &$items, &$customers, &$staff, &$species, &$weekday, &$series, &$firstSale, &$periodClients, &$receivables, &$receivableTotal, &$debtors, &$soldProducts, &$cashIn, &$methods, &$collectionSeries,
-            $money, $products, $nameToProduct, $unitCost, $patients, $collectedBySale, $writeOffBySale, $from, $to, $prevFrom, $prevTo) {
+            $money, $products, $nameToProduct, $unitCost, $patients, $collectedBySale, $writeOffBySale, $from, $to, $prevFrom, $prevTo, &$bb, $bbRow, $siteOf, $inSite) {
+            if (!$inSite($s)) return;
             $id = (string)($s['id'] ?? ''); $d = (string)($s['date'] ?? ''); $amount = $money($s['amount'] ?? '0');
             if ($id === '' || $d === '' || $amount <= 0) return;
             $client = (string)($s['client'] ?? ''); $paid = $money($s['paid'] ?? '0');
@@ -231,7 +243,8 @@ final class BusinessReport
             if ($slot === null) return;
             if ($paid > 0) {
                 $cashIn[$slot] += $paid;
-                if ($slot === 'cur') { $m = (string)($s['method'] ?? '') ?: 'Diğer'; $methods[$m] = ($methods[$m] ?? 0) + $paid; $collectionSeries[$d] = ($collectionSeries[$d] ?? 0) + $paid; }
+                if ($slot === 'cur') { $m = (string)($s['method'] ?? '') ?: 'Diğer'; $methods[$m] = ($methods[$m] ?? 0) + $paid; $collectionSeries[$d] = ($collectionSeries[$d] ?? 0) + $paid;
+                    $bb[$siteOf($s)] ??= $bbRow(); $bb[$siteOf($s)]['cashIn'] += $paid; }
             }
             // Kalemler: KDV dahil kalem tutarı, kalem indirimi; genel indirim kalemlere oranla dağıtılır.
             $lines = [];
@@ -274,6 +287,8 @@ final class BusinessReport
             unset($b);
             if ($slot !== 'cur') return;
             $profit = $saleNet - $saleCost;
+            $site = $siteOf($s); $bb[$site] ??= $bbRow();
+            $bb[$site]['revenue'] += $amount; $bb[$site]['profit'] += $profit; $bb[$site]['count']++; if ($client !== '') $bb[$site]['customers'][$client] = true;
             $series[$d] = ($series[$d] ?? [0, 0, 0]);
             $series[$d][0] += $amount; $series[$d][1] += $profit; $series[$d][2]++;
             $w = (int)date('N', strtotime($d)) - 1; $weekday[$w][0] += $amount; $weekday[$w][1]++;
@@ -289,6 +304,8 @@ final class BusinessReport
             $st ??= ['name' => $who, 'revenue' => 0, 'profit' => 0, 'count' => 0, 'services' => 0, 'products' => 0, 'exams' => 0, 'appointments' => 0, 'clients' => []];
             $st['revenue'] += $amount; $st['profit'] += $profit; $st['count']++;
             if ($client !== '') $st['clients'][$client] = true;
+            $st['sites'][$site] ??= ['revenue' => 0, 'profit' => 0, 'count' => 0];
+            $st['sites'][$site]['revenue'] += $amount; $st['sites'][$site]['profit'] += $profit; $st['sites'][$site]['count']++;
             unset($st);
             $pt = (string)($s['patient'] ?? '');
             $sp = $pt !== '' && isset($patients[$pt]) ? $patients[$pt]['species'] : 'Hasta seçilmemiş';
@@ -297,12 +314,15 @@ final class BusinessReport
 
         // ── Kasa hareketleri (gelir/gider) ve tedarikçi ödemeleri
         $expenses = ['cur' => 0, 'prev' => 0]; $income = ['cur' => 0, 'prev' => 0]; $expenseGroups = []; $expenseSeries = [];
-        $stream('expenses', function (array $e) use (&$expenses, &$income, &$expenseGroups, &$expenseSeries, $money, $from, $to, $prevFrom, $prevTo) {
+        $stream('expenses', function (array $e) use (&$expenses, &$income, &$expenseGroups, &$expenseSeries, &$bb, $bbRow, $siteOf, $inSite, $money, $from, $to, $prevFrom, $prevTo) {
+            if (!$inSite($e)) return;
             $d = (string)($e['date'] ?? ''); $amount = $money($e['amount'] ?? '0');
             $slot = $d >= $from && $d <= $to ? 'cur' : ($d >= $prevFrom && $d <= $prevTo ? 'prev' : null);
             if ($slot === null) return;
-            if (($e['type'] ?? '') === 'Gelir') { $income[$slot] += $amount; return; }
+            if ($slot === 'cur') $bb[$siteOf($e)] ??= $bbRow();
+            if (($e['type'] ?? '') === 'Gelir') { $income[$slot] += $amount; if ($slot === 'cur') $bb[$siteOf($e)]['income'] += $amount; return; }
             $expenses[$slot] += $amount;
+            if ($slot === 'cur') $bb[$siteOf($e)]['expenses'] += $amount;
             if ($slot === 'cur') {
                 $g = trim(mb_substr((string)($e['detail'] ?? ''), 0, 60, 'UTF-8')) ?: 'Açıklamasız gider';
                 $expenseGroups[$g] = ($expenseGroups[$g] ?? [0, 0]); $expenseGroups[$g][0] += $amount; $expenseGroups[$g][1]++;
@@ -310,26 +330,30 @@ final class BusinessReport
             }
         });
         $supplier = ['cur' => 0, 'prev' => 0];
-        $stream('payments', function (array $p) use (&$supplier, &$expenseSeries, $money, $from, $to, $prevFrom, $prevTo) {
+        $stream('payments', function (array $p) use (&$supplier, &$expenseSeries, &$bb, $bbRow, $siteOf, $inSite, $money, $from, $to, $prevFrom, $prevTo) {
+            if (!$inSite($p)) return;
             $d = (string)($p['date'] ?? ''); $amount = $money($p['amount'] ?? '0');
-            if ($d >= $from && $d <= $to) { $supplier['cur'] += $amount; }
+            if ($d >= $from && $d <= $to) { $supplier['cur'] += $amount; $bb[$siteOf($p)] ??= $bbRow(); $bb[$siteOf($p)]['supplier'] += $amount; }
             elseif ($d >= $prevFrom && $d <= $prevTo) $supplier['prev'] += $amount;
         });
 
         // ── Ziyaret: satış, muayene ve tamamlanan randevu günleri (müşteri bazında)
         $examsCount = 0; $apptStats = ['total' => 0, 'done' => 0, 'noshow' => 0, 'cancel' => 0];
-        $stream('exams', function (array $x) use (&$customers, &$staff, &$examsCount, $patients, $from, $to) {
+        $stream('exams', function (array $x) use (&$customers, &$staff, &$examsCount, &$bb, $bbRow, $siteOf, $inSite, $patients, $from, $to) {
+            if (!$inSite($x)) return;
             $d = (string)($x['date'] ?? ''); if ($d < $from || $d > $to) return;
-            $examsCount++;
+            $examsCount++; $bb[$siteOf($x)] ??= $bbRow(); $bb[$siteOf($x)]['exams']++;
             $owner = $patients[(string)($x['patient'] ?? '')]['owner'] ?? '';
             if ($owner !== '') { $c = &$customers[$owner]; $c ??= ['id' => $owner, 'revenue' => 0, 'profit' => 0, 'count' => 0, 'days' => [], 'last' => '']; $c['days'][$d] = true; if ($d > $c['last']) $c['last'] = $d; unset($c); }
             $who = trim((string)($x['clinician'] ?? ''));
             if ($who !== '') { $st = &$staff[$who]; $st ??= ['name' => $who, 'revenue' => 0, 'profit' => 0, 'count' => 0, 'services' => 0, 'products' => 0, 'exams' => 0, 'appointments' => 0, 'clients' => []]; $st['exams']++; unset($st); }
         });
-        $stream('appointments', function (array $a) use (&$customers, &$staff, &$apptStats, $from, $to) {
+        $stream('appointments', function (array $a) use (&$customers, &$staff, &$apptStats, &$bb, $bbRow, $siteOf, $inSite, $from, $to) {
+            if (!$inSite($a)) return;
             $d = (string)($a['date'] ?? ''); if ($d < $from || $d > $to) return;
             $status = (string)($a['status'] ?? '');
-            $apptStats['total']++;
+            $apptStats['total']++; $bb[$siteOf($a)] ??= $bbRow(); $bb[$siteOf($a)]['appointments']++;
+            if (in_array($status, ['Tamamlandı', 'Muayenede'], true)) $bb[$siteOf($a)]['apptDone']++;
             if (in_array($status, ['Tamamlandı', 'Muayenede'], true)) $apptStats['done']++;
             elseif ($status === 'Gelmedi') $apptStats['noshow']++;
             elseif ($status === 'İptal') $apptStats['cancel']++;
@@ -374,7 +398,23 @@ final class BusinessReport
         $debtorRows = [];
         foreach ($debtors as $id => $amount) $debtorRows[] = ['id' => $id, 'name' => $clients[$id]['name'] ?? 'Silinmiş müşteri', 'phone' => $clients[$id]['phone'] ?? '', 'debt' => $amount];
         $staffRows = [];
-        foreach ($staff as $s) { $s['customers'] = count($s['clients']); unset($s['clients']); $s['avgTicket'] = $s['count'] ? intdiv($s['revenue'], $s['count']) : 0; $staffRows[] = $s; }
+        $siteName = static fn(string $k): string => $branchNames[$k] ?? 'Diğer';
+        foreach ($staff as $s) {
+            $s['customers'] = count($s['clients']); unset($s['clients']); $s['avgTicket'] = $s['count'] ? intdiv($s['revenue'], $s['count']) : 0;
+            $per = [];
+            foreach ($s['sites'] ?? [] as $k => $v) $per[] = ['id' => (string)$k, 'name' => $siteName((string)$k)] + $v;
+            usort($per, static fn($a, $b) => $b['revenue'] <=> $a['revenue']);
+            $s['branches'] = $per; unset($s['sites']);
+            $staffRows[] = $s;
+        }
+        $branchRows = [];
+        foreach ($bb as $k => $v) {
+            $v['customers'] = count($v['customers']);
+            $v['netProfit'] = $v['profit'] - $v['expenses'] + $v['income'];
+            $v['avgTicket'] = $v['count'] ? intdiv($v['revenue'], $v['count']) : 0;
+            $branchRows[] = ['id' => (string)$k, 'name' => $siteName((string)$k)] + $v;
+        }
+        usort($branchRows, static fn($a, $b) => $b['revenue'] <=> $a['revenue']);
 
         // Zaman serisi: aralığa göre günlük / haftalık / aylık
         $grain = $days <= 45 ? 'day' : ($days <= 200 ? 'week' : 'month');
@@ -406,6 +446,7 @@ final class BusinessReport
 
         return [
             'branches' => array_keys($allowedBranches),
+            'branchBreakdown' => $branchRows,
             'kpi' => $cur, 'previous' => $prev, 'grain' => $grain, 'timeline' => array_values($timeline),
             'products' => ['byRevenue' => $top($productRows, 'revenue'), 'byProfit' => $top($productRows, 'profit'), 'byQty' => $top($productRows, 'qty'), 'total' => count($productRows)],
             'services' => ['byRevenue' => $top($serviceRows, 'revenue'), 'byProfit' => $top($serviceRows, 'profit'), 'byQty' => $top($serviceRows, 'count'), 'total' => count($serviceRows)],

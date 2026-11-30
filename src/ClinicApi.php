@@ -287,6 +287,20 @@ final class ClinicApi
                 $row->updatedAt=gmdate('c',$now);
             }
         }
+        // Girildiği şube ("site"): ortak kayıt/depo kullanan şubelerde de raporlar şubeye göre ayrılabilsin.
+        // Personel ve şube yöneticisi için her zaman kendi şubesi; bayi yöneticisi için seçili şube (istemciden, bilinen şubelerden biri olmalı).
+        $knownBranches=[];foreach($next->branches ?? [] as $b) if (isset($b->id)) $knownBranches[(string)$b->id]=true;
+        foreach(['sales','collections','expenses','payments','purchases','appointments','exams','labs','treatments','prescriptions','stays','surgeries','followups','tasks','clients','patients'] as $type) {
+            if (!isset($next->$type) || !is_array($next->$type)) continue;
+            $oldIndex=[];foreach($original->$type ?? [] as $row) if (isset($row->id)) $oldIndex[$row->id]=$row;
+            foreach($next->$type as $row) {
+                if (!is_object($row)) continue;
+                $prior=$oldIndex[$row->id ?? ''] ?? null;
+                if ($prior) { if (isset($prior->site)) $row->site=$prior->site; else unset($row->site); continue; }
+                if (in_array($actor['role'],['staff','branch'],true)) $row->site=(string)$actor['branch_id'];
+                elseif (!is_string($row->site ?? null) || !isset($knownBranches[$row->site])) unset($row->site);
+            }
+        }
         VisitorConversion::validate($original, $indexed['visitors'], $indexed['clients']);
         $today = (new \DateTimeImmutable('@'.$now))->setTimezone(new \DateTimeZone('Europe/Istanbul'))->format('Y-m-d');
         $clinicUpdates = VaccineInventory::reconcile($original, $next, $actor, $today);

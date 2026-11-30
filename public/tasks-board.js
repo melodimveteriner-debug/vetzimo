@@ -135,7 +135,7 @@ export function mountTasksBoard(root, api) {
     const names = api.staff().filter(n => n && n !== TEAM);
     if (t.assignee && t.assignee !== TEAM && !names.includes(t.assignee)) names.unshift(t.assignee);
     assignee.append(el("option", tr("Seçin"), {value: ""}), el("option", "👥 " + tr("Tüm ekip"), {value: TEAM}));
-    for (const n of names) { const o = el("option", n, {value: n}); o.setAttribute("data-ui-preserve", ""); assignee.append(o); }
+    for (const n of names) { const o = el("option", api.staffLabel ? api.staffLabel(n) : n, {value: n}); o.setAttribute("data-ui-preserve", ""); assignee.append(o); }
     assignee.value = t.assignee || "";
     const progress = isNew || canProgress(t), editable = isNew || canEdit(t);
     const staff = el("p", progress ? "" : "🔒 " + lockText(t), {className: "tb-muted tb-lock wide"});
@@ -236,7 +236,7 @@ export function mountTasksBoard(root, api) {
     const who = el("select");
     who.setAttribute("aria-label", tr("Sorumlu"));
     who.append(el("option", tr("Tüm görevler"), {value: ""}), el("option", tr("Benim işlerim") + (mine ? " (" + mine + ")" : ""), {value: "@me"}), el("option", "👥 " + tr("Tüm ekip"), {value: TEAM}));
-    for (const n of api.staff()) if (n !== TEAM) { const o = el("option", n, {value: n}); o.setAttribute("data-ui-preserve", ""); who.append(o); }
+    for (const n of api.staff()) if (n !== TEAM) { const o = el("option", api.staffLabel ? api.staffLabel(n) : n, {value: n}); o.setAttribute("data-ui-preserve", ""); who.append(o); }
     who.value = ui.who;
     who.addEventListener("change", () => { ui.who = who.value; sessionSet("vz-task-who", ui.who); draw(); });
     const search = el("input", "", {type: "search", value: ui.text, placeholder: tr("Görevlerde ara")});

@@ -1805,7 +1805,7 @@ try {
             }
             if($action==='invite') reply($identity->invite($actor,$scope,$body,$now,$config));
             if($action==='resend') reply($identity->resend($actor,$scope,$body,$now,$config));
-            if(in_array($action,['permissions','revoke','edit','delete'],true)) { $identity->manage($actor,$scope,$action,$body,$now); reply(['ok'=>true]); }
+            if(in_array($action,['permissions','revoke','edit','delete','add-branch'],true)) { $identity->manage($actor,$scope,$action,$body,$now); reply(['ok'=>true]); }
             if($action==='role-presets') reply($identity->saveRolePreset($actor,$scope,$body,$now));
             if($action==='role-presets-apply') reply(['updated'=>$identity->applyRolePreset($actor,$scope,$body,$now)]);
             if($action==='app-discount') {
@@ -1893,14 +1893,28 @@ try {
         if (!in_array($actor['role'] ?? '',['dealer','branch','staff'],true)) throw new RuntimeException('Oturum doğrulanamadı.',403);
         $branch = $_GET['branch'] ?? '';
         if (!is_string($branch)) throw new RuntimeException('Şube geçersiz.',422);
+        $allStaff = ($_GET['all'] ?? '')==='1';
         $branches = $workspaces->visibleBranches($actor);
         $found = false;
         foreach ($branches as $row) if ($row->id === $branch && ($row->status ?? '') !== 'Pasif') $found = true;
-        if (!$found) throw new RuntimeException('Şube bulunamadı.',404);
-        if (($_GET['all'] ?? '')==='1') {
-            // Ameliyat ekibi (cerrah, anestezi): bayinin tüm şubelerindeki aktif personel adları.
-            $query = $db->prepare("SELECT DISTINCT name FROM identity_membership WHERE partner_id=? AND status='active' AND role IN ('dealer','branch','staff') AND name<>'' ORDER BY name");
+        if (!$found && !$allStaff) throw new RuntimeException('Şube bulunamadı.',404);
+        if ($allStaff) {
+            // Bayinin tüm şubelerindeki aktif personel: ad + çalıştığı şube adları (ameliyat ekibi, iş takibi, randevu etiketleri).
+            $branchNames=[];
+            foreach ((new VetNet\Cpanel\WorkspaceRepository($db))->branches('partner:'.$actor['partner_id']) as $row) {
+                if (is_object($row) && isset($row->id)) $branchNames[(string)$row->id]=(string)($row->name ?? '');
+            }
+            $query = $db->prepare("SELECT name,role,branch_id FROM identity_membership WHERE partner_id=? AND status='active' AND role IN ('dealer','branch','staff') AND name<>'' ORDER BY name");
             $query->execute([$actor['partner_id']]);
+            $people=[];
+            foreach ($query->fetchAll(PDO::FETCH_ASSOC) as $m) {
+                $key=mb_strtolower(trim($m['name']),'UTF-8');
+                $people[$key]??=['name'=>trim($m['name']),'branches'=>[],'manager'=>false];
+                if ($m['role']==='dealer') $people[$key]['manager']=true;
+                elseif (isset($branchNames[$m['branch_id']]) && !in_array($branchNames[$m['branch_id']],$people[$key]['branches'],true)) $people[$key]['branches'][]=$branchNames[$m['branch_id']];
+            }
+            $people=array_values($people);
+            reply(['names'=>array_column($people,'name'),'staff'=>$people]);
         } else {
             $query = $db->prepare("SELECT DISTINCT name FROM identity_membership WHERE partner_id=? AND status='active' AND (role='dealer' OR (role IN ('branch','staff') AND branch_id=?)) ORDER BY name");
             $query->execute([$actor['partner_id'],$branch]);

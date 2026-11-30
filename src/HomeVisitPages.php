@@ -88,6 +88,22 @@ final class HomeVisitPages
         exit;
     }
 
+    /** Başvuru adresinin harita bağlantıları: çerçeve içinde harita sitesi açılamadığı için her zaman yeni sekmede. */
+    private static function mapLinks(array $addr): string
+    {
+        $out='';
+        $lat=$addr['latitude']??null; $lon=$addr['longitude']??null;
+        if (is_numeric($lat)&&is_numeric($lon)) {
+            $lat=(float)$lat; $lon=(float)$lon;
+            $url='https://www.openstreetmap.org/?'.http_build_query(['mlat'=>$lat,'mlon'=>$lon]).'#map=17/'.$lat.'/'.$lon;
+            $out.='<a class="visit-link" href="'.self::e($url).'" target="_blank" rel="noopener noreferrer">Konumu haritada aç ↗</a> ';
+        }
+        $query=trim(implode(', ',array_filter([trim((string)($addr['street']??'')).(($addr['building']??'')!==''?' '.$addr['building']:''),
+            $addr['neighborhood']??'',$addr['district']??'',$addr['province']??'','Türkiye'],static fn($x)=>trim((string)$x)!=='')));
+        if ($query!=='') $out.='<a class="visit-link" href="'.self::e('https://www.openstreetmap.org/search?'.http_build_query(['query'=>$query])).'" target="_blank" rel="noopener noreferrer">Adresi haritada ara ↗</a>';
+        if ($out==='') return '';
+        return '<p class="visit-map-links">'.$out.'</p>'.(is_numeric($lat)?'<p class="visit-hint"><small>Konum, başvuranın haritada işaretlediği noktadır. Adresle uyuşmuyorsa “Adresi haritada ara”yı kullanın.</small></p>':'');
+    }
     private static function warning(string $message): string
     {
         return '<p class="visit-error" role="alert" tabindex="-1" autofocus>'.self::e($message).'</p>';
@@ -853,7 +869,7 @@ final class HomeVisitPages
             nl2br(self::e($addr['address'])).'</p><p>'.self::e($addr['street'].' · No '.$addr['building'].' · Kat '.$addr['floor'].' · Daire '.$addr['unit']).'</p>'.
             '<p>Adres tarifi · '.self::e($addr['landmark']).'</p>'.
             ($addr['altPhone']?'<p><a href="tel:'.self::e($addr['altPhone']).'">Alternatif numarayı ara</a></p>':'').
-            ($staff&&isset($addr['latitude'])?'<p><a href="https://www.openstreetmap.org/?'.self::e(http_build_query(['mlat'=>$addr['latitude'],'mlon'=>$addr['longitude']])).'">Haritada aç</a></p>':'').
+            ($staff?self::mapLinks($addr):'').
             '</div></div><h3>Açıklama</h3><p>'.nl2br(self::e($visit['notes'])).'</p></section>';
         if ($dealer&&!in_array($status,['closed','cancelled'],true)) {
             $html.='<section><h2>Ziyaret konumu</h2>'.self::form(self::version($row,'pin').

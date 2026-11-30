@@ -204,12 +204,25 @@ export async function mountClinicAccounts(ui,params) {
     const memberBranch=selectField("branchId","Şube",editableBranches.map(item=>[item.id,item.name]));
     memberBranch.querySelector("select").value=editableBranches.length===1?editableBranches[0].id:row.branch_id;
     memberBranch.hidden=editableBranches.length===1;
-    edit.append(el("summary","Üyelik bilgilerini düzenle"),makeForm([memberName,...(row.role==="customer"?[]:[memberBranch])],"Üyeliği güncelle",async (input,form)=>{
+    edit.append(el("summary",row.role==="customer"||editableBranches.length<2?"Üyelik bilgilerini düzenle":"Bilgileri düzenle · başka şubeye transfer et"),makeForm([memberName,...(row.role==="customer"?[]:[memberBranch])],"Üyeliği güncelle",async (input,form)=>{
       await withReauth(form,()=>api("edit",{membershipId:row.id,...input}));
       await management();
-      status.textContent="Üyelik güncellendi.";
+      status.textContent=input.branchId&&input.branchId!==row.branch_id?"Personel seçilen şubeye transfer edildi. Açık oturumları kapatıldı; yeniden girişte yeni şubede çalışır.":"Üyelik güncellendi.";
     }));
     details.append(edit);
+    const otherBranches=editableBranches.filter(item=>item.id!==row.branch_id);
+    if (row.role!=="customer" && row.status!=="revoked" && otherBranches.length) {
+      const extra=el("details","",{className:"suite-reauth"});
+      const target=selectField("branchId","Eklenecek şube",[["","Şube seçin"],...otherBranches.map(item=>[item.id,item.name])]);
+      extra.append(el("summary","Başka şubeye de ekle (iki şubede çalışır)"),el("p","Aynı kişi aynı şifre ve izinlerle seçilen şubede de çalışabilir; giriş yaptığında şubeler arasında geçiş yapar.",{className:"suite-muted"}),
+        makeForm([target],"Şubeye ekle",async (input,form)=>{
+          if(!input.branchId) throw new Error("Bir şube seçin.");
+          await withReauth(form,()=>api("add-branch",{membershipId:row.id,branchId:input.branchId}));
+          await management();
+          status.textContent="Personel seçilen şubeye de eklendi.";
+        }));
+      details.append(extra);
+    }
     if (row.status!=="revoked") details.append(makeForm([moduleFields(row.role==="branch" && row.modules==="{}"?Object.fromEntries(Object.keys(moduleNames).map(key=>[key,key==="esmm"?"none":"write"])):JSON.parse(row.modules),row.role==="customer")],"İzinleri kaydet",async (input,form)=>{
       await withReauth(form,()=>api("permissions",{membershipId:row.id,modules:readModules(input)}));
       await management();
