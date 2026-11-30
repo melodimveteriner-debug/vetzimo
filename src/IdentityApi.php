@@ -4,6 +4,8 @@ namespace VetNet\Cpanel;
 use PDO;
 use RuntimeException;
 
+if (!class_exists(StaffMail::class, false) && is_file(__DIR__.'/StaffMail.php')) require_once __DIR__.'/StaffMail.php';
+
 final class IdentityApi
 {
     public function __construct(private readonly PDO $db) {}
@@ -79,6 +81,11 @@ final class IdentityApi
         $q=$this->db->prepare("SELECT m.id,m.role,m.branch_id,m.customer_id,m.name,m.status,m.modules,a.identifier AS phone FROM identity_membership m JOIN identity_account a ON a.id=m.account_id WHERE m.partner_id=? AND m.role<>'dealer' ORDER BY m.name");
         $q->execute([$actor['partner_id']]);
         $members=$q->fetchAll();
+        try {
+            $contacts=(new StaffMail($this->db))->contacts($actor['partner_id']);
+            foreach ($members as &$m) { $c=$contacts[$m['id']] ?? null; $m['email']=$c['email'] ?? ''; $m['notifyEmail']=$c ? $c['notify'] : true; }
+            unset($m);
+        } catch (\Throwable) {}
         $count=$this->db->prepare("SELECT COUNT(DISTINCT account_id) FROM identity_membership WHERE partner_id=? AND role IN ('branch','staff') AND status<>'revoked'");
         $count->execute([$actor['partner_id']]);
         $records=['exam'=>[],'lab'=>[],'xray'=>[]];
@@ -473,6 +480,7 @@ final class IdentityApi
     {
         $this->sensitive($actor,$scope,$now);
         if(!is_string($input->membershipId ?? null)) throw new RuntimeException('Üyelik seçin.',422);
+        if ($action==='edit') (new StaffMail($this->db))->ensure(); // tablo oluşturma işlem dışında yapılmalı
         $this->db->beginTransaction();
         try {
             $this->lockPartner($actor['partner_id']);
@@ -498,6 +506,10 @@ final class IdentityApi
                 $existing->execute([$actor['partner_id'],$member['account_id'],$member['role'],$branch,$member['customer_id'],$member['id']]);
                 if ($existing->fetchColumn()) throw new RuntimeException('Bu hesap seçilen şubede zaten kayıtlı.',409);
                 $this->db->prepare('UPDATE identity_membership SET name=?,branch_id=? WHERE id=?')->execute([$name,$branch,$member['id']]);
+                if (property_exists($input,'email') && $member['role']!=='customer') {
+                    if (!is_string($input->email)) throw new RuntimeException('Geçerli bir e-posta adresi girin.',422);
+                    (new StaffMail($this->db))->setContact($member['id'],$input->email,($input->notifyEmail ?? true)!==false && ($input->notifyEmail ?? '')!=='0' && ($input->notifyEmail ?? '')!=='',$now);
+                }
             } elseif ($action==='add-branch') {
                 // Aynı kişiyi (aynı hesap, rol, ad ve izinler) başka bir şubeye de ekler; giriş yaptığında şubeler arasında seçim yapar.
                 if ($member['role']==='customer') throw new RuntimeException('Hasta sahibi üyeliği başka şubeye eklenemez.',422);

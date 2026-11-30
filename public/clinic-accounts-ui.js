@@ -176,6 +176,7 @@ export async function mountClinicAccounts(ui,params) {
     const top=el("header","",{className:"suite-toolbar"});
     const title=el("div");
     title.append(el("h2",row.name||row.phone,{tabIndex:-1}),el("p",[roles[row.role],data.branches.find(item=>item.id===row.branch_id)?.name,memberStatus[row.status]].filter(Boolean).join(" · "),{className:"suite-muted"}));
+    if (row.role!=="customer") title.append(el("p",row.email?"✉ "+row.email+(row.notifyEmail===false?" · bildirim kapalı":""):"E-posta eklenmemiş",{className:"suite-muted"}));
     const back=el("button","Üyelik listesine dön",{type:"button",className:"button"});
     back.addEventListener("click",()=>{const host=details.parentElement;host.parentElement?.querySelectorAll("[data-member-list]").forEach(x=>{x.hidden=false;});host.replaceChildren();});
     top.append(title,back);details.append(top);
@@ -204,7 +205,13 @@ export async function mountClinicAccounts(ui,params) {
     const memberBranch=selectField("branchId","Şube",editableBranches.map(item=>[item.id,item.name]));
     memberBranch.querySelector("select").value=editableBranches.length===1?editableBranches[0].id:row.branch_id;
     memberBranch.hidden=editableBranches.length===1;
-    edit.append(el("summary",row.role==="customer"||editableBranches.length<2?"Üyelik bilgilerini düzenle":"Bilgileri düzenle · başka şubeye transfer et"),makeForm([memberName,...(row.role==="customer"?[]:[memberBranch])],"Üyeliği güncelle",async (input,form)=>{
+    const memberEmail=field("email","E-posta (kişisel bildirimler)",{type:"email",maxLength:254,value:row.email||"",required:false,autocomplete:"off",placeholder:"ornek@klinik.com"});
+    const notifyLabel=el("label","",{className:"check-field"});
+    const notifyBox=el("input","",{type:"checkbox",name:"notifyEmail",checked:row.notifyEmail!==false});
+    notifyLabel.append(notifyBox,document.createTextNode(" Kişisel bildirimler e-postayla da gelsin (görev atandı, adına randevu / ameliyat)"));
+    const staffFields=row.role==="customer"?[]:[memberBranch,memberEmail,notifyLabel];
+    edit.append(el("summary",row.role==="customer"?"Üyelik bilgilerini düzenle":editableBranches.length<2?"Bilgileri düzenle · e-posta":"Bilgileri düzenle · e-posta · başka şubeye transfer et"),makeForm([memberName,...staffFields],"Üyeliği güncelle",async (input,form)=>{
+      if (row.role!=="customer") input.notifyEmail=notifyBox.checked?"1":"0";
       await withReauth(form,()=>api("edit",{membershipId:row.id,...input}));
       await management();
       status.textContent=input.branchId&&input.branchId!==row.branch_id?"Personel seçilen şubeye transfer edildi. Açık oturumları kapatıldı; yeniden girişte yeni şubede çalışır.":"Üyelik güncellendi.";
@@ -465,7 +472,7 @@ export async function mountClinicAccounts(ui,params) {
       const term=searchValue.trim().toLocaleLowerCase("tr-TR");
       for (const card of metrics.children) card.setAttribute("aria-pressed",String(roleValue===card.dataset.role));
       const found=data.members.filter(row=>row.role!=="customer"&&(!roleValue||row.role===roleValue)&&(!branchValue||row.branch_id===branchValue)&&
-        (!statusValue||row.status===statusValue)&&(!term||[row.name,row.phone].some(value=>value?.toLocaleLowerCase("tr-TR").includes(term))));
+        (!statusValue||row.status===statusValue)&&(!term||[row.name,row.phone,row.email].some(value=>value?.toLocaleLowerCase("tr-TR").includes(term))));
       list.replaceChildren(paginate(found,visible=>{
         if (!visible.length) return el("p","Bu seçimde üyelik bulunamadı.",{className:"suite-muted"});
         const wrap=el("div","",{className:"suite-table"});
@@ -473,10 +480,10 @@ export async function mountClinicAccounts(ui,params) {
         for (const label of ["Hesap","Rol / şube","Durum","İşlemler"]) head.append(el("th",label,{scope:"col"}));
         for (const row of visible) {
           const tr=body.insertRow();
-          tr.insertCell().append(el("strong",row.name||row.phone),...(row.name?[el("small",row.phone)]:[]));
+          tr.insertCell().append(el("strong",row.name||row.phone),...(row.name?[el("small",row.phone)]:[]),...(row.email?[el("small","✉ "+row.email)]:[]));
           tr.insertCell().append(el("strong",roles[row.role]),el("small",data.branches.find(item=>item.id===row.branch_id)?.name||""));
           tr.insertCell().append(el("span",memberStatus[row.status]||row.status,{className:"suite-pill"}));
-          const button=el("button",row.status==="revoked"?"Görüntüle":"Yetkileri düzenle",{type:"button",className:"button small"});
+          const button=el("button",row.status==="revoked"?"Görüntüle":row.role==="customer"?"Yetkileri düzenle":"Düzenle · yetkiler",{type:"button",className:"button small"});
           button.addEventListener("click",()=>{
             catalog.hidden=true;usage.hidden=true;detail.replaceChildren(memberCard(row,data));
             detail.querySelector("h2").focus({preventScroll:true});detail.scrollIntoView({block:"start"});

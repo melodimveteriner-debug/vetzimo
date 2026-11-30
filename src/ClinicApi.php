@@ -15,6 +15,8 @@ require_once __DIR__ . '/PartialSave.php';
 use RuntimeException;
 use stdClass;
 
+if (!class_exists(StaffMail::class, false) && is_file(__DIR__.'/StaffMail.php')) require_once __DIR__.'/StaffMail.php';
+
 final class ClinicApi
 {
     private const RECORDS = ['visitors','clients','patients','appointments','exams','followups','weights','vaccineCatalog','labs','treatments','prescriptions','stays','surgeries','clinicNotes','products','suppliers','sales','purchases','collections','payments','expenses','stockLots','stockMoves','messages','templates','tasks'];
@@ -315,6 +317,13 @@ final class ClinicApi
         }
         if (self::$beforeWrite) (self::$beforeWrite)($next, $clinicUpdates, isset($current['partial']));
         $saved = $this->workspaces->writeValidated($cookies, $scope, $now, $current['revision'], $next, $preloaded);
+        // Kişisel bildirim e-postası (görev atandı, adınıza randevu): kayıt başarılıysa kuyruğa; gönderim yanıt sonrası.
+        if ($saved !== null) {
+            try {
+                $origin = 'https://'.preg_replace('/[^A-Za-z0-9.:-]/', '', (string)($_SERVER['HTTP_HOST'] ?? 'vetzimo.com'));
+                (new StaffMail($this->workspaces->database()))->recordEvents($actor, $original, $next, (string)($actor['partner_name'] ?? 'VetZimo'), $origin, $now);
+            } catch (\Throwable $mailError) { error_log('VetZimo staff mail queue: '.get_class($mailError)); }
+        }
         if ($saved === null) throw new RuntimeException('Kayıt alanı güncellendi.', 409);
         if ($rebased) $this->syncRebased($actor, $rebased, $next, $clinicUpdates);
         return $saved;

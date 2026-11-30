@@ -28,6 +28,7 @@ fresh test_cold;   run cold.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname
 fresh test_perm empty; run permissions.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_perm' php tests/permissions.php
 fresh test_usage empty; run app-usage.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_usage' php tests/app-usage.php
 fresh test_reset empty; run password-reset.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_reset' php tests/password-reset.php
+fresh test_smail empty; run staff-mail.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_smail' php tests/staff-mail.php
 fresh test_family empty; run family-photos.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_family' php tests/family-photos.php
 fresh test_rtpl empty; run reminder-templates.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_rtpl' php tests/reminder-templates.php
 run agent-download.php php tests/agent-download.php
