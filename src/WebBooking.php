@@ -265,7 +265,7 @@ final class WebBooking
         ksort($times);
         return $times;
     }
-    public function book(array $site,array $draft,?array $actor,array $post): string
+    public function book(array $site,array $draft,?array $actor,array $post,string $source='Web Sitesi'): string
     {
         $partner=$site['partner_id'];
         $requested=WebBuilder::text($post['branch']??'',80);
@@ -327,9 +327,9 @@ final class WebBooking
             $slot->id='web-'.bin2hex(random_bytes(16));
             $slot->status=!empty($draft['booking']['autoConfirm'])?'Onaylandı':'Onay Bekliyor';
             $slot->service=$visitor['service'];
-            $slot->notes=implode("\n",array_filter(['Kaynak: Web Sitesi',($slot->patient?'Doğrulanmış hasta sahibi: ':'Ziyaretçi: ').$visitor['name'],
+            $slot->notes=implode("\n",array_filter(['Kaynak: '.$source,($slot->patient?'Doğrulanmış hasta sahibi: ':'Ziyaretçi: ').$visitor['name'],
                 'Telefon: '.$visitor['phone'],$visitor['email']?'E-posta: '.$visitor['email']:'','Hayvan: '.$visitor['animal'].' · '.$visitor['species'],$visitor['notes']]));
-            $slot->createdBy='Web Sitesi';$slot->createdAt=gmdate('c');
+            $slot->createdBy=$source;$slot->createdAt=gmdate('c');
             $repository=new WorkspaceRepository($this->db);
             if ($fast) {
                 if ($repository->append('partner:'.$partner,$data['revision'],'appointments',$slot)===null) throw new RuntimeException('Takvim güncellendi. Saati yeniden seçin.',409);
@@ -340,7 +340,7 @@ final class WebBooking
                 if (!$repository->save('partner:'.$partner,$data['revision'],$state,$original)) throw new RuntimeException('Takvim güncellendi. Saati yeniden seçin.',409);
             }
             $this->web->query('INSERT INTO clinic_web_appointment(partner_id,id,visit_branch,visitor) VALUES (?,?,?,?)',[$partner,$slot->id,$requested,WebBuilder::json($visitor)]);
-            $this->event($partner,$slot->id,['account_id'=>$slot->patient?$actor['account_id']:'','name'=>$slot->patient?$actor['name']:'Web Sitesi','role'=>$slot->patient?'customer':'visitor'],[],self::eventFields($slot));
+            $this->event($partner,$slot->id,['account_id'=>$slot->patient?$actor['account_id']:'','name'=>$slot->patient?$actor['name']:$source,'role'=>$slot->patient?'customer':'visitor'],[],self::eventFields($slot));
             $this->web->query('INSERT INTO clinic_web_mail(partner_id,appointment_id,next_at) VALUES (?,?,?)',[$partner,$slot->id,time()]);
             if (class_exists(DeliveryNotice::class)) {
                 $email=$visitor['email']?:($client->email??'');

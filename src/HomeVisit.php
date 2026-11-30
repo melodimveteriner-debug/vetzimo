@@ -295,7 +295,7 @@ final class HomeVisit
             $id=bin2hex(random_bytes(16));
             $token=$actor?null:bin2hex(random_bytes(32));
             $snapshot=$contact+['location'=>$address,'services'=>$services,'date'=>$date,'from'=>$from->format('H:i'),'to'=>$to->format('H:i'),
-                'notes'=>$notes,'consent_at'=>gmdate('c'),'privacy_hash'=>hash('sha256',$settings['privacy'])];
+                'notes'=>$notes,'consent_at'=>gmdate('c'),'privacy_hash'=>hash('sha256',$settings['privacy'])]+(self::text($post['source']??'',40)!==''?['source'=>self::text($post['source']??'',40)]:[]);
             $this->web->query('INSERT INTO clinic_visit_request(id,partner_id,branch_id,customer_id,patient_id,status,snapshot,request_hash,token_hash,token_expires)
                 VALUES(?,?,?,?,?,?,?,?,?,?)',[$id,$partner,$branch,$customerId,$patientId,'new',$this->encode($snapshot),$digest,
                 $token?hash('sha256',$token):null,$token?time()+86400:null]);

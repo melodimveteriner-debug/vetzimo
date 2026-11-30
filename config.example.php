@@ -40,6 +40,12 @@ return [
     // Android uygulamasının vetzimo.com bağlantılarını doğrudan açması için imza parmak izi (gizli değildir).
     'androidWebAppFingerprints' => ['C2:B9:D3:53:B9:22:BE:69:AC:B9:18:6D:7F:E0:34:BF:11:3C:E9:DA:C1:CC:C4:CB:5F:79:0B:82:C7:B9:E2:01'],
 
+    // İsteğe bağlı: ortak web sitelerinden (ör. Melodim Veteriner) gelen randevu ve evde hizmet başvurularını bir bayiye ekler.
+    // 'site' = o bayinin VetZimo web sitesi adresi (slug); site yayında, randevu ve Evde Hizmet açık olmalı.
+    // 'secret' = en az 32 karakterlik rastgele metin; aynı değer Melodim panelinde de girilir. 'ips' (isteğe bağlı) yalnız bu IP'lerden kabul eder.
+    // Boş bırakılırsa uç nokta kapalıdır. Rehber: docs/ORTAK-SITE-ENTEGRASYONU.md
+    // 'partnerIntake' => ['melodim' => ['secret' => 'BURAYA_32+_KARAKTER', 'site' => 'melodim-veteriner-merkez', 'label' => 'Melodim Web Sitesi', 'ips' => []]],
+
     // İsteğe bağlı: hava durumu servisi anahtarı (boşsa ücretsiz servis kullanılır).
     'weatherApiKey' => '',
 

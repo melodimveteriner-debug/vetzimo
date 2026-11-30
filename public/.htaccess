@@ -6,6 +6,12 @@ ErrorDocument 502 /oops.html
 ErrorDocument 503 /oops.html
 DirectoryIndex index.php
 RewriteEngine On
+# Saldırı önleme (PHP'ye ulaşmadan): zafiyet tarayıcı araçları, enjeksiyon örüntüleri, WordPress/yönetim paneli yoklaması
+RewriteCond %{HTTP_USER_AGENT} (sqlmap|nikto|acunetix|netsparker|masscan|wpscan|dirbuster|gobuster|nuclei|zgrab|havij|jaeles|morfeus|ZmEu) [NC]
+RewriteRule ^ - [F,END]
+RewriteCond %{QUERY_STRING} (union(\s|%20|\+)+(all(\s|%20|\+)+)?select|information_schema|sleep\(\d|benchmark\(|base64_decode\(|<script|%3Cscript|/etc/passwd|php://|\$\{jndi) [NC]
+RewriteRule ^ - [F,END]
+RewriteRule ^(?:wp-admin|wp-login\.php|wp-content|wp-includes|xmlrpc\.php|phpmyadmin|pma|myadmin|adminer|cgi-bin)(?:/|$) - [R=404,END,NC]
 # Sürüm etiketli (?v=...) statik dosyalar değişmez: tarayıcı bir yıl saklar, her açılışta yeniden sormaz (yavaş hatlarda büyük kazanç).
 RewriteCond %{QUERY_STRING} (?:^|&)v=
 RewriteRule \.(?:js|mjs|css|json|webp|png|jpe?g|svg|gif|ico|woff2?|ttf|wasm)$ - [E=VZ_IMMUTABLE:1]
