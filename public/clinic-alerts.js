@@ -123,7 +123,12 @@ function callButton(item) {
 function open(item) {
   if (!item.auto) ack(item.key);
   else stack?.querySelector(`[data-key="${CSS.escape(item.key)}"]`)?.remove();
-  location.hash = item.href;
+  // Bildirim penceresi kapanır; zaten aynı sayfadaysa sayfa yeniden çizilir (aksi hâlde "Aç" hiçbir şey yapmıyordu).
+  const panel = document.getElementById("clinicAlerts");
+  if (panel?.open) panel.close();
+  if (item.kind === "reset") { try { sessionStorage.setItem("vz-scroll-reset", "1"); } catch {} }
+  if (location.hash === item.href) dispatchEvent(new HashChangeEvent("hashchange"));
+  else location.hash = item.href;
 }
 
 // Gün sonu kontrol listesi: her soru ayrı satır; "Okudum" ile bu kişide kaybolur.
