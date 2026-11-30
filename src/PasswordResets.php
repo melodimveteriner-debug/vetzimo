@@ -149,7 +149,8 @@ final class PasswordResets
     public function send(array $actor, string $id, string $channel, string $origin, int $now): array
     {
         if (!self::canSee($actor) || !ClinicAccess::allowed($actor, 'clients', true)) throw new RuntimeException('Hasta sahibi yazma yetkisi gerekir.', 403);
-        if (!in_array($channel, ['sms', 'whatsapp'], true)) throw new RuntimeException('Gönderim kanalı geçersiz.', 422);
+        // device = bu bilgisayarda aç, qr = yüz yüze (karekodu kişinin telefonu okur); ikisi de tek kullanımlık, 30 dk geçerli bağlantı döndürür.
+        if (!in_array($channel, ['sms', 'whatsapp', 'device', 'qr'], true)) throw new RuntimeException('Gönderim kanalı geçersiz.', 422);
         $args = [$id];
         self::ensure($this->db);
         $this->db->beginTransaction();
@@ -172,7 +173,7 @@ final class PasswordResets
                 $this->db->prepare('UPDATE identity_reset_request SET outbox_id=?,action_at=?,manual_at=NULL,manual_by=? WHERE id=?')->execute([$out, $now, mb_substr((string)($actor['name'] ?? ''), 0, 120), $id]);
             } else {
                 $this->db->prepare('UPDATE identity_reset_request SET action_at=?,manual_at=?,manual_by=? WHERE id=?')->execute([$now, $now, mb_substr((string)($actor['name'] ?? ''), 0, 120), $id]);
-                $result['link'] = PhoneGateway::waLink($r['phone'], $body);
+                $result['link'] = $channel === 'whatsapp' ? PhoneGateway::waLink($r['phone'], $body) : $link;
             }
             $this->db->prepare('INSERT INTO clinic_audit(partner_id,account_id,action) VALUES (?,?,?)')->execute([$r['partner_id'], (string)($actor['account_id'] ?? ''), 'password.reset.'.$channel]);
             $this->db->commit();

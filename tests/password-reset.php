@@ -75,9 +75,18 @@ ok(str_starts_with($res['link'],'https://wa.me/905557000111?text=') && str_conta
 ok(fails(fn()=>$r->send($staff,$id,'whatsapp','https://ornek.test',$t0+45),429),'Arka arkaya gönderim sınırı yok');
 ok($r->list($staff,['client'=>'c-own'],$t0+50)[0]['status']==='shared','Durum paylaşıldı olmadı');
 ok(!in_array('Şifre yenileme isteği bekliyor',$titles($staff,$t0+50),true),'Paylaşıldıktan sonra uyarı sürüyor');
-// Hasta sahibi WhatsApp'taki bağlantıyla şifresini yeniler → "Şifre yenilendi"; eski bağlantı geçersiz
+ok(fails(fn()=>$r->send($staff,$id,'telegram','https://ornek.test',$t0+61),422),'Geçersiz kanal kabul edildi');
+// Yüz yüze (karekod) ve bu bilgisayardan: doğrudan tek kullanımlık bağlantı; yeni bağlantı eskisini geçersiz kılar
+$dev=$r->send($staff,$id,'device','https://ornek.test',$t0+62);
+ok($dev['channel']==='device' && str_starts_with($dev['link'],'https://ornek.test/app#yenile/'),'Bu bilgisayardan bağlantısı yanlış');
+$res=$r->send($staff,$id,'qr','https://ornek.test',$t0+85);
+ok($res['channel']==='qr' && preg_match('~\Ahttps://ornek\.test/app#yenile/[a-f0-9]{64}\z~',$res['link'])===1,'Karekod bağlantısı yanlış: '.json_encode($res));
+ok($r->list($staff,['client'=>'c-own'],$t0+86)[0]['status']==='shared','Karekod sonrası durum paylaşıldı olmadı');
+preg_match('~yenile/([a-f0-9]{64})~',$dev['link'],$old);
+ok(fails(fn()=>$api->redeem((object)['token'=>$old[1],'password'=>'Yeni-sahip-sifre-42'],$t0+87),422),'Eski bağlantı hâlâ geçerli');
+// Hasta sahibi karekoddaki bağlantıyla şifresini yeniler → "Şifre yenilendi"; eski bağlantı geçersiz
 preg_match('~yenile/([a-f0-9]{64})~',urldecode($res['link']),$tm);
-$api->redeem((object)['token'=>$tm[1],'password'=>'Yeni-sahip-sifre-42'],$t0+60);
+$api->redeem((object)['token'=>$tm[1],'password'=>'Yeni-sahip-sifre-42'],$t0+88);
 $done=$r->list($staff,['client'=>'c-own'],$t0+70)[0];
 ok($done['status']==='done' && $done['label']==='Şifre yenilendi','Şifre yenilendi durumu yok: '.json_encode($done));
 ok(!$done['canSend'] && fails(fn()=>$r->send($staff,$id,'whatsapp','https://ornek.test',$t0+90),409),'Yenilenmiş isteğe yeniden gönderilebildi');

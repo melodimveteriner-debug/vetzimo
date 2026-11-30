@@ -3,17 +3,20 @@
 // SMS sırada → SMS gönderildi / bağlantı paylaşıldı (şifre bekleniyor) → Şifre yenilendi. SMS gidemezse kırmızı uyarı.
 const CSS = `
 .pr-box .pr-body{padding:0 15px 15px;display:grid;gap:10px}
-.pr-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;border:1px solid var(--line,#e6e0f5);border-radius:14px;padding:10px 12px;background:var(--paper,#fff)}
+.pr-row{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;border:1px solid var(--line,#e6e0f5);border-radius:14px;padding:10px 12px;background:var(--paper,#fff)}
 .pr-row.is-bad{border-color:#f2b8c6;box-shadow:0 0 0 3px #fdebef}
 .pr-row.is-done{border-color:#bfe6d4}
-.pr-info{display:grid;gap:3px;min-width:0}
+.pr-info{display:grid;gap:3px;min-width:0;flex:1 1 280px}
 .pr-info strong{overflow-wrap:anywhere}
 .pr-info small{opacity:.75;font-size:.78rem}
 .pr-pill{justify-self:start;font-size:.74rem;font-weight:800;border-radius:999px;padding:3px 10px;background:#efeaff;color:#4b2fa8}
 .pr-pill.done{background:#e3f6ee;color:#0b5c43}.pr-pill.bad{background:#fdebef;color:#8c2240}.pr-pill.wait{background:#fff3d6;color:#8a5a00}
-.pr-acts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
-.pr-msg{font-size:.82rem}
-@media (max-width:560px){.pr-row{grid-template-columns:1fr}.pr-acts{justify-content:flex-start}}
+.pr-acts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;flex:0 1 auto}
+.pr-msg{font-size:.82rem;flex-basis:100%;text-align:right}
+.pr-qr{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:12px;border:1px dashed var(--line,#e6e0f5);border-radius:14px;background:#fff}
+.pr-qr svg{flex:0 0 auto;border-radius:10px}
+.pr-qr-side{display:grid;gap:8px;max-width:340px}.pr-qr-side p{margin:0;font-size:.86rem;color:#1b1f2a}
+@media (max-width:560px){.pr-acts{justify-content:flex-start}.pr-msg{text-align:left}}
 `;
 const css = () => { if (!document.getElementById("pr-clinic-css")) document.head.append(Object.assign(document.createElement("style"), {id: "pr-clinic-css", textContent: CSS})); };
 const el = (tag, text, props = {}) => { const n = Object.assign(document.createElement(tag), props); if (text) n.textContent = text; return n; };
@@ -33,22 +36,38 @@ function row(item, {api, tr, onChange}) {
     const send = async (channel, button) => {
       button.disabled = true; msg.textContent = "";
       // WhatsApp penceresi tıklama anında açılır (açılır pencere engeline takılmaz); bağlantı sunucudan gelince yönlendirilir.
-      const win = channel === "whatsapp" ? window.open("about:blank", "_blank") : null;
+      const win = channel === "whatsapp" || channel === "device" ? window.open("about:blank", "_blank") : null;
       try {
         const res = await api("/api/password-resets/send", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: item.id, channel})});
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw Error(data.error || tr("Gönderilemedi."));
+        if (channel === "qr") { await showQr(data.link); msg.textContent = tr("Kişi karekodu telefonunun kamerasıyla okutsun ve yeni şifresini belirlesin."); button.disabled = false; return; }
         if (data.link) { if (win) win.location.href = data.link; else location.href = data.link; }
-        msg.textContent = channel === "sms" ? tr("SMS sıraya alındı.") : tr("WhatsApp açıldı; mesajı gönderin.");
+        msg.textContent = channel === "sms" ? tr("SMS sıraya alındı.") : channel === "device" ? tr("Yeni sekmede açıldı; kişi yeni şifresini bu bilgisayarda belirlesin, sonra sekmeyi kapatın.") : tr("WhatsApp açıldı; mesajı gönderin.");
         setTimeout(onChange, 1200);
       } catch (e) { win?.close(); msg.textContent = e.message; button.disabled = false; }
     };
     const sms = el("button", tr("SMS ile gönder"), {type: "button", className: "button small primary"});
     const wa = el("button", tr("WhatsApp ile gönder"), {type: "button", className: "button small"});
+    const dev = el("button", tr("Bu bilgisayardan"), {type: "button", className: "button small"});
+    const face = el("button", tr("Yüz yüze (karekod)"), {type: "button", className: "button small"});
+    const qrBox = el("div", "", {className: "pr-qr"}); qrBox.hidden = true;
+    const showQr = async link => {
+      try {
+        const {qrSvg} = await import("./qr.js");
+        qrBox.innerHTML = qrSvg(link, {size: 180, label: tr("Şifre yenileme karekodu")});
+      } catch { qrBox.textContent = ""; }
+      const p = el("p", tr("Telefonun kamerasıyla okutun. Bağlantı tek kullanımlıktır ve 30 dakika geçerlidir."));
+      const a = el("a", tr("Bağlantıyı bu bilgisayarda aç"), {href: link, target: "_blank", rel: "noopener", className: "button small"});
+      const x = el("button", tr("Kapat"), {type: "button", className: "button small"}); x.addEventListener("click", () => { qrBox.hidden = true; qrBox.replaceChildren(); onChange(); });
+      const side = el("div", "", {className: "pr-qr-side"}); side.append(p, a, x); qrBox.append(side); qrBox.hidden = false;
+    };
     sms.addEventListener("click", () => send("sms", sms));
     wa.addEventListener("click", () => send("whatsapp", wa));
-    acts.append(sms, wa, msg);
-    r.append(acts);
+    dev.addEventListener("click", () => send("device", dev));
+    face.addEventListener("click", () => send("qr", face));
+    acts.append(sms, wa, dev, face, msg);
+    r.append(acts, qrBox);
   }
   return r;
 }

@@ -1,5 +1,5 @@
 try {
-  await import("./app.js?v=20261130-r214");
+  await import("./app.js?v=20261130-r217");
 } catch (error) {
   console.error("Klinik paneli başlatılamadı.",error);
   const main=document.getElementById("main");
