@@ -1897,8 +1897,14 @@ try {
         $found = false;
         foreach ($branches as $row) if ($row->id === $branch && ($row->status ?? '') !== 'Pasif') $found = true;
         if (!$found) throw new RuntimeException('Şube bulunamadı.',404);
-        $query = $db->prepare("SELECT DISTINCT name FROM identity_membership WHERE partner_id=? AND status='active' AND (role='dealer' OR (role IN ('branch','staff') AND branch_id=?)) ORDER BY name");
-        $query->execute([$actor['partner_id'],$branch]);
+        if (($_GET['all'] ?? '')==='1') {
+            // Ameliyat ekibi (cerrah, anestezi): bayinin tüm şubelerindeki aktif personel adları.
+            $query = $db->prepare("SELECT DISTINCT name FROM identity_membership WHERE partner_id=? AND status='active' AND role IN ('dealer','branch','staff') AND name<>'' ORDER BY name");
+            $query->execute([$actor['partner_id']]);
+        } else {
+            $query = $db->prepare("SELECT DISTINCT name FROM identity_membership WHERE partner_id=? AND status='active' AND (role='dealer' OR (role IN ('branch','staff') AND branch_id=?)) ORDER BY name");
+            $query->execute([$actor['partner_id'],$branch]);
+        }
         reply(['names'=>$query->fetchAll(PDO::FETCH_COLUMN)]);
     }
     if ($method==='GET' && in_array($path,['/api/dealer/session','/api/dealer/account'],true)) {
