@@ -1,0 +1,10 @@
+VetZimo laboratuvar fişi okuyucusu için yerel (sunucuda barınan) açık kaynak bileşenler.
+Hiçbir dış servise bağlanılmaz; görüntü tarayıcıdan çıkmaz.
+
+det-v4.onnx, rec-v4.onnx, keys-v1.txt
+  PaddleOCR PP-OCRv4 metin bulma ve tanıma modelleri (ONNX'e dönüştürülmüş).
+  Kaynak: https://github.com/PaddlePaddle/PaddleOCR — Apache License 2.0
+  ONNX paketi: @gutenye/ocr-models 1.4.2 (MIT)
+
+ort.wasm.min.js, ort-wasm-simd-threaded.js, ort-wasm-simd-threaded.wasm
+  ONNX Runtime Web 1.20.1 — https://github.com/microsoft/onnxruntime — MIT License

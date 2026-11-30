@@ -44,6 +44,7 @@ command -v node >/dev/null && run voice-clinical.mjs node tests/voice-clinical.m
 command -v node >/dev/null && run device-parsers.mjs node tests/device-parsers.mjs
 command -v node >/dev/null && run device-agent.mjs node tests/device-agent.mjs
 command -v node >/dev/null && run vet-knowledge.mjs node tests/vet-knowledge.mjs
+command -v node >/dev/null && run lab-report.mjs node tests/lab-report.mjs
 fresh test_visit empty;    run home-visit.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_visit' php tests/home-visit.php
 fresh test_staff empty;    run staff-booking.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_staff' php tests/staff-booking.php
 fresh test_surgery empty;  run surgery.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_surgery' php tests/surgery.php
