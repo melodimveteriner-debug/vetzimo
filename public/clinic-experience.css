@@ -1607,3 +1607,13 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 .vz-disc-tabs{flex-wrap:nowrap}.vz-disc-tabs button{flex:1 1 0;justify-content:center;min-width:0;white-space:nowrap}
 .vz-disc-tabs button:focus-visible{outline:2px solid #8b5cf6;outline-offset:2px}
 @media (max-width:560px){.vz-disc-dialog header h2{font-size:1.2rem}.vz-disc-tabs button{padding:8px 8px;font-size:.8rem}}
+/* Hasta sahibi › Aşı takvimi */
+.vz-ovac-pets{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;padding:2px 0 8px;max-width:100%}
+.vz-ovac-pets button{white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.vz-ovac-pets button b{min-width:20px;padding:0 6px;border-radius:999px;background:color-mix(in srgb,currentColor 12%,transparent);font-size:.72rem;line-height:18px;text-align:center}
+.vz-ovac-h{display:flex;align-items:center;gap:8px;margin:12px 2px 6px;font-size:.92rem}
+.vz-ovac-h b{font-size:.74rem;padding:0 8px;border-radius:999px;background:#efeaff;color:#4b2fa8}
+.record-section-ovac .hn-tbl tr.is-done td{opacity:.88}
+.vz-oc-slot:empty{display:none}
+.customer-password-form .customer-note{margin:4px 0}
+.customer-password-form .customer-note{color:var(--muted,#5b6475)!important;font-size:.86rem}
