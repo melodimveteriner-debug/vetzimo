@@ -7,7 +7,7 @@
 # Kullanım:  python vetzimo-telefon.py eslestir KOD [SUNUCU]   ·   python vetzimo-telefon.py   ·   python vetzimo-telefon.py durum
 import hashlib, json, os, random, shutil, subprocess, sys, time, urllib.error, urllib.request
 
-VERSION = "1.3.4"
+VERSION = "1.3.5"
 HOME = os.environ.get("VZ_PHONE_HOME") or os.path.join(os.path.expanduser("~"), ".vetzimo-telefon")
 CONFIG = os.path.join(HOME, "config.json")
 STATE = os.path.join(HOME, "durum.json")
@@ -361,6 +361,13 @@ def maybe_update(config, latest, state):
         path = os.path.abspath(__file__)
         with open(path + ".new", "w", encoding="utf-8") as f:
             f.write(code)
+        # Yeni sürüm bu telefonda açılabiliyor mu? Açılamıyorsa eski sürüm çalışmaya devam eder (telefon çevrimdışı kalmaz).
+        check = subprocess.run([sys.executable, path + ".new", "surum"], capture_output=True, text=True, timeout=60)
+        if check.returncode != 0 or check.stdout.strip() != latest:
+            os.remove(path + ".new")
+            log("Yeni sürüm " + latest + " bu telefonda açılamadı, " + VERSION + " ile devam: " + (check.stderr or check.stdout).strip()[-200:])
+            return
+        shutil.copyfile(path, path + ".yedek")
         os.replace(path + ".new", path)
         save(STATE, state)
         log("Telefon uygulaması " + VERSION + " → " + latest + " güncellendi, yeniden başlatılıyor.")
@@ -473,6 +480,8 @@ if __name__ == "__main__":
         except Exception:
             pass
         print(msg)
+    elif args[:1] == ["surum"]:
+        print(VERSION)
     elif args[:1] == ["durum"]:
         status()
     elif not args:
