@@ -7,7 +7,7 @@
 # Kullanım:  python vetzimo-telefon.py eslestir KOD [SUNUCU]   ·   python vetzimo-telefon.py   ·   python vetzimo-telefon.py durum
 import hashlib, json, os, random, shutil, subprocess, sys, time, urllib.error, urllib.request
 
-VERSION = "1.3.2"
+VERSION = "1.3.3"
 HOME = os.environ.get("VZ_PHONE_HOME") or os.path.join(os.path.expanduser("~"), ".vetzimo-telefon")
 CONFIG = os.path.join(HOME, "config.json")
 STATE = os.path.join(HOME, "durum.json")
@@ -121,7 +121,12 @@ def read_inbox():
 
 def read_apps():
     """WhatsApp, Instagram, Facebook ve Telegram bildirimlerinden gelen mesajları okur (Termux:API bildirim erişimi gerekir)."""
-    items = json.loads(termux("termux-notification-list", timeout=30) or "[]")
+    out = (termux("termux-notification-list", timeout=30) or "").strip()
+    # Bildirim erişimi kapalıysa ya da Android Termux:API'nin bildirim dinleyicisini durdurduysa komut çöker ve
+    # boş çıktı döner (telefonda "Termux:API Error … getActiveNotifications" bildirimi). Bu durum hata sayılır.
+    if not out.startswith("["):
+        raise RuntimeError("Termux:API bildirim erişimi kapalı veya durdurulmuş")
+    items = json.loads(out)
     result = []
     for n in items if isinstance(items, list) else []:
         app = APPS.get(str(n.get("packageName", "")))
@@ -199,6 +204,9 @@ def run():
     results, last_battery, battery_at, wait, error = [], None, 0, 2, ""
     log("VetZimo Telefon Ajanı " + VERSION + " çalışıyor · sunucu: " + config["server"])
     apps_on, apps_seen = bool(state.get("apps")), set(state.get("appsSeen", []))
+    # Bildirim okuma başarısız olursa her döngüde tekrar denenmez (her deneme telefonda hata bildirimi üretir):
+    # 5 dk, 15 dk, 30 dk, en çok 60 dk arayla yeniden denenir; ilk hatada nasıl açılacağı bir kez bildirilir.
+    apps_fail, apps_retry = int(state.get("appsFail", 0)), float(state.get("appsRetry", 0))
     while True:
         time.sleep(wait)
         inbound = []
@@ -215,7 +223,7 @@ def run():
         except Exception as e:
             current, error = [], "Gelen SMS okunamadı: " + str(e)
         apps_in = []
-        if apps_on:
+        if apps_on and time.time() >= apps_retry:
             try:
                 found = read_apps()
                 if not state.get("appsBaseline"):
@@ -223,8 +231,22 @@ def run():
                     state["appsBaseline"] = True
                 else:
                     apps_in = [m for m in found if m["key"] not in apps_seen]
+                if apps_fail:
+                    log("Uygulama bildirimleri yeniden okunabiliyor.")
+                    try:
+                        termux("termux-notification-remove", "vzaccess", timeout=10)
+                    except Exception:
+                        pass
+                apps_fail, apps_retry = 0, 0
             except Exception as e:
-                error = (error + " · " if error else "") + "Uygulama bildirimleri okunamadı (Termux:API bildirim erişimi açık mı?): " + str(e)[:120]
+                apps_fail += 1
+                apps_retry = time.time() + (300, 900, 1800)[min(apps_fail - 1, 2)] if apps_fail < 4 else time.time() + 3600
+                log("Uygulama bildirimleri okunamadı (" + str(apps_fail) + ". kez), " + str(int((apps_retry - time.time()) / 60)) + " dk sonra yeniden denenecek: " + str(e)[:120])
+                if apps_fail == 1:
+                    access_help()
+            state["appsFail"], state["appsRetry"] = apps_fail, apps_retry
+        if apps_on and apps_fail:
+            error = (error + " · " if error else "") + "Uygulama bildirimleri okunamıyor: telefonda Ayarlar › Bildirimler (veya Uygulamalar › Özel uygulama erişimi) › Bildirim erişimi › Termux:API'yi kapatıp yeniden açın."
         if time.time() - battery_at > 300:
             last_battery, battery_at = battery(), time.time()
         opened = []
@@ -263,6 +285,7 @@ def run():
         if bool(reply.get("apps")) != apps_on:
             apps_on = bool(reply.get("apps"))
             state["apps"], state["appsBaseline"] = apps_on, False
+            apps_fail, apps_retry = 0, 0
             log("Uygulama mesajlarını aktarma " + ("açıldı." if apps_on else "kapatıldı."))
         slot = reply.get("simSlot") or ""
         done_jobs = state.setdefault("doneJobs", [])
@@ -298,6 +321,19 @@ def run():
         notify_replies(reply.get("replies", []), state)
         save(STATE, state)
         wait = 1 if results else int(reply.get("interval") or 15)
+
+
+def access_help():
+    """Bildirim erişimi kapalı/durdurulmuş: nasıl açılacağını tek, kalıcı bir bildirimle gösterir."""
+    try:
+        termux("termux-notification", "--id", "vzaccess", "--title", "VetZimo: bildirim erişimi gerekli",
+               "--content", "WhatsApp/Instagram mesajlarını aktarmak için: Ayarlar › Bildirimler › Bildirim erişimi › Termux:API'yi KAPATIP yeniden AÇIN. "
+               "Pil ayarlarında Termux ve Termux:API için 'kısıtlama yok' ve otomatik başlatmayı açın. SMS gönderimi bundan etkilenmez.",
+               "--action", "am start -a android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS",
+               "--button1", "Ayarları aç", "--button1-action", "am start -a android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS",
+               "--alert-once", timeout=20)
+    except Exception as e:
+        log("Bildirim gösterilemedi: " + str(e))
 
 
 def maybe_update(config, latest, state):
