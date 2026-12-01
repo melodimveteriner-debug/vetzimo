@@ -5,6 +5,7 @@ namespace VetNet\Cpanel;
 require_once __DIR__.'/PatientIdentity.php';
 require_once __DIR__.'/DrugSafety.php';
 require_once __DIR__.'/ClinicalRecord.php';
+require_once __DIR__.'/CareTeam.php';
 require_once __DIR__ . '/ClinicChanges.php';
 
 use PDO;
@@ -233,6 +234,14 @@ final class DealerWorkspace
         if ($action === 'merge') return $identity->merge($this, $this->workspaces, $actor, $scope, $body, $now);
         if ($action === 'undo') return $identity->undo($this, $this->workspaces, $actor, $scope, $body, $now);
         throw new RuntimeException('İşlem geçersiz.', 422);
+    }
+
+    /** Bakım ekibi ve sevk paylaşımı. */
+    public function care(array $cookies, int $now, ?object $body, string $patient, string $origin): array
+    {
+        $actor = $this->actor($cookies, $now);
+        $team = new CareTeam($this->database);
+        return $body === null ? $team->list($this->workspaces, $actor, $patient, $now) : $team->act($this->workspaces, $actor, $body, $now, $origin);
     }
 
     /** Muayene imzalama ve düzeltme eki (çalışma alanı kilitli). */

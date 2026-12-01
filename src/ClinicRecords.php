@@ -160,7 +160,7 @@ final class ClinicRecords
      * bağlı aşı, randevu, muayene, tetkik, satış ve tahsilat satırları. Süzgeçleri çağıran kod aynen uygular;
      * bu yöntem yalnız tüm kliniği belleğe almadan gereken üst kümeyi okur. Eski biçimde null döner.
      */
-    public function ownerSlice(string $workspace, string $customer): ?object
+    public function ownerSlice(string $workspace, string $customer, array $extraPatients = []): ?object
     {
         if (self::key($customer) === null) return null;
         $state = $this->slice($workspace, ['clients' => [$customer]]);
@@ -182,7 +182,9 @@ final class ClinicRecords
             $query->execute([$set, ...$branches, $customer]);
             while (($json = $query->fetchColumn()) !== false) $state->patients[] = json_decode($json, false, 512, JSON_THROW_ON_ERROR);
         }
-        $pets = array_column($state->patients, 'id');
+        $extraPatients = array_values(array_filter($extraPatients, static fn($id) => is_string($id) && self::key($id) !== null));
+        if ($extraPatients && $branches) $read('patients', 'record_id', $extraPatients);
+        $pets = array_values(array_unique(array_column($state->patients, 'id')));
         foreach (['followups', 'appointments', 'exams', 'labs'] as $collection) $read($collection, 'patient_key', $pets);
         $read('sales', 'client_key', [$customer]);
         $read('collections', 'link_key', array_column($state->sales, 'id'));

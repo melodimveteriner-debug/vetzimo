@@ -1708,3 +1708,32 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 .vz-st-kpis>div{display:grid;gap:2px;padding:12px;border-radius:12px;border:1px solid var(--line);background:color-mix(in srgb,var(--ink) 3%,var(--paper))}
 .vz-st-kpis span,.vz-st-kpis small{color:var(--muted);font-size:.82rem}
 .vz-st-kpis strong{font-size:1.4rem;font-variant-numeric:tabular-nums}
+/* Bakım ekibi, sevk ve vaka özeti */
+.vz-dialog.vz-care-dialog{width:min(760px,calc(100vw - 24px));max-width:none}
+.vz-care-owner{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline;margin:6px 0 10px}
+.vz-care-owner span{color:var(--muted);font-size:.85rem}
+.vz-care-list{list-style:none;margin:8px 0;padding:0;display:grid;gap:8px}
+.vz-care-list>li{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-start;justify-content:space-between;padding:10px 12px;border:1px solid var(--line);border-radius:12px}
+.vz-care-list>li>div{display:grid;gap:3px;min-width:0;flex:1 1 260px;overflow-wrap:anywhere}
+.vz-care-list small{color:var(--muted)}
+.vz-care-list>li.is-expired{opacity:.62}
+.vz-care-add{border:1px solid var(--line);border-radius:14px;padding:10px 14px 12px;margin:12px 0;min-width:0}
+.vz-care-add legend{font-weight:700;padding:0 6px}
+.vz-care-hits{display:grid;gap:4px;margin:4px 0}
+.vz-care-hits button{display:flex;justify-content:space-between;gap:10px;font:inherit;text-align:start;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);cursor:pointer}
+.vz-care-hits small{color:var(--muted)}
+.vz-check{display:flex;gap:8px;align-items:center;margin:6px 0}
+.vz-ref-parts{display:flex;flex-wrap:wrap;gap:4px 16px;margin:6px 0}
+.vz-ref-link input{width:100%;box-sizing:border-box;margin:6px 0;font-family:ui-monospace,monospace;font-size:.85rem}
+.vz-care-h{margin:16px 0 4px;font-size:1rem}
+.vz-sum{display:grid;gap:12px}
+.vz-sum-id,.vz-sum-warn{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px 14px}
+.vz-sum-id div,.vz-sum-warn div{display:grid;min-width:0;overflow-wrap:anywhere}
+.vz-sum-id b,.vz-sum-warn b{font-size:.76rem;color:var(--muted);font-weight:600}
+.vz-sum-warn{padding:10px 12px;border-radius:12px;border:1px solid #d97706;background:color-mix(in srgb,#d97706 8%,var(--paper))}
+.vz-sum-sec h3{margin:0 0 6px;font-size:.98rem}
+.vz-sum-sec ul{margin:0;padding-left:18px;display:grid;gap:6px}
+.vz-sum-sec li{overflow-wrap:anywhere}
+.vz-sum-sec small{color:var(--muted);display:block}
+.vz-sum-sec p{margin:2px 0}
+.vz-sum-sec pre{white-space:pre-wrap;font:inherit;margin:2px 0}

@@ -54,6 +54,7 @@ fresh test_pid empty; run patient-identity.php env VETNET_TEST_DSN='mysql:host=1
 fresh test_drug empty; run drug-safety.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_drug' php tests/drug-safety.php
 fresh test_soap empty; run clinical-record.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_soap' php tests/clinical-record.php
 fresh test_stockops empty; run stock-ops.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_stockops' php tests/stock-ops.php
+fresh test_care empty; run care-team.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_care' php tests/care-team.php
 fresh test_tfa empty;      run team-2fa.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_tfa' php tests/team-2fa.php
 fresh test_debt empty;     run debt-message.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_debt' php tests/debt-message.php
 fresh test_tasks empty;    run tasks.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_tasks' php tests/tasks.php

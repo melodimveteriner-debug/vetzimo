@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace VetNet\Cpanel;
 require_once __DIR__.'/PatientIdentity.php';
+require_once __DIR__.'/CareTeam.php';
 use PDO;
 use RuntimeException;
 
@@ -807,14 +808,16 @@ final class IdentityApi
     {
         if($actor['role']!=='customer') throw new RuntimeException('Hasta sahibi hesabı gerekli.',403);
         // Yalnız bu hasta sahibine ait kayıtlar okunur; aşağıdaki süzgeçler aynen uygulanır.
-        $state=(new ClinicRecords($this->db))->ownerSlice('partner:'.$actor['partner_id'],(string)$actor['customer_id']) ?? $this->state($actor);
+        // Ortak sahip / bakım veren olarak süreli erişim verilen hastalar da listelenir (bakiye yalnız kendi satışlarından).
+        $shared=CareTeam::portalPatients($this->db,(string)$actor['partner_id'],(string)$actor['customer_id'],time());
+        $state=(new ClinicRecords($this->db))->ownerSlice('partner:'.$actor['partner_id'],(string)$actor['customer_id'],array_keys($shared)) ?? $this->state($actor);
         if(!ClinicAccess::valid($actor,$state)) throw new RuntimeException('Hasta sahibi ilişkisi doğrulanamadı.',403);
         $branch=ClinicAccess::branch($state,$actor['branch_id']);
         $dataBranch=($branch->sharedWith ?? '') ?: $branch->id;
         $pets=[]; $ids=[];
         // Vefat eden veya birleştirilen hasta sahibine gösterilmez (klinik tüm kayıtları görmeye devam eder).
-        foreach($state->patients as $pet) if($pet->branch===$dataBranch && $pet->owner===$actor['customer_id'] && !PatientIdentity::hiddenFromOwner($pet)) {
-            $pets[]=array_intersect_key((array)$pet,array_flip(['id','name','species','breed','birth','photo','sex'])); $ids[]=$pet->id;
+        foreach($state->patients as $pet) if($pet->branch===$dataBranch && ($pet->owner===$actor['customer_id'] || isset($shared[$pet->id])) && !PatientIdentity::hiddenFromOwner($pet) && !in_array($pet->id,$ids,true)) {
+            $pets[]=array_intersect_key((array)$pet,array_flip(['id','name','species','breed','birth','photo','sex']))+($pet->owner!==$actor['customer_id']?['accessRole'=>$shared[$pet->id]]:[]); $ids[]=$pet->id;
         }
         $modules=ClinicAccess::modules($actor);
         $sections=[]; foreach(ClinicAccess::CUSTOMER_SECTIONS as $key) $sections[$key]=($modules->$key ?? 'none')==='read';
