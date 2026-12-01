@@ -855,10 +855,10 @@ async save(next,prior,action){if(ue)throw Error(We("Önceki işlem sürüyor, l�
 
 // Onam formları: dijital onam ve e-imza sayfası (consent-ui.js). Hasta, sahip ve ilgili kayıt bilgisi buradan verilir.
 function vzConsents(root,patientId,preset){if(!root)return;root.textContent=We("Yükleniyor…");let owner=pt=>{let c=pt?.owner?W("clients",pt.owner):null;return c};
-let info=id=>{let pt=W("patients",id);if(!pt)return null;let c=owner(pt);return{...pt,ownerName:c?.name||"",ownerPhone:c?.phone||"",ownerEmail:c?.email||""}};
+let info=id=>{let pt=W("patients",id);if(!pt)return null;let c=owner(pt);return{...pt,ownerName:c?.name||"",ownerPhone:c?.phone||"",ownerEmail:c?.email||"",ownerTc:c?.nationalId||"",ownerAddress:[c?.address,c?.neighborhood,c?.district,c?.city].filter(Boolean).join(", ")}};
 let ref=String(preset||"");let presetInfo=null;if(/^(surgery|stay):[A-Za-z0-9_-]+$/.test(ref)){let[type,id]=ref.split(":"),row=W(type==="surgery"?"surgeries":"stays",id);presetInfo={open:!0,record:ref,template:type==="surgery"?"surgery":row?.kind==="Pansiyon"?"boarding":"stay"}}
-import("./consent-ui.js?v=4").then(({mountConsents})=>{if(!root.isConnected)return;mountConsents(root,{tr:We,fetch:Ye,patientId:W("patients",patientId||"")?patientId:"",preset:presetInfo,
-patient:info,clinicName:()=>Ft(),toast:m=>be(m),addRecord:c=>Ne!=="readonly"&&!S.subscriptionRestricted&&H(c)&&ne(S,c,!0),canWrite:Ne!=="readonly"&&!S.subscriptionRestricted&&ne(S,Fe("patients"),!0),
+import("./consent-ui.js?v=5").then(({mountConsents})=>{if(!root.isConnected)return;mountConsents(root,{tr:We,fetch:Ye,patientId:W("patients",patientId||"")?patientId:"",preset:presetInfo,
+patient:info,clinicName:()=>Ft(),toast:m=>be(m),services:()=>Y("products").filter(x=>x.category==="Hizmet"&&x.archived!=="Evet"&&x.name).map(x=>({name:String(x.name),price:Number(x.price)||0})).sort((a,b)=>a.name.localeCompare(b.name,"tr")).slice(0,800),addRecord:c=>Ne!=="readonly"&&!S.subscriptionRestricted&&H(c)&&ne(S,c,!0),canWrite:Ne!=="readonly"&&!S.subscriptionRestricted&&ne(S,Fe("patients"),!0),
 search(q){let k=De(q||"");if(k.length<2)return[];let out=[],digits=String(q).replace(/\D/g,""),owners=new Set;
 if(digits.length>=4||k.length>=3)for(let c of Y("clients")){if(De(c.name).includes(k)||digits.length>=4&&String(c.phone||"").replace(/\D/g,"").includes(digits))owners.add(c.id);if(owners.size>40)break}
 for(let pt of Y("patients")){if(De(pt.name).includes(k)||owners.has(pt.owner)){out.push(info(pt.id));if(out.length>=12)break}}return out},

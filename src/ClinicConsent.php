@@ -38,6 +38,57 @@ final class ClinicConsent
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     }
 
+    /** Sahipsiz hayvan formlarında imzalayacak kişinin (hayvanı getiren) iletişim bilgisi; tablo ilk kullanımda kurulur. */
+    private function contactTable(): void
+    {
+        $this->db->exec("CREATE TABLE IF NOT EXISTS clinic_consent_contact (
+            consent_id char(32) CHARACTER SET ascii NOT NULL,
+            partner_id varchar(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+            name varchar(120) NOT NULL,
+            phone varchar(40) NOT NULL DEFAULT '',
+            email varchar(160) NOT NULL DEFAULT '',
+            PRIMARY KEY (consent_id),
+            KEY clinic_consent_contact_partner (partner_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    }
+
+    /** @return array<string,array{name:string,phone:string,email:string}> */
+    private function contacts(string $partner, array $ids): array
+    {
+        $ids = array_values(array_filter($ids, static fn($id) => is_string($id) && preg_match('/\A[0-9a-f]{32}\z/', $id)));
+        if (!$ids) return [];
+        try {
+            $q = $this->db->prepare('SELECT consent_id,name,phone,email FROM clinic_consent_contact WHERE partner_id=? AND consent_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
+            $q->execute([$partner, ...$ids]);
+        } catch (\PDOException $e) {
+            if ($e->getCode() === '42S02') return [];
+            throw $e;
+        }
+        $out = [];
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) $out[$r['consent_id']] = ['name' => $r['name'], 'phone' => $r['phone'], 'email' => $r['email']];
+        return $out;
+    }
+
+    /** Antet: klinik logosu, adı, adresi, telefonu + formun şubesi ve diğer şubeler (adres/telefon). */
+    private function letterhead(string $partner, string $branchId, ?object $state = null): array
+    {
+        $head = (new ClinicLegal($this->db, $this->origin))->letterhead($partner);
+        try {
+            $state ??= (new ClinicRecords($this->db))->slice('partner:' . $partner, [])
+                ?? (new WorkspaceRepository($this->db))->load('partner:' . $partner)['state'];
+        } catch (\Throwable) { $state = null; }
+        $branches = [];
+        foreach ($state->branches ?? [] as $b) {
+            if (($b->status ?? '') === 'Pasif' || !is_string($b->id ?? null)) continue;
+            $branches[] = ['id' => $b->id, 'name' => (string)($b->name ?? ''), 'city' => (string)($b->city ?? ''), 'phone' => (string)($b->phone ?? ''), 'address' => (string)($b->address ?? '')];
+        }
+        $head['branch'] = null;
+        foreach ($branches as $b) if ($b['id'] === $branchId) $head['branch'] = $b;
+        $head['branches'] = count($branches) > 1 ? array_slice($branches, 0, 12) : [];
+        if ($head['phone'] === '' && $head['branch']) $head['phone'] = $head['branch']['phone'];
+        return $head;
+    }
+
     private static function id(mixed $value, string $message = 'Kayıt bilgisi geçersiz.'): string
     {
         if (!is_string($value) || !preg_match('~\A[A-Za-z0-9_-]{1,80}\z~', $value)) throw new RuntimeException($message, 422);
@@ -144,50 +195,103 @@ final class ClinicConsent
         }
         $q = $this->db->prepare('SELECT ' . self::LIST_FIELDS . ' FROM clinic_consent WHERE ' . implode(' AND ', $where) . ' ORDER BY created_at DESC, id LIMIT 200');
         $q->execute($args);
-        return ['items' => array_map(static fn($row) => self::out($row, false), $q->fetchAll(PDO::FETCH_ASSOC))];
+        $rows = $q->fetchAll(PDO::FETCH_ASSOC);
+        $contacts = $this->contacts($actor['partner_id'], array_map(static fn($r) => $r['customer_id'] === '' ? $r['id'] : '', $rows));
+        return ['items' => array_map(static function ($row) use ($contacts) {
+            $out = self::out($row, false);
+            if (isset($contacts[$row['id']])) { $out['stray'] = true; $out['contact'] = $contacts[$row['id']]['name']; }
+            return $out;
+        }, $rows)];
     }
 
     public function get(array $actor, string $id): array
     {
         if ($actor['role'] === 'customer') return $this->ownerGet($actor, $id);
         $this->clinic($actor, false);
-        return self::out($this->visibleRow($actor, self::id($id)), true);
+        return $this->withExtras(self::out($this->visibleRow($actor, self::id($id)), true), $actor['partner_id']);
+    }
+
+    private function withExtras(array $out, string $partner): array
+    {
+        $out['letterhead'] = $this->letterhead($partner, (string)$out['branch']);
+        if ($out['customer'] === '') {
+            $c = $this->contacts($partner, [$out['id']])[$out['id']] ?? null;
+            if ($c) { $out['stray'] = true; $out['contact'] = $c; }
+        }
+        return $out;
     }
 
     public function create(array $actor, object $input, int $now): array
     {
         $this->clinic($actor, true);
-        $patientId = self::id($input->patient ?? null, 'Hasta seçin.');
+        // Sahipsiz hayvan: kayıtlı sahip yok; formu hayvanı getiren / sorumluluğu üstlenen kişi imzalar.
+        $stray = ($input->stray ?? false) === true;
+        $patientId = $stray && ($input->patient ?? '') === '' ? '' : self::id($input->patient ?? null, 'Hasta seçin.');
         $type = $input->recordType ?? 'general';
         if (!is_string($type) || !in_array($type, self::TYPES, true)) throw new RuntimeException('Onam türü geçersiz.', 422);
         $recordId = ($input->recordId ?? '') === '' ? '' : self::id($input->recordId);
         $title = self::text($input->title ?? null, 200, 'Onam başlığını girin.');
         $body = self::text($input->body ?? null, 20000, 'Onam metnini girin (en çok 20.000 karakter).', true);
-        $state = $this->state($actor, ['patients' => [$patientId]]);
-        $patient = $state->patients[0] ?? null;
+        $state = $this->state($actor, $patientId === '' ? [] : ['patients' => [$patientId]]);
         $branch = self::dataBranch($state, $actor);
-        if (!$patient || ($branch !== null && $patient->branch !== $branch)) throw new RuntimeException('Hasta bulunamadı.', 404);
-        $owner = (string)($patient->owner ?? '');
-        if ($owner === '') throw new RuntimeException('Onam için hastanın sahibi kayıtlı olmalı.', 422);
+        $patient = null;
+        if ($patientId !== '') {
+            $patient = $state->patients[0] ?? null;
+            if (!$patient || ($branch !== null && $patient->branch !== $branch)) throw new RuntimeException('Hasta bulunamadı.', 404);
+        }
+        $branchId = (string)($patient->branch ?? $branch ?? (ClinicAccess::branch($state, (string)($actor['branch_id'] ?? ''))->id ?? ($state->branches[0]->id ?? '')));
+        if ($branchId === '') throw new RuntimeException('Şube doğrulanamadı.', 403);
         $method = $input->method ?? 'portal';
-        if (in_array($method, ['sms', 'whatsapp', 'email'], true)) {
-            // Gönderim adresi yoksa form hiç oluşturulmadan uyarılır.
-            $client = null;
-            foreach ($this->state($actor, ['clients' => [$owner]])->clients ?? [] as $c) if (($c->id ?? '') === $owner) $client = $c;
-            if ($method === 'email' && !filter_var(is_string($input->email ?? null) && $input->email !== '' ? trim($input->email) : (string)($client->email ?? ''), FILTER_VALIDATE_EMAIL)) {
-                throw new RuntimeException('Hasta sahibinin geçerli bir e-posta adresi yok; adresi yazın.', 422);
+        if (!is_string($method) || !in_array($method, self::METHODS, true)) $method = 'portal';
+        $owner = '';
+        $contact = null;
+        if ($stray) {
+            $c = $input->contact ?? null;
+            if (!is_object($c)) throw new RuntimeException('Hayvanı getiren kişinin bilgilerini girin.', 422);
+            $name = self::text($c->name ?? null, 120, 'Hayvanı getiren kişinin adını ve soyadını yazın.');
+            if (mb_strlen($name, 'UTF-8') < 3) throw new RuntimeException('Hayvanı getiren kişinin adını ve soyadını yazın.', 422);
+            $phone = DealerLogin::normalizePhone(is_string($c->phone ?? null) ? $c->phone : '');
+            if ($phone === '') throw new RuntimeException('Hayvanı getiren kişinin geçerli bir cep telefonu yok.', 422);
+            $email = is_string($c->email ?? null) ? trim($c->email) : '';
+            if ($email !== '' && (strlen($email) > 160 || !filter_var($email, FILTER_VALIDATE_EMAIL))) throw new RuntimeException('E-posta adresi geçersiz.', 422);
+            if ($method === 'portal') $method = 'sms';
+            if ($method === 'email' && $email === '' && !filter_var(is_string($input->email ?? null) ? trim($input->email) : '', FILTER_VALIDATE_EMAIL)) {
+                throw new RuntimeException('Hayvanı getiren kişinin e-posta adresini yazın.', 422);
             }
-            if ($method !== 'email' && DealerLogin::normalizePhone((string)($client->phone ?? '')) === '') throw new RuntimeException('Hasta sahibinin geçerli bir cep telefonu yok.', 422);
+            $contact = ['name' => $name, 'phone' => $phone, 'email' => $email !== '' ? $email : (is_string($input->email ?? null) ? trim($input->email) : '')];
+        } else {
+            if (!$patient) throw new RuntimeException('Hasta seçin.', 422);
+            $owner = (string)($patient->owner ?? '');
+            if ($owner === '') throw new RuntimeException('Onam için hastanın sahibi kayıtlı olmalı. Sahipsiz hayvan için "Sahipsiz hayvan" seçeneğini işaretleyin.', 422);
+            if (in_array($method, ['sms', 'whatsapp', 'email'], true)) {
+                // Gönderim adresi yoksa form hiç oluşturulmadan uyarılır.
+                $client = null;
+                foreach ($this->state($actor, ['clients' => [$owner]])->clients ?? [] as $c) if (($c->id ?? '') === $owner) $client = $c;
+                if ($method === 'email' && !filter_var(is_string($input->email ?? null) && $input->email !== '' ? trim($input->email) : (string)($client->email ?? ''), FILTER_VALIDATE_EMAIL)) {
+                    throw new RuntimeException('Hasta sahibinin geçerli bir e-posta adresi yok; adresi yazın.', 422);
+                }
+                if ($method !== 'email' && DealerLogin::normalizePhone((string)($client->phone ?? '')) === '') throw new RuntimeException('Hasta sahibinin geçerli bir cep telefonu yok.', 422);
+            }
         }
         $id = bin2hex(random_bytes(16));
-        $this->db->prepare('INSERT INTO clinic_consent(id,partner_id,branch_id,customer_id,patient_id,record_type,record_id,title,body,body_hash,status,created_by,created_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([$id, $actor['partner_id'], $patient->branch, $owner, $patientId, $type, $recordId,
-            $title, $body, self::hash($title, $body), 'pending', mb_substr((string)($actor['name'] ?? ''), 0, 120, 'UTF-8'), $now]);
-        (new DeliveryNotice($this->db))->add($actor['partner_id'], $patient->branch, $owner, 'shares', 'consent:' . $id,
+        $insert = fn() => $this->db->prepare('INSERT INTO clinic_consent_contact(consent_id,partner_id,name,phone,email) VALUES (?,?,?,?,?)')
+            ->execute([$id, $actor['partner_id'], $contact['name'], $contact['phone'], mb_substr($contact['email'], 0, 160)]);
+        if ($contact) $this->contactTable(); // CREATE TABLE işlem dışında çalışmalı
+        $this->db->beginTransaction();
+        try {
+            $this->db->prepare('INSERT INTO clinic_consent(id,partner_id,branch_id,customer_id,patient_id,record_type,record_id,title,body,body_hash,status,created_by,created_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute([$id, $actor['partner_id'], $branchId, $owner, $patientId, $type, $recordId,
+                $title, $body, self::hash($title, $body), 'pending', mb_substr((string)($actor['name'] ?? ''), 0, 120, 'UTF-8'), $now]);
+            if ($contact) $insert();
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+        if ($owner !== '') (new DeliveryNotice($this->db))->add($actor['partner_id'], $branchId, $owner, 'shares', 'consent:' . $id,
             'İmzanızı bekleyen onam formu: ' . $title, '/hasta-sahibi?onam=' . $id);
         $this->audit($actor, 'consent.create', $id);
-        $out = self::out($this->row($actor['partner_id'], $id), true);
-        if (!is_string($method) || !in_array($method, self::METHODS, true)) $method = 'portal';
+        $out = $this->withExtras(self::out($this->row($actor['partner_id'], $id), true), $actor['partner_id']);
         if (in_array($method, ['sms', 'whatsapp', 'email'], true)) $out['delivery'] = $this->sendLink($actor, $id, $method, $input, $now);
         return $out;
     }
@@ -199,9 +303,14 @@ final class ClinicConsent
         if (!in_array($method, ['sms', 'whatsapp', 'email'], true)) throw new RuntimeException('Gönderim yöntemi geçersiz.', 422);
         $row = $this->visibleRow($actor, self::id($id));
         if ($row['status'] !== 'pending') throw new RuntimeException('Yalnızca imza bekleyen form gönderilebilir.', 409);
-        $state = $this->state($actor, ['clients' => [$row['customer_id']]]);
         $client = null;
-        foreach ($state->clients ?? [] as $c) if (($c->id ?? '') === $row['customer_id']) $client = $c;
+        if ($row['customer_id'] === '') {
+            $c = $this->contacts($actor['partner_id'], [$row['id']])[$row['id']] ?? null;
+            if ($c) $client = (object)$c;
+        } else {
+            $state = $this->state($actor, ['clients' => [$row['customer_id']]]);
+            foreach ($state->clients ?? [] as $c) if (($c->id ?? '') === $row['customer_id']) $client = $c;
+        }
         if (!$client) throw new RuntimeException('Hasta sahibi bulunamadı.', 404);
         $clinic = (string)($this->db->query('SELECT name FROM partner_account WHERE id=' . $this->db->quote($actor['partner_id']))->fetchColumn() ?: 'Kliniğiniz');
         if ($method === 'email') {
@@ -221,7 +330,7 @@ final class ClinicConsent
         if ($method === 'email') {
             try {
                 (new Notifications($this->db, $this->encryptionKey))->send('smtp', $target, $clinic . ' · Onam formu imzanızı bekliyor',
-                    "Sayın " . ($client->name ?? 'hasta sahibimiz') . ",\n\n" . $row['title'] . " formunu okuyup imzalamak için bağlantıyı açın (72 saat geçerli):\n\n" . $full . "\n\n" . $clinic);
+                    "Sayın " . (($client->name ?? '') ?: 'hasta sahibimiz') . ",\n\n" . $row['title'] . " formunu okuyup imzalamak için bağlantıyı açın (72 saat geçerli):\n\n" . $full . "\n\n" . $clinic);
                 $result['status'] = 'email_sent';
             } catch (\Throwable) { $result['status'] = 'email_failed'; }
         } else {
@@ -266,7 +375,8 @@ final class ClinicConsent
     {
         ['row' => $row] = $this->byToken($token, $now);
         $clinic = (string)($this->db->query('SELECT name FROM partner_account WHERE id=' . $this->db->quote($row['partner_id']))->fetchColumn() ?: '');
-        return ['clinic' => $clinic, 'title' => $row['title'], 'body' => $row['body'], 'hash' => $row['body_hash']];
+        $head = $this->letterhead($row['partner_id'], $row['branch_id']);
+        return ['clinic' => $head['name'] ?: $clinic, 'title' => $row['title'], 'body' => $row['body'], 'hash' => $row['body_hash'], 'letterhead' => $head];
     }
 
     public function decideLink(string $token, object $input, int $now, array $server): array
@@ -286,7 +396,8 @@ final class ClinicConsent
         $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
         return '<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">'
             . '<title>' . $e($doc['title']) . '</title><link rel="stylesheet" href="/permit-sign.css?v=4"></head><body><main class="pm">'
-            . '<header class="pm-head"><span class="pm-badge">' . $e($doc['clinic']) . '</span><h1>' . $e($doc['title']) . '</h1>'
+            . self::letterheadHtml($doc['letterhead'] ?? [], $doc['clinic'])
+            . '<header class="pm-head"><h1>' . $e($doc['title']) . '</h1>'
             . '<p>Formu okuyup onaylıyorsanız adınızı yazın ve imza alanına imzanızı atın.</p></header>'
             . '<section class="pm-card"><div class="pm-text" dir="auto" style="white-space:pre-wrap">' . $e($doc['body']) . '</div></section>'
             . '<form class="pm-card pm-form" id="pmForm" data-hash="' . $e($doc['hash']) . '" data-kind="consent" novalidate>'
@@ -297,7 +408,32 @@ final class ClinicConsent
             . '<div class="pm-actions"><button type="submit" class="pm-primary">Onaylıyorum ve imzalıyorum</button><button type="button" id="pmDecline" class="pm-secondary">Onaylamıyorum</button></div>'
             . '<p class="pm-muted">Belge kimliği: <code>' . $e(substr($doc['hash'], 0, 16)) . '</code> · İmzaladığınızda tarih, saat ve cihaz bilgisi kayıt altına alınır.</p></form>'
             . '<section class="pm-card pm-done" id="pmDone" hidden><h2>Teşekkürler</h2><p id="pmDoneText"></p></section>'
+            . self::branchesHtml($doc['letterhead'] ?? [])
             . '<script src="/permit-sign.js?v=3" type="module"></script></main></body></html>';
+    }
+
+    /** Hesapsız imza sayfasının antedi: logo, klinik adı, adres ve telefon. */
+    private static function letterheadHtml(array $h, string $clinic): string
+    {
+        $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+        $name = ($h['name'] ?? '') ?: $clinic;
+        $logo = !empty($h['logo']) && is_string($h['logo']) && str_starts_with($h['logo'], '/yasal/')
+            ? '<img src="' . $e($h['logo']) . '" alt="" width="64" height="64" style="width:64px;height:64px;object-fit:contain;border-radius:10px;background:#fff;flex:none">'
+            : '';
+        $branch = $h['branch'] ?? null;
+        $lines = array_filter([($h['address'] ?? '') ?: trim(($branch['name'] ?? '') . (($branch['city'] ?? '') !== '' ? ' · ' . $branch['city'] : '')),
+            ($h['phone'] ?? '') !== '' ? 'Tel: ' . $h['phone'] : '', $h['email'] ?? '', $h['web'] ?? '']);
+        return '<section class="pm-card" style="display:flex;gap:14px;align-items:center">' . $logo . '<div style="min-width:0"><strong style="font-size:1.15rem">' . $e($name) . '</strong>'
+            . ($branch && ($branch['name'] ?? '') !== '' && count($h['branches'] ?? []) ? '<div>' . $e($branch['name']) . ' şubesi</div>' : '')
+            . implode('', array_map(static fn($l) => '<div style="opacity:.8;font-size:.9rem;overflow-wrap:anywhere">' . $e((string)$l) . '</div>', $lines)) . '</div></section>';
+    }
+
+    private static function branchesHtml(array $h): string
+    {
+        $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+        if (empty($h['branches'])) return '';
+        $rows = array_map(static fn($b) => '<li><strong>' . $e($b['name']) . '</strong>' . ($b['city'] !== '' ? ' · ' . $e($b['city']) : '') . ($b['phone'] !== '' ? ' · ' . $e($b['phone']) : '') . '</li>', $h['branches']);
+        return '<section class="pm-card pm-muted" style="font-size:.85rem"><strong>Şubelerimiz</strong><ul style="margin:.4rem 0 0;padding-inline-start:1.1rem">' . implode('', $rows) . '</ul></section>';
     }
 
     public function cancel(array $actor, string $id, int $now): array
@@ -364,7 +500,9 @@ final class ClinicConsent
 
     private function ownerGet(array $actor, string $id): array
     {
-        return self::out($this->ownerRow($actor, $id), true);
+        $out = self::out($this->ownerRow($actor, $id), true);
+        $out['letterhead'] = $this->letterhead($actor['partner_id'], (string)$out['branch']);
+        return $out;
     }
 
     public function ownerDecide(array $actor, string $id, object $input, int $now, array $server): array

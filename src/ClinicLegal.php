@@ -92,6 +92,24 @@ final class ClinicLegal
         throw new RuntimeException('Yasal metin bağlantısı oluşturulamadı.', 503);
     }
 
+    /**
+     * Belge anteti (onam formları vb.): logo, klinik adı, adres, telefon, e-posta, web.
+     * Şirket bilgileri girilmemişse yalnız bayi adı döner; logo yüklenmemişse logo null olur.
+     */
+    public function letterhead(string $partner): array
+    {
+        try {
+            $row = $this->row($partner);
+            $f = $this->fields($partner, $row);
+        } catch (\PDOException) {
+            $row = null;
+            $f = ['klinik' => $this->partnerName($partner) ?: 'Kliniğimiz'];
+        }
+        return ['name' => (string)($f['klinik'] ?? ''), 'title' => (string)($f['unvan'] ?? ''), 'address' => (string)($f['adres'] ?? ''),
+            'phone' => (string)($f['telefon'] ?? ''), 'email' => (string)($f['eposta'] ?? ''), 'web' => (string)($f['web'] ?? ''),
+            'logo' => $row && !empty($row['has_logo']) ? '/yasal/'.$row['public_key'].'/logo?v='.(int)$row['updated_at'] : null];
+    }
+
     public function url(string $partner, ?string $slug = null): string
     {
         return rtrim($this->origin, '/').'/yasal/'.$this->key($partner).($slug ? '/'.$slug : '');

@@ -7,7 +7,7 @@ import {mountAccessLayout} from "./access-layout.js?v=20261127-r66";
 import {paginate} from "./paged.js?v=2";
 import {mountCenterSuite,opsFetch} from "./center-ops.js";
 import {vaccineLabels} from "./vaccine-progress.js";
-import {openSignDialog,openConsentViewer,consentStatus} from "./consent-sign.js?v=3";
+import {openSignDialog,openConsentViewer,consentStatus} from "./consent-sign.js?v=4";
 const view=document.querySelector("#view");
 const status=document.querySelector("#status");
 const captchaBox=document.querySelector("#captcha");

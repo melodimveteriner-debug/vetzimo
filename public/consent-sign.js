@@ -40,9 +40,46 @@ function ensureStyle() {
 .vzc-dialog button.vzc-btn{background:var(--paper,Canvas)!important;color:var(--ink,CanvasText)!important;border:1px solid var(--line,#d0d5dd)!important;box-shadow:none!important;min-height:44px}
 .vzc-dialog button.vzc-btn.primary{background:#059669!important;border-color:#059669!important;color:#fff!important}
 .vzc-dialog button.vzc-btn.danger{background:#dc2626!important;color:#fff!important;border-color:#dc2626!important}
+.vzc-lh{display:flex;gap:12px;align-items:center;padding:10px 12px;border:1px solid var(--line,#d0d5dd);border-radius:12px}
+.vzc-lh img{width:56px;height:56px;object-fit:contain;border-radius:10px;background:#fff;flex:none}.vzc-lh div{display:grid;gap:1px;min-width:0;font-size:.84rem}
+.vzc-lh strong{font-size:1rem}.vzc-lh small{opacity:.75;overflow-wrap:anywhere}
+.vzc-branches{font-size:.8rem;opacity:.8;margin:0;padding-inline-start:1.1rem}
 @media (max-width:560px){.vzc-dialog{border-radius:14px}.vzc-head,.vzc-body,.vzc-foot{padding-inline:14px}.vzc-pad canvas{height:170px}.vzc-foot .vzc-btn{flex:1}}
 `;
   document.head.append(style);
+}
+
+/** Antet satırları: klinik adı, (şube), adres, telefon, e-posta, web. */
+function letterheadLines(lh = {}) {
+  const b = lh.branch || null, multi = (lh.branches || []).length > 0;
+  return {
+    name: lh.name || "",
+    sub: [lh.title, multi && b?.name ? b.name + (b.city ? " · " + b.city : "") : ""].filter(Boolean).join(" · "),
+    lines: [lh.address || (b && !multi ? [b.name, b.city].filter(Boolean).join(" · ") : ""), lh.phone ? "Tel: " + lh.phone : "", lh.email, lh.web].filter(Boolean),
+  };
+}
+const safeLogo = url => typeof url === "string" && /^\/yasal\/[a-z0-9]{12}\/logo(\?v=\d+)?$/.test(url) ? url : "";
+/** Pencerelerde gösterilen antet kutusu (logo varsa). */
+export function letterheadBox(lh, tr = x => x) {
+  if (!lh || !(lh.name || lh.logo)) return null;
+  const {name, sub, lines} = letterheadLines(lh);
+  const box = el("div", "", {className: "vzc-lh"});
+  box.setAttribute("data-ui-preserve", "");
+  const logo = safeLogo(lh.logo);
+  if (logo) box.append(el("img", "", {src: logo, alt: tr("Klinik logosu")}));
+  const text = el("div");
+  text.append(el("strong", name));
+  if (sub) text.append(el("small", sub));
+  for (const line of lines) text.append(el("small", line));
+  box.append(text);
+  return box;
+}
+function branchList(lh) {
+  if (!lh?.branches?.length) return null;
+  const ul = el("ul", "", {className: "vzc-branches"});
+  ul.setAttribute("data-ui-preserve", "");
+  for (const b of lh.branches) ul.append(el("li", [b.name, b.city, b.phone].filter(Boolean).join(" · ")));
+  return ul;
 }
 
 /** El imzası paneli. Yüksek çözünürlüklü ekranlarda net çizer, beyaz zeminli PNG üretir. */
@@ -150,7 +187,8 @@ export function openSignDialog({consent, tr, defaultName = "", subtitle = "", su
     const verifyBox = el("label", "", {className: "vzc-check", hidden: !verifyLabel});
     const verify = el("input", "", {type: "checkbox"});
     verifyBox.append(verify, el("span", verifyLabel));
-    body.append(text, agreeLabel, verifyBox, nameLabel, pad.element, reasonLabel, error);
+    const lh = letterheadBox(consent.letterhead, tr);
+    body.append(...(lh ? [lh] : []), text, agreeLabel, verifyBox, nameLabel, pad.element, reasonLabel, error);
     const foot = el("footer", "", {className: "vzc-foot"});
     const decline = el("button", tr("Onaylamıyorum"), {type: "button", className: "vzc-btn danger"});
     const cancel = el("button", tr("Vazgeç"), {type: "button", className: "vzc-btn"});
@@ -227,7 +265,8 @@ export function openConsentViewer({consent, tr, meta = {}, actions = []}) {
   if (consent.channel) cell(tr("İmza yeri"), tr(CHANNELS[consent.channel] || "Klinikte, aynı cihazda"));
   if (consent.note) cell(tr("Not"), consent.note);
   cell(tr("Belge özeti (SHA-256)"), consent.hash.slice(0, 16) + "…" + consent.hash.slice(-8));
-  body.append(badge, text, info);
+  const lh = letterheadBox(consent.letterhead, tr), branches = branchList(consent.letterhead);
+  body.append(...(lh ? [lh] : []), badge, text, info, ...(branches ? [branches] : []));
   if (consent.signature) {
     const signed = el("div", "", {className: "vzc-signed"});
     signed.append(el("span", tr("İmza")), el("img", "", {src: consent.signature, alt: tr("İmza")}));
@@ -262,18 +301,28 @@ export function printConsent({consent, tr, meta = {}}) {
   doc.title = consent.title;
   const style = doc.createElement("style");
   style.textContent = `@page{size:A4;margin:18mm 16mm}body{font:11pt/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#111}
-header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #111;padding-bottom:8px;margin-bottom:14px}
-header b{font-size:14pt}h1{font-size:16pt;margin:0 0 10px}.info{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;margin-bottom:14px;font-size:10pt}
+header{display:flex;justify-content:space-between;align-items:center;gap:14px;border-bottom:2px solid #111;padding-bottom:8px;margin-bottom:14px}
+header .lh{display:flex;gap:12px;align-items:center}header img{width:64px;height:64px;object-fit:contain}header .lh div{display:grid;font-size:9pt;color:#333}
+header b{font-size:14pt;color:#111}.branches{margin-top:10px;font-size:8.5pt;color:#444;border-top:1px solid #ccc;padding-top:6px}.branches span+span::before{content:" | "}h1{font-size:16pt;margin:0 0 10px}.info{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;margin-bottom:14px;font-size:10pt}
 .info span{color:#555}.text{white-space:pre-wrap;border:1px solid #bbb;padding:12px 14px;border-radius:6px}
 .sign{display:flex;justify-content:space-between;gap:20px;margin-top:22px;align-items:flex-end;break-inside:avoid}
 .sign img{width:240px;border-bottom:1px solid #111}.foot{margin-top:24px;font-size:8.5pt;color:#555;border-top:1px solid #ccc;padding-top:6px;word-break:break-all}`;
   doc.head.append(style);
   const node = (tag, text, cls) => { const n = doc.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
   const header = node("header");
-  header.append(node("b", meta.clinic || ""), node("span", formatTime(consent.createdAt)));
+  const lhData = consent.letterhead || {}, {name, sub, lines} = letterheadLines(lhData);
+  const lhNode = node("div", "", "lh");
+  const logo = safeLogo(lhData.logo);
+  if (logo) { const img = node("img"); img.src = logo; img.alt = ""; lhNode.append(img); }
+  const lhText = node("div");
+  lhText.append(node("b", name || meta.clinic || ""));
+  if (sub) lhText.append(node("span", sub));
+  for (const line of lines) lhText.append(node("span", line));
+  lhNode.append(lhText);
+  header.append(lhNode, node("span", formatTime(consent.createdAt)));
   const info = node("div", "", "info");
   const pair = (label, value) => { if (!value) return; const d = node("div"); d.append(node("span", label + ": "), node("strong", value)); info.append(d); };
-  pair(tr("Hasta"), meta.patient); pair(tr("Hasta sahibi"), meta.owner); pair(tr("Hazırlayan"), consent.createdBy); pair(tr("Durum"), tr(STATUS[consent.status] || consent.status));
+  pair(tr("Hasta"), meta.patient); pair(tr(consent.stray ? "Hayvanı getiren" : "Hasta sahibi"), meta.owner); pair(tr("Hazırlayan"), consent.createdBy); pair(tr("Durum"), tr(STATUS[consent.status] || consent.status));
   const sign = node("div", "", "sign");
   const left = node("div");
   left.append(node("div", tr("İmzalayan") + ": " + (consent.signerName || "—")), node("div", consent.decidedAt ? formatTime(consent.decidedAt) : ""));
@@ -282,8 +331,16 @@ header b{font-size:14pt}h1{font-size:16pt;margin:0 0 10px}.info{display:grid;gri
   else right.append(node("div", "______________________________"), node("small", tr("İmza")));
   sign.append(left, right);
   const foot = node("div", tr("Bu belge elektronik ortamda hazırlanmış ve imzalanmıştır.") + " SHA-256: " + consent.hash + (consent.channel ? " · " + (tr(CHANNELS[consent.channel] || "Klinikte, aynı cihazda")) : ""), "foot");
-  doc.body.append(header, node("h1", consent.title), info, node("div", consent.body, "text"), sign, foot);
-  const go = () => { frame.contentWindow.focus(); frame.contentWindow.print(); setTimeout(() => frame.remove(), 60000); };
-  const img = doc.querySelector("img");
-  if (img && !img.complete) img.addEventListener("load", go, {once: true}); else setTimeout(go, 50);
+  const parts = [header, node("h1", consent.title), info, node("div", consent.body, "text"), sign, foot];
+  if (lhData.branches?.length) {
+    const br = node("div", "", "branches");
+    for (const b of lhData.branches) br.append(node("span", [b.name, b.city, b.phone].filter(Boolean).join(" · ")));
+    parts.push(br);
+  }
+  doc.body.append(...parts);
+  let printed = false;
+  const go = () => { if (printed) return; printed = true; frame.contentWindow.focus(); frame.contentWindow.print(); setTimeout(() => frame.remove(), 60000); };
+  const pending = [...doc.images].filter(img => !img.complete);
+  if (!pending.length) setTimeout(go, 50);
+  else { let left = pending.length; for (const img of pending) { const done = () => { if (--left <= 0) go(); }; img.addEventListener("load", done, {once: true}); img.addEventListener("error", done, {once: true}); } setTimeout(go, 4000); }
 }

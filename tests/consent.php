@@ -73,4 +73,40 @@ $y=$c->create($actor,(object)['patient'=>'p2','title'=>'Yüz yüze','body'=>'Met
 fails(fn()=>$c->signInClinic($actor,$y['id'],(object)['decision'=>'sign','inPerson'=>true,'signerName'=>'Başka Sahip','agree'=>true,'signature'=>$png,'hash'=>$y['hash']],$now,[]),'Kimlik doğrulaması olmadan yüz yüze imza',422);
 $y=$c->signInClinic($actor,$y['id'],(object)['decision'=>'sign','inPerson'=>true,'verifiedInPerson'=>true,'signerName'=>'Başka Sahip','agree'=>true,'signature'=>$png,'hash'=>$y['hash']],$now,[]);
 ok($y['channel']==='in-person' && str_starts_with($y['note'],'Kimlik yüz yüze doğrulandı'),'Yüz yüze imza kaydı yanlış');
-echo "PASS Dijital onam: mühürlü metin, sahip yalıtımı, imza doğrulama, sürüm denetimi, değişmezlik, klinikte imza, red ve iptal\n";
+// Sahipsiz hayvan: hasta kaydı olmadan, getiren kişinin bilgileriyle; SMS bağlantısı getiren kişiye gider
+$before=[count($c->ownerList($o1)),count($c->ownerList($o2))];
+fails(fn()=>$c->create($actor,(object)['stray'=>true,'title'=>'S','body'=>'S','contact'=>(object)['name'=>'Ali','phone'=>'123']],$now),'Geçersiz telefonla sahipsiz form açıldı',422);
+fails(fn()=>$c->create($actor,(object)['patient'=>'','title'=>'S','body'=>'S'],$now),'Hastasız sahipli form açıldı',422);
+$st=$c->create($actor,(object)['stray'=>true,'patient'=>'','recordType'=>'general','title'=>'Sahipsiz hayvan teslim formu','body'=>"FORM BİLGİLERİ\nHayvan: SAHİPSİZ · Kedi\nT.C. kimlik no: 10000000146",
+  'method'=>'sms','contact'=>(object)['name'=>'Deneme Getiren','phone'=>'0555 100 00 99']],$now);
+ok($st['customer']==='' && $st['patient']==='' && ($st['stray'] ?? false) && $st['contact']['name']==='Deneme Getiren' && $st['delivery']['status']==='manual','Sahipsiz form oluşmadı');
+ok(str_contains($st['delivery']['whatsappLink'] ?? '', '905551000099'),'Bağlantı getiren kişinin telefonuna hazırlanmadı');
+$row=array_values(array_filter($c->list($actor,[])['items'],fn($i)=>$i['id']===$st['id']))[0] ?? null;
+ok($row && $row['stray']===true && $row['contact']==='Deneme Getiren','Listede getiren kişi görünmüyor');
+ok([count($c->ownerList($o1)),count($c->ownerList($o2))]===$before,'Sahipsiz form bir hasta sahibine göründü');
+$again=$c->sendLink($actor,$st['id'],'whatsapp',(object)[],$now);
+ok(str_contains($again['whatsappLink'],'905551000099'),'Yeniden gönderim getiren kişiye gitmedi');
+$sid=substr($again['url'],-10);
+ok($c->decideLink($sid,(object)['decision'=>'sign','signerName'=>'Deneme Getiren','read'=>true,'signature'=>$png,'hash'=>$st['hash']],$now,[])['status']==='signed','Sahipsiz form bağlantıyla imzalanmadı');
+$sp=$c->create($actor,(object)['stray'=>true,'patient'=>'p1','title'=>'Kayıtlı sahipsiz','body'=>'X','method'=>'clinic','contact'=>(object)['name'=>'Gönüllü Kişi','phone'=>'05551000098']],$now);
+ok($sp['patient']==='p1' && $sp['customer']==='' && $sp['contact']['phone']==='+905551000098','Hasta kaydıyla sahipsiz form hatalı');
+// Antet: logo, klinik adı, adres ve telefon forma eklenir; imza sayfasında görünür
+$legal=new VetNet\Cpanel\ClinicLegal($db,'https://klinik.example');
+$logo='data:image/png;base64,'.base64_encode((function(){ $i=imagecreatetruecolor(64,64); imagefill($i,0,0,0x3355aa); ob_start(); imagepng($i); return ob_get_clean(); })());
+$legal->saveProfile($actor,(object)['company'=>(object)['klinik'=>'Deneme Veteriner Kliniği','adres'=>'Deneme Cad. No:5, Odunpazarı / Eskişehir','telefon'=>'0222 111 22 33'],'logo'=>$logo],$now);
+$lh=$c->get($actor,$st['id'])['letterhead'];
+ok($lh['name']==='Deneme Veteriner Kliniği' && $lh['address']==='Deneme Cad. No:5, Odunpazarı / Eskişehir' && $lh['phone']==='0222 111 22 33' && preg_match('~\A/yasal/[a-z0-9]{12}/logo\?v=\d+\z~',(string)$lh['logo']),'Antet eksik');
+$ln=$c->create($actor,(object)['patient'=>'p2','title'=>'Antetli','body'=>'Metin.','method'=>'sms'],$now);
+$page=ClinicConsent::linkPage($c->openLink(substr($ln['delivery']['url'],-10),$now));
+ok(str_contains($page,'Deneme Veteriner Kliniği') && str_contains($page,'Deneme Cad. No:5') && str_contains($page,'/yasal/') && str_contains($page,'0222 111 22 33'),'İmza sayfasında antet yok');
+ok(($c->get($o2,$ln['id'])['letterhead']['name'] ?? '')==='Deneme Veteriner Kliniği','Hasta sahibi portalında antet yok');
+// Eşzamanlı: 6 süreç aynı anda sahipsiz form açar (iletişim tablosu ilk kez kurulurken bile)
+$db->exec('DROP TABLE IF EXISTS clinic_consent_contact');
+$dsn=getenv('VETNET_TEST_DSN'); $procs=[];
+$code='require "'.__DIR__.'/bootstrap.php"; $db=VetNet\Cpanel\Database::connect(getenv("VETNET_TEST_DSN"),"root",""); $a=unserialize(base64_decode($argv[1])); $c=new VetNet\Cpanel\ClinicConsent($db);
+  $r=$c->create($a,(object)["stray"=>true,"title"=>"Eşzamanlı","body"=>"X".$argv[2],"method"=>"clinic","contact"=>(object)["name"=>"Kişi ".$argv[2],"phone"=>"0555100010".$argv[2]]],time()); echo $r["contact"]["name"];';
+for($i=0;$i<6;$i++) $procs[]=popen('VETNET_TEST_DSN='.escapeshellarg($dsn).' php -r '.escapeshellarg($code).' '.escapeshellarg(base64_encode(serialize($actor))).' '.$i.' 2>&1','r');
+$outs=array_map(fn($h)=>stream_get_contents($h).(pclose($h)?'':''),$procs);
+foreach($outs as $i=>$o) ok($o==='Kişi '.$i,'Eşzamanlı sahipsiz form hatası: '.$o);
+ok(count(array_filter($c->list($actor,[])['items'],fn($i)=>($i['stray'] ?? false) && str_starts_with((string)$i['contact'],'Kişi ')))===6,'Eşzamanlı formların hepsi listelenmedi');
+echo "PASS Dijital onam: mühürlü metin, sahip yalıtımı, imza doğrulama, sürüm denetimi, değişmezlik, klinikte imza, red ve iptal, sahipsiz hayvan, antet, eşzamanlı\n";

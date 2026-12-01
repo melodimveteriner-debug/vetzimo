@@ -1661,3 +1661,19 @@ td.dealer-message-body{min-width:16em;max-width:28em;font-size:.88rem}td.dealer-
 .ox-retention{display:block;margin-top:6px;opacity:.7;font-size:.78rem}
 
 .consent-grid{align-items:start}.consent-record{gap:6px;align-content:start}.consent-record>label{display:grid;gap:4px}.consent-record-note{color:var(--muted);font-size:.8rem;line-height:1.4}.consent-record-add{display:flex!important;flex-flow:row wrap;gap:6px;align-items:center}.consent-record-add .button{width:auto;flex:0 0 auto}
+/* Onam formu: sahipsiz hayvan, kişi, işlem ve ücret alanları */
+.consent-stray-toggle{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px dashed var(--line);border-radius:12px;font-weight:600;cursor:pointer}
+.consent-stray-toggle input{width:20px;height:20px;margin-top:2px;flex:none}
+.consent-info{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px;margin:0;padding:12px;border:1px solid var(--line);border-radius:14px;min-width:0}
+.consent-info legend{padding:0 6px;font-weight:700}
+.consent-inline{display:flex;gap:6px;min-width:0}.consent-inline>input{flex:1 1 auto;min-width:0}.consent-inline>select{flex:0 0 auto;width:auto}
+.consent-items{display:grid;gap:6px;grid-column:1/-1}
+.consent-item-row{display:grid;grid-template-columns:minmax(0,1fr) 72px 120px auto;gap:6px;align-items:center}
+.consent-item-row input{font:inherit;padding:8px 9px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);min-width:0;width:100%;box-sizing:border-box}
+.consent-totals{display:flex;flex-wrap:wrap;gap:6px 18px;grid-column:1/-1;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,var(--ink) 4%,var(--paper))}
+.consent-pay{display:flex;flex-wrap:wrap;gap:8px}.consent-pay label{display:flex;gap:6px;align-items:center;padding:8px 12px;border:1px solid var(--line);border-radius:999px;cursor:pointer}
+.consent-pay label:has(input:checked){border-color:var(--accent,#059669);background:color-mix(in srgb,var(--accent,#059669) 12%,var(--paper))}
+.consent-info-preview{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.84rem;line-height:1.5;padding:10px 12px;border:1px solid var(--line);border-radius:10px;max-height:240px;overflow:auto;background:color-mix(in srgb,var(--ink) 3%,var(--paper))}
+@media (max-width:560px){.consent-item-row{grid-template-columns:minmax(0,1fr) 60px 96px auto}}
+.consent-info .consent-field textarea{min-height:0;height:auto}
+.consent-pay label span{white-space:nowrap}
