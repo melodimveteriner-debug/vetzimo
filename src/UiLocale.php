@@ -53,6 +53,8 @@ final class UiLocale
         }
         $saved=$auto ? null : $stored;
         $locale=self::choose($requested,$saved,$country,(string)($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? ''));
+        // Arama motoru botları ülke/tarayıcı diline göre değil, sayfanın asıl dili (Türkçe) ile görür; dil ancak ?lang= ile seçilir.
+        if (!$manual && class_exists(MarketSeo::class) && MarketSeo::isBot((string)($_SERVER['HTTP_USER_AGENT'] ?? ''))) $locale='tr';
         $mode=$manual || (is_string($saved) && in_array($saved,self::LANGUAGES,true)) ? 'manual' : 'auto';
         if ($manual || $auto) setcookie('vetzimo_ui_lang',$manual?$locale:'',[
             'expires'=>$manual?time()+31536000:1,'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Lax',
@@ -62,6 +64,6 @@ final class UiLocale
         return str_replace('</head>',
             '<meta name="vetzimo-language" content="'.$locale.'" data-mode="'.$mode.'"><link rel="stylesheet" href="/ui-locale.css?v=r64">'.
             '<script type="module" src="/ui-locale.js?v=20261123-r64"></script>'.
-            ($locale!=='tr'?'<link rel="preload" as="fetch" href="/ui-copy/'.$locale.'.json?v=r183" crossorigin><script type="module" src="/ui-copy.js?v=r107"></script>':'').'</head>',$html);
+            ($locale!=='tr'?'<link rel="preload" as="fetch" href="/ui-copy/'.$locale.'.json?v=r184" crossorigin><script type="module" src="/ui-copy.js?v=r107"></script>':'').'</head>',$html);
     }
 }
