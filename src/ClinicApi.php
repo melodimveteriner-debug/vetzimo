@@ -109,7 +109,9 @@ final class ClinicApi
         foreach (['clients'=>'hasta sahibi','patients'=>'hasta'] as $kind=>$label) {
             $limit=$actor['packageLimits'][$kind] ?? null;
             if ($limit===null) continue;
-            $after=count((array)($submitted->$kind ?? [])); $before=count((array)($original->$kind ?? []));
+            // Demo örnek kayıtları (demoSeed) hakka sayılmaz: kullanıcı kendi kayıtlarını sınır kadar ekleyebilir.
+            $real=static fn($rows)=>count(array_filter((array)$rows,static fn($r)=>!is_object($r)||($r->demoSeed ?? '')!=='1'));
+            $after=$real($submitted->$kind ?? []); $before=$real($original->$kind ?? []);
             if ($after>$before && $after>$limit) throw new RuntimeException(ucfirst($label).' kaydı hakkınız bitmiştir ('.$limit.'). Devam etmek için Abonelik mağazası › Ek paketler bölümünden ek kayıt paketi alın veya paketinizi yükseltin.',422);
         }
         if($actor['role']==='dealer') {

@@ -67,6 +67,15 @@ final class StayCarePlan
             if ($item->status !== 'pending') {
                 $sealed->closedBy = $before->closedBy ?? $actor['name'];
                 $sealed->closedAt = $before->closedAt ?? gmdate('c',$now);
+                // Kapalı döngü (yüksek riskli ilaç): ikinci kontrol eden kişi ve uygulama saati kapanışta bir kez yazılır, sonra değişmez.
+                $verified = $before ? ($before->verifiedBy ?? null) : null;
+                if ($verified === null && $before?->status === 'pending' && is_string($item->verifiedBy ?? null) && trim($item->verifiedBy) !== '') {
+                    $verified = mb_substr(trim($item->verifiedBy), 0, 120, 'UTF-8');
+                    if ($verified === $sealed->closedBy) throw new RuntimeException('Kontrol eden kişi uygulayandan farklı olmalı.', 422);
+                }
+                if (is_string($verified) && $verified !== '') $sealed->verifiedBy = $verified;
+                $doneAt = $before->doneAt ?? (is_string($item->doneAt ?? null) && preg_match('/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}\z/', $item->doneAt) ? $item->doneAt : null);
+                if ($doneAt !== null && $item->status === 'done') $sealed->doneAt = $doneAt;
             }
             $new[$id] = $sealed;
         }

@@ -117,7 +117,11 @@ final class PartnerLifecycle
             $this->db->prepare('INSERT INTO partner_closure(partner_id,ends_on,closed_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE ends_on=VALUES(ends_on),closed_at=VALUES(closed_at)')
                 ->execute([$partner, $row['ends_on'], $now]);
             $closed[] = $partner;
+            // Süresi biten demo: örnek kayıtlar kaldırılır; sonradan paket alınırsa hesap boş veritabanıyla açılır.
+            try { (new DemoSeed($this->db))->clear(new WorkspaceRepository($this->db), $partner); } catch (\Throwable) {}
         }
+        // Var olan (örnek verisi olmayan) etkin demolara örnek klinik verisi bir kez eklenir.
+        try { DemoSeed::backfill($this->db, $now); } catch (\Throwable $e) { error_log('VetZimo demo backfill: '.get_class($e)); }
         $purged = [];
         if ($purgeLimit > 0) {
             $q = $this->db->prepare("SELECT c.partner_id FROM partner_closure c JOIN partner_account p ON p.id=c.partner_id AND p.active=0

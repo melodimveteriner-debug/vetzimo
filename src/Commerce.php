@@ -394,6 +394,11 @@ final class Commerce
         $this->db->prepare('INSERT INTO clinic_subscription(partner_id,plan_id,plan_name,kind,starts_on,ends_on) VALUES(?,?,?,?,?,?)')
             ->execute([$partner,$plan['id'],$plan['name'],$kind,$start,$end]);
         (new PartnerLifecycle($this->db))->reopen($partner);
+        // Demo (deneme) açılışında örnek klinik verisi eklenir; ücretli/atanmış döneme geçişte örnek veriler kaldırılır (boş veritabanı).
+        try {
+            $seed=new DemoSeed($this->db); $repo=new WorkspaceRepository($this->db);
+            $kind==='trial' ? $seed->apply($repo,$partner,time()) : $seed->clear($repo,$partner);
+        } catch (\Throwable $e) { error_log('VetZimo demo seed '.$partner.': '.get_class($e).' '.$e->getMessage()); }
         // Süreli deneme, temel dönemin bitişini aşamaz.
         $q = $this->db->prepare("SELECT MAX(ends_on) FROM clinic_subscription WHERE partner_id=? AND kind<>'upgrade'");
         $q->execute([$partner]);
