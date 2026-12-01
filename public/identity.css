@@ -251,3 +251,21 @@ main:has(.owner-dashboard){max-width:1050px}
 .center-subtabs a{flex:0 0 auto;padding:7px 14px;border-radius:999px;border:1px solid var(--admin-line,#e5e7eb);background:var(--admin-card,#fff);color:var(--admin-ink,inherit);text-decoration:none;font-size:.88rem;font-weight:600;transition:transform .2s}
 .center-subtabs a:hover{transform:translateY(-1px)}
 .center-suite .center-subtabs a[aria-current=page],.center-subtabs a[aria-current=page]{background:linear-gradient(115deg,var(--theme-primary,var(--admin-brand,#6a3df0)),var(--theme-secondary,#c4306e));border-color:transparent;color:#fff!important}
+/* Bakım koçu + sade dilde sonuç */
+.care-coach .care-plan{border:1px solid var(--line,#e5e1f0);border-radius:16px;padding:14px;margin-top:12px;display:grid;gap:10px;min-width:0}
+.care-coach .care-plan h3{margin:0;font-size:1.05rem}
+.care-coach .care-tip{margin:0;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,#d97706 9%,transparent);overflow-wrap:anywhere}
+.care-coach .care-params{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.care-coach .care-param{display:grid;gap:2px;padding:10px 12px;border-radius:12px;border:1px solid var(--line,#e5e1f0);min-width:0}
+.care-coach .care-param span,.care-coach .care-param small{font-size:.8rem;opacity:.78;overflow-wrap:anywhere}
+.care-coach .care-param strong{font-size:1.25rem;font-variant-numeric:tabular-nums}
+.care-coach .care-param.is-out{border-color:#dc2626;background:color-mix(in srgb,#dc2626 8%,transparent)}
+.care-coach .care-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 12px;align-items:end}
+.care-coach .care-input{display:grid;gap:4px;font-size:.88rem;min-width:0}
+.care-coach .care-input input,.care-coach .care-input textarea{width:100%;box-sizing:border-box}
+.care-coach .care-note{grid-column:1/-1}
+.care-coach .care-form button{justify-self:start}
+.care-coach .care-status{grid-column:1/-1;margin:0}
+.care-coach .care-status.is-warn{color:#b45309;font-weight:600}.care-coach .care-status.is-ok{color:#15803d;font-weight:600}
+.owner-lab-plain{margin-top:10px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,#2563eb 7%,transparent)}
+.owner-lab-plain ul{margin:6px 0;padding-left:18px}.owner-lab-plain li{margin:4px 0;overflow-wrap:anywhere}

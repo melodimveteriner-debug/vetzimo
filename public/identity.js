@@ -633,6 +633,7 @@ async function portal() {
     }).catch(()=>{});
   }
   if (session.scopeId) mountOwnerConsents({overview,panel,show,names,scope:session.scopeId,ownerName:data.name});
+  if (session.scopeId) mountCareCoach({panel,scope:session.scopeId});
   if(data.homeCare===true&&names.size&&session.scopeId){
     const section=el("section","",{className:"identity-card"});
     const observations=el("div");
@@ -730,6 +731,14 @@ async function portal() {
             table.tBodies[0].append(tr);
           }
           wrap.append(table);
+          const plain=rows.filter(row=>row.plain).map(row=>row.plain);
+          if(plain.length){
+            const box=el("div","",{className:"owner-lab-plain"});
+            box.append(el("strong",uiLabel("Sade dilde açıklama")));
+            const list=el("ul");for(const text of plain)list.append(el("li",text));box.append(list);
+            box.append(el("p",uiLabel("Bu açıklama genel bilgidir, teşhis değildir; sonucu hekiminiz değerlendirecektir."),{className:"muted"}));
+            wrap.append(box);
+          }
           item.append(wrap);
         }
         if(attachment.photo===false)continue;
@@ -1097,4 +1106,73 @@ async function mountOwnerConsents({overview,panel,show,names,scope,ownerName}) {
   const wanted=new URLSearchParams(location.search).get("onam");
   const target=items.find(i=>i.id===wanted);
   if (target) { show("consents"); open(target); }
+}
+
+// Bakım koçu: kronik takip planındaki değerleri hasta sahibi girer; sınır dışı değer kliniğe uyarı olarak gider.
+async function mountCareCoach({panel,scope}) {
+  const request=async body=>{
+    const response=await fetch("/api/care-coach",body?{method:"POST",headers:{"Content-Type":"application/json","X-VeTNeT-Scope":scope},body:JSON.stringify(body)}:{});
+    const data=await response.json().catch(()=>({}));
+    if (!response.ok) throw Error(data.error||uiLabel("İşlem tamamlanamadı."));
+    return data;
+  };
+  let plans;
+  try { plans=(await request()).plans||[]; } catch { return; }
+  if (!plans.length) return;
+  const section=el("section","",{className:"identity-card care-coach"});
+  section.append(el("h2",uiLabel("Bakım koçu")),el("p",uiLabel("Hekiminizin istediği değerleri buraya girin. Sınır dışı bir değer klinik ekibine hemen iletilir. Acil bir durumda beklemeden kliniği arayın."),{className:"muted"}));
+  const fmt=t=>new Intl.DateTimeFormat(uiLanguage,{dateStyle:"medium",timeStyle:"short"}).format(new Date(t*1000));
+  const render=()=>{
+    section.querySelectorAll(".care-plan").forEach(node=>node.remove());
+    for (const plan of plans) {
+      const card=el("article","",{className:"care-plan"});
+      card.append(el("h3",[plan.patientName,plan.title].filter(Boolean).join(" · ")));
+      if (plan.ownerNote) card.append(el("p",plan.ownerNote,{className:"care-tip"}));
+      const last={};
+      for (const log of plan.logs.slice().reverse()) for (const [key,value] of Object.entries(log.values||{})) { last[key]=last[key]||[]; last[key].push(Number(value)); }
+      const grid=el("div","",{className:"care-params"});
+      const form=el("form","",{className:"care-form"});
+      for (const param of plan.params) {
+        const values=last[param.key]||[];
+        const now=values.at(-1), before=values.at(-2);
+        const out=param.max!=null&&now>param.max||param.min!=null&&now<param.min;
+        const box=el("div","",{className:"care-param"+(out?" is-out":"")});
+        box.append(el("span",param.label),el("strong",now==null?"—":String(now)+(param.unit&&!/^\d-\d+$/.test(param.unit)?" "+param.unit:"")));
+        if (before!=null&&now!=null&&now!==before) box.append(el("small",(now>before?"↑ ":"↓ ")+uiLabel("önceki")+" "+before));
+        const range=[param.min!=null?"≥ "+param.min:"",param.max!=null?"≤ "+param.max:""].filter(Boolean).join(" · ");
+        if (range) box.append(el("small",uiLabel("Hedef")+": "+range));
+        grid.append(box);
+        const label=el("label","",{className:"care-input"});
+        const input=el("input","",{type:"number",step:"any",inputMode:"decimal",name:param.key});
+        label.append(el("span",param.label+(param.unit&&!/^\d+-\d+$/.test(param.unit)?" ("+param.unit+")":"")),input);
+        form.append(label);
+      }
+      const note=el("textarea","",{name:"note",rows:2,maxLength:1000});
+      const noteLabel=el("label","",{className:"care-input care-note"});noteLabel.append(el("span",uiLabel("Not (isteğe bağlı)")),note);
+      const status=el("p","",{role:"status",className:"care-status"});
+      const button=el("button",uiLabel("Kaydet ve kliniğe ilet"),{type:"submit"});
+      form.append(noteLabel,button,status);
+      form.addEventListener("submit",async event=>{
+        event.preventDefault();button.disabled=true;status.textContent="";
+        const values={};for (const param of plan.params){const v=form.elements[param.key].value.trim();if(v!=="")values[param.key]=v;}
+        try {
+          const result=await request({plan:plan.id,values,note:note.value});
+          status.textContent=result.flags?.length?uiLabel("Kaydedildi. Sınır dışı değer klinik ekibine iletildi")+": "+result.flags.join(" · "):uiLabel("Kaydedildi, teşekkürler.");
+          status.className="care-status "+(result.flags?.length?"is-warn":"is-ok");
+          plans=(await request()).plans||plans;setTimeout(render,1600);
+        } catch(error){status.textContent=error.message;status.className="care-status is-warn";}
+        finally{button.disabled=false;}
+      });
+      card.append(grid,form);
+      if (plan.logs.length) {
+        const history=el("details");history.append(el("summary",uiLabel("Son kayıtlar")+" ("+plan.logs.length+")"));
+        const list=el("ul");
+        for (const log of plan.logs.slice(0,10)) list.append(el("li",fmt(log.at)+" · "+(log.source==="owner"?uiLabel("Siz"):uiLabel("Klinik"))+" · "+plan.params.filter(p=>log.values[p.key]!=null).map(p=>p.label+": "+log.values[p.key]).join(", ")+(log.note?" · "+log.note:"")));
+        history.append(list);card.append(history);
+      }
+      section.append(card);
+    }
+  };
+  render();
+  panel("health","Sağlık kayıtları").prepend(section);
 }

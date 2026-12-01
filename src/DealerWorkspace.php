@@ -6,6 +6,7 @@ require_once __DIR__.'/PatientIdentity.php';
 require_once __DIR__.'/DrugSafety.php';
 require_once __DIR__.'/ClinicalRecord.php';
 require_once __DIR__.'/CareTeam.php';
+require_once __DIR__.'/CarePlan.php';
 require_once __DIR__ . '/ClinicChanges.php';
 
 use PDO;
@@ -234,6 +235,12 @@ final class DealerWorkspace
         if ($action === 'merge') return $identity->merge($this, $this->workspaces, $actor, $scope, $body, $now);
         if ($action === 'undo') return $identity->undo($this, $this->workspaces, $actor, $scope, $body, $now);
         throw new RuntimeException('İşlem geçersiz.', 422);
+    }
+
+    /** Kronik hastalık takip planları (klinik). */
+    public function carePlan(array $cookies, int $now, ?object $body, string $patient): array
+    {
+        return (new CarePlan($this->database))->clinic($this->workspaces, $this->actor($cookies, $now), $body, $patient, $now);
     }
 
     /** Bakım ekibi ve sevk paylaşımı. */

@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace VetNet\Cpanel;
 require_once __DIR__.'/PatientIdentity.php';
 require_once __DIR__.'/CareTeam.php';
+require_once __DIR__.'/CarePlan.php';
 use PDO;
 use RuntimeException;
 
@@ -798,7 +799,7 @@ final class IdentityApi
             $v=$number($value); $lo=$number($min); $hi=$number($max);
             $flag=$v!==null&&$lo!==null&&$hi!==null&&$lo<=$hi?($v<$lo?'L':($v>$hi?'H':'')):(in_array($mark,['H','L'],true)?$mark:'');
             $rows[]=['name'=>$clean($name,60),'value'=>$clean($value,24),'unit'=>$clean($unit,24),
-                'ref'=>$min!==''&&$max!==''?$clean($min,12).'–'.$clean($max,12):'','flag'=>$flag];
+                'ref'=>$min!==''&&$max!==''?$clean($min,12).'–'.$clean($max,12):'','flag'=>$flag,'plain'=>CarePlan::plain($name,$flag)];
             if (count($rows)>=80) break;
         }
         return $rows;

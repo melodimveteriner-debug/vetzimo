@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace VetNet\Cpanel;
+require_once __DIR__.'/CarePlan.php';
 
 use PDO;
 
@@ -31,6 +32,7 @@ final class ClinicAlerts
                 'title' => 'Yeni mesaj · '.($names[$r['kind']] ?? $r['kind']).((int)$r['unread'] > 1 ? ' ('.(int)$r['unread'].')' : ''),
                 'body' => trim(($r['contact_name'] ?: $r['contact_handle']).' · '.$r['last_preview']), 'href' => '#gelen-kutusu', 'time' => (int)$r['last_message_at'], 'auto' => true];
         });
+        if (ClinicAccess::feature($actor, 'chronic') && ClinicAccess::allowed($actor, 'patients')) array_push($items, ...CarePlan::alerts($this->db, $partner, $now));
         if (ClinicAccess::feature($actor, 'permits') && ClinicAccess::allowed($actor, 'clients')) $safe(function () use (&$items, $partner, $now) {
             $q = $this->db->prepare("SELECT id,client_id,client_name,status,decided_at FROM clinic_client_permit WHERE partner_id=? AND status IN ('signed','declined') AND decided_at>=? ORDER BY decided_at DESC LIMIT 20");
             $q->execute([$partner, $now - 7 * 86400]);
