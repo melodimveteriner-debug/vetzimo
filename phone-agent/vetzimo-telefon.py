@@ -7,7 +7,7 @@
 # Kullanım:  python vetzimo-telefon.py eslestir KOD [SUNUCU]   ·   python vetzimo-telefon.py   ·   python vetzimo-telefon.py durum
 import hashlib, json, os, random, shutil, subprocess, sys, time, urllib.error, urllib.request
 
-VERSION = "1.3.5"
+VERSION = "1.3.6"
 HOME = os.environ.get("VZ_PHONE_HOME") or os.path.join(os.path.expanduser("~"), ".vetzimo-telefon")
 CONFIG = os.path.join(HOME, "config.json")
 STATE = os.path.join(HOME, "durum.json")
@@ -207,7 +207,7 @@ def run():
     apps_on, apps_seen = bool(state.get("apps")), set(state.get("appsSeen", []))
     # Bildirim okuma başarısız olursa her döngüde tekrar denenmez (her deneme telefonda hata bildirimi üretir):
     # 5 dk, 15 dk, 30 dk, en çok 60 dk arayla yeniden denenir; ilk hatada nasıl açılacağı bir kez bildirilir.
-    apps_fail, apps_retry = int(state.get("appsFail", 0)), min(float(state.get("appsRetry", 0)), time.time() + 60)  # açılışta en geç 1 dk içinde dener
+    apps_fail, apps_retry = int(state.get("appsFail", 0)), (float("inf") if int(state.get("appsFail", 0)) >= 3 else min(float(state.get("appsRetry", 0)), time.time() + 60))  # açılışta en geç 1 dk içinde dener; 3 hatadan sonra yalnız elle
     while True:
         time.sleep(wait)
         inbound = []
@@ -249,13 +249,15 @@ def run():
                 apps_fail, apps_retry = 0, 0
             except Exception as e:
                 apps_fail += 1
-                apps_retry = time.time() + (60, 180, 600, 1800)[min(apps_fail - 1, 3)]
-                log("Uygulama bildirimleri okunamadı (" + str(apps_fail) + ". kez), " + str(int((apps_retry - time.time()) / 60)) + " dk sonra yeniden denenecek: " + str(e)[:120])
+                # 3 başarısız denemeden sonra kendiliğinden denemeyi bırakır (her deneme telefonda Termux:API hata bildirimi çıkarır);
+                # yalnız bildirimdeki "Yeniden dene" ya da VetZimo'da özelliğin kapatılıp açılmasıyla yeniden dener.
+                apps_retry = time.time() + (60, 600)[apps_fail - 1] if apps_fail < 3 else float("inf")
+                log("Uygulama bildirimleri okunamadı (" + str(apps_fail) + ". kez), " + ("otomatik deneme durduruldu; 'Yeniden dene' bekleniyor" if apps_fail >= 3 else str(int((apps_retry - time.time()) / 60)) + " dk sonra yeniden denenecek") + ": " + str(e)[:120])
                 if apps_fail == 1 or manual:
                     access_help()
-            state["appsFail"], state["appsRetry"] = apps_fail, apps_retry
+            state["appsFail"], state["appsRetry"] = apps_fail, min(apps_retry, 4102444800)
         if apps_on and apps_fail:
-            error = (error + " · " if error else "") + ("Uygulama bildirimleri okunamıyor (" + str(apps_fail) + " deneme; sonraki deneme " + time.strftime("%H:%M", time.localtime(apps_retry)) + "). "
+            error = (error + " · " if error else "") + ("Uygulama bildirimleri okunamıyor (" + str(apps_fail) + " deneme; " + ("otomatik deneme durdu" if apps_retry == float("inf") else "sonraki deneme " + time.strftime("%H:%M", time.localtime(apps_retry))) + "). SMS normal çalışıyor. "
                      "Telefonda: Ayarlar › Bildirimler › Bildirim erişimi › Termux:API'yi kapatıp açın; Ayarlar › Uygulamalar › Termux:API › Durdurmaya zorla; "
                      "sonra telefondaki VetZimo bildiriminde 'Yeniden dene'ye dokunun.")
         if time.time() - battery_at > 300:
