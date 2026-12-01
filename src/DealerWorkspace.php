@@ -8,6 +8,8 @@ require_once __DIR__.'/ClinicalRecord.php';
 require_once __DIR__.'/CareTeam.php';
 require_once __DIR__.'/CarePlan.php';
 require_once __DIR__.'/FinanceOps.php';
+require_once __DIR__.'/EmergencyCard.php';
+require_once __DIR__.'/QualityNetwork.php';
 require_once __DIR__ . '/ClinicChanges.php';
 
 use PDO;
@@ -236,6 +238,21 @@ final class DealerWorkspace
         if ($action === 'merge') return $identity->merge($this, $this->workspaces, $actor, $scope, $body, $now);
         if ($action === 'undo') return $identity->undo($this, $this->workspaces, $actor, $scope, $body, $now);
         throw new RuntimeException('İşlem geçersiz.', 422);
+    }
+
+    /** Acil QR kartı (klinik). */
+    public function emergencyCard(array $cookies, int $now, ?object $body, string $patient, string $origin): array
+    {
+        $actor = $this->actor($cookies, $now);
+        if (!ClinicAccess::feature($actor, 'emergencyCard', $body !== null)) throw new RuntimeException('Acil kartı paketinizde veya yetkinizde kapalı.', 403);
+        $state = ClinicAccess::visible($this->workspaces->load('partner:'.$actor['partner_id'])['state'], $actor);
+        return (new EmergencyCard($this->database))->act($state, $actor, $patient !== '' ? $patient : (string)($body->patient ?? ''), $body, $now, $origin);
+    }
+
+    /** Klinik kalite ağı. */
+    public function qualityNet(array $cookies, int $now, ?object $body): array
+    {
+        return (new QualityNetwork($this->database))->act($this->actor($cookies, $now), $body, $now);
     }
 
     /** POS gün sonu mutabakatı. */

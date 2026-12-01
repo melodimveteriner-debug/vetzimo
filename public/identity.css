@@ -269,3 +269,9 @@ main:has(.owner-dashboard){max-width:1050px}
 .care-coach .care-status.is-warn{color:#b45309;font-weight:600}.care-coach .care-status.is-ok{color:#15803d;font-weight:600}
 .owner-lab-plain{margin-top:10px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,#2563eb 7%,transparent)}
 .owner-lab-plain ul{margin:6px 0;padding-left:18px}.owner-lab-plain li{margin:4px 0;overflow-wrap:anywhere}
+.owner-sos .owner-sos-pet{border:1px solid var(--line,#e5e1f0);border-left:4px solid #b91c1c;border-radius:16px;padding:14px;margin-top:12px;display:grid;gap:10px;min-width:0}
+.owner-sos .owner-sos-pet h3{margin:0;font-size:1.05rem}.owner-sos .owner-sos-pet>button{justify-self:start}
+.owner-sos-body{display:flex;flex-wrap:wrap;gap:14px;align-items:center;min-width:0}.owner-sos-body:empty{display:none}
+.owner-sos-qr svg{width:160px;height:160px;background:#fff;border-radius:12px;padding:6px;display:block}
+.owner-sos-side{display:grid;gap:8px;flex:1 1 220px;min-width:0}.owner-sos-url{width:100%;min-width:0;box-sizing:border-box}
+.owner-sos-acts{display:flex;flex-wrap:wrap;gap:6px}.owner-sos-check{display:flex;gap:8px;align-items:center;flex-basis:100%}

@@ -634,6 +634,7 @@ async function portal() {
   }
   if (session.scopeId) mountOwnerConsents({overview,panel,show,names,scope:session.scopeId,ownerName:data.name});
   if (session.scopeId) mountCareCoach({panel,scope:session.scopeId});
+  if (session.scopeId&&data.pets?.length) mountEmergencyCards({panel,pets:data.pets,scope:session.scopeId});
   if(data.homeCare===true&&names.size&&session.scopeId){
     const section=el("section","",{className:"identity-card"});
     const observations=el("div");
@@ -1109,6 +1110,48 @@ async function mountOwnerConsents({overview,panel,show,names,scope,ownerName}) {
 }
 
 // Bakım koçu: kronik takip planındaki değerleri hasta sahibi girer; sınır dışı değer kliniğe uyarı olarak gider.
+// Acil QR kartı: kayıp/acil durumda hayvanın alerji, kronik hastalık, ilaç ve iletişim bilgisini gösteren salt okunur bağlantı.
+async function mountEmergencyCards({panel,pets,scope}) {
+  const request=async body=>{
+    const response=await fetch("/api/emergency-card"+(body?"":"?patient="+encodeURIComponent(pets[0].id)),body?{method:"POST",headers:{"Content-Type":"application/json","X-VeTNeT-Scope":scope},body:JSON.stringify(body)}:{});
+    const data=await response.json().catch(()=>({}));
+    if (!response.ok) throw Object.assign(Error(data.error||uiLabel("İşlem tamamlanamadı.")),{status:response.status});
+    return data;
+  };
+  try { await request(); } catch (error) { if (error.status===403) return; }
+  const section=el("section","",{className:"identity-card owner-sos"});
+  section.append(el("h2",uiLabel("Acil durum QR kartı")),el("p",uiLabel("Hayvanınız kaybolursa veya başka bir klinikte acil müdahale gerekirse, QR kodu okutan kişi alerjileri, kronik hastalıkları, son ilaçları ve iletişim bilgilerini görür. Kartı istediğiniz zaman iptal edebilirsiniz."),{className:"muted"}));
+  let qrSvg=null;
+  for (const pet of pets) {
+    const card=el("article","",{className:"owner-sos-pet"});
+    const body=el("div","",{className:"owner-sos-body"});
+    const draw=async data=>{
+      body.replaceChildren();
+      if (!data.active) {
+        const label=el("label","",{className:"owner-sos-check"});const box=el("input","",{type:"checkbox",checked:true});label.append(box,document.createTextNode(" "+uiLabel("Adımı ve telefonumu kartta göster")));
+        const make=el("button",uiLabel("Kart oluştur"),{type:"button",className:"button primary small"});
+        make.addEventListener("click",()=>run({action:"create",patient:pet.id,showOwner:box.checked}));
+        body.append(label,make);return;
+      }
+      if (!qrSvg) { try { qrSvg=(await import("./qr.js?v=1")).qrSvg; } catch { qrSvg=()=>""; } }
+      const qr=el("div","",{className:"owner-sos-qr"});qr.innerHTML=qrSvg(data.url,{size:160,margin:2,label:uiLabel("Acil durum kartı")});
+      const link=el("input","",{readOnly:true,value:data.url,className:"owner-sos-url"});link.setAttribute("aria-label",uiLabel("Kart bağlantısı"));
+      const copy=el("button",uiLabel("Kopyala"),{type:"button",className:"button small"});
+      copy.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(data.url);copy.textContent=uiLabel("Kopyalandı");}catch{link.select();}});
+      const open=el("a",uiLabel("Kartı aç"),{href:data.url,target:"_blank",rel:"noopener",className:"button small ghost"});
+      const revoke=el("button",uiLabel("Kartı iptal et"),{type:"button",className:"button small danger"});
+      revoke.addEventListener("click",()=>{if(!revoke.dataset.sure){revoke.dataset.sure="1";revoke.textContent=uiLabel("İptali onayla");return;}run({action:"revoke",patient:pet.id});});
+      const acts=el("div","",{className:"owner-sos-acts"});acts.append(copy,open,revoke);
+      body.append(qr,el("div","",{className:"owner-sos-side"}));body.lastChild.append(link,acts,el("small",uiLabel("Görüntülenme")+": "+data.views,{className:"muted"}));
+    };
+    const run=async payload=>{body.setAttribute("aria-busy","true");try{await draw(await request(payload));}catch(error){body.replaceChildren(el("p",error.message,{className:"form-error"}));}finally{body.removeAttribute("aria-busy");}};
+    const show=el("button",uiLabel("Kartı göster"),{type:"button",className:"button small"});
+    show.addEventListener("click",async()=>{show.remove();body.textContent=uiLabel("Yükleniyor…");try{const r=await fetch("/api/emergency-card?patient="+encodeURIComponent(pet.id));const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||uiLabel("İşlem tamamlanamadı."));await draw(d);}catch(error){body.replaceChildren(el("p",error.message,{className:"form-error"}));}});
+    card.append(el("h3",pet.name||""),show,body);section.append(card);
+  }
+  panel.append(section);
+}
+
 async function mountCareCoach({panel,scope}) {
   const request=async body=>{
     const response=await fetch("/api/care-coach",body?{method:"POST",headers:{"Content-Type":"application/json","X-VeTNeT-Scope":scope},body:JSON.stringify(body)}:{});

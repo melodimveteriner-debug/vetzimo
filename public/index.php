@@ -12,7 +12,7 @@ use VetNet\Cpanel\SessionRepository;
 
 require_once dirname(__DIR__).'/src/StaffPlan.php';
 
-foreach (['AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','FamilyPhotos','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','PhoneGateway','ClientPermit','PrintTemplates','Support','Commerce','Appearance'] as $class) {
+foreach (['AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','FamilyPhotos','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','PhoneGateway','ClientPermit','PrintTemplates','Support','Commerce','Appearance'] as $class) {
     require_once dirname(__DIR__) . '/src/' . $class . '.php';
 }
 
@@ -650,6 +650,17 @@ try {
         $legalActor=$sessions->resolve($_COOKIE,$now);
         if (!$legalActor || empty($legalActor['partner_id'])) throw new RuntimeException('Oturum bulunamadı.',401);
         reply(['url'=>'/yasal/'.(new VetNet\Cpanel\ClinicLegal($db,$origin))->key((string)$legalActor['partner_id'])]);
+    }
+    if (!$externalWeb && preg_match('~\A/acil/([A-Za-z0-9_-]{16,64})\z~',$path,$sosMatch) && $method==='GET') {
+        // Acil durum kartı (QR): salt okunur, her açılışta güncel kayıt.
+        header('Cache-Control: no-store');
+        header('Referrer-Policy: no-referrer');
+        header('X-Robots-Tag: noindex, nofollow');
+        header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
+        header('Content-Type: text/html; charset=utf-8');
+        header('Vary: Accept-Language');
+        echo VetNet\Cpanel\EmergencyCard::page($db,new VetNet\Cpanel\WorkspaceRepository($db),$sosMatch[1],$now,VetNet\Cpanel\UiLocale::choose($_GET['lang'] ?? null,null,'',(string)($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '')));
+        exit;
     }
     if (!$externalWeb && preg_match('~\A/teklif/([A-Za-z0-9_-]{20,64})\z~',$path,$quoteMatch) && in_array($method,['GET','POST'],true)) {
         // Tedavi seçenekleri / fiyat teklifi: hasta sahibi hesapsız görür, bir seçeneği adıyla onaylar veya reddeder.
@@ -1734,6 +1745,18 @@ try {
             throw $error;
         }
     }
+    if ($path==='/api/emergency-card' && in_array($method,['GET','POST'],true)) {
+        // Hasta sahibi: kendi (veya bakım verdiği) hastasının acil QR kartını görür, oluşturur veya iptal eder.
+        header('Cache-Control: private, no-store');
+        $actor=$identity->actor($_COOKIE,$now);
+        if (($actor['role'] ?? '')!=='customer') throw new RuntimeException('Hasta sahibi hesabı gerekli.',403);
+        if ($method==='POST' && !hash_equals($actor['membership_id'] ?? '',$_SERVER['HTTP_X_VETNET_SCOPE'] ?? '')) throw new RuntimeException('Çalışma alanı oturumu değişti.',409);
+        $package=(new VetNet\Cpanel\Commerce($db))->packageActor($actor)['packageFeatures'] ?? [];
+        if (($package['emergencyCard'] ?? true)===false) throw new RuntimeException('Acil kartı bu klinikte kapalı.',403);
+        $body=$method==='POST'?input(2048):null;
+        $state=(new VetNet\Cpanel\WorkspaceRepository($db))->load('partner:'.$actor['partner_id'])['state'];
+        reply((new VetNet\Cpanel\EmergencyCard($db))->act($state,$actor,(string)($body->patient ?? ($_GET['patient'] ?? '')),$body,$now,(string)$origin));
+    }
     if ($path==='/api/care-coach' && in_array($method,['GET','POST'],true)) {
         // Bakım koçu: hasta sahibi kronik takip planlarını görür ve günlük değer girer (sınır dışı değer kliniğe uyarı olur).
         header('Cache-Control: private, no-store');
@@ -2092,6 +2115,14 @@ try {
         if ($method==='POST') input(512);
         header('Cache-Control: private, no-store');
         reply($workspaces->vaccineContinuations($_COOKIE, $_SERVER['HTTP_X_VETNET_SCOPE'] ?? '', $now, $method==='POST'));
+    }
+    if ($path === '/api/workspace/emergency-card' && in_array($method,['GET','POST'],true)) {
+        header('Cache-Control: private, no-store');
+        reply($workspaces->emergencyCard($_COOKIE, $now, $method==='POST' ? input(2048) : null, (string)($_GET['patient'] ?? ($method==='POST' ? '' : '')), (string)$origin));
+    }
+    if ($path === '/api/workspace/quality-net' && in_array($method,['GET','POST'],true)) {
+        header('Cache-Control: private, no-store');
+        reply($workspaces->qualityNet($_COOKIE, $now, $method==='POST' ? input(4096) : null));
     }
     if ($path === '/api/workspace/pos' && in_array($method,['GET','POST'],true)) {
         header('Cache-Control: private, no-store');

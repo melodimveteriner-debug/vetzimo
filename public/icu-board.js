@@ -81,6 +81,37 @@ export function mountIcuBoard(root, api) {
     return Math.max(1, Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(start).setHours(0, 0, 0, 0)) / 86400000) + 1);
   }
 
+  // Kapalı döngü: yüksek riskli ilaçlarda uygulamayı ikinci bir personel doğrular (uygulayandan farklı kişi).
+  const HIGH_RISK = /opioid|morfin|metadon|fentanil|butorfanol|buprenorfin|tramadol|insulin|kcl|potasyum klorur|potassium|heparin|kemoterapi|chemo|vinkristin|vincristine|siklofosfamid|cyclophosphamide|doksorubisin|doxorubicin|karboplatin|carboplatin|propofol|ketamin|ketamine|deksmedetomidin|dexmedetomidine|medetomidin/;
+  const fold = v => String(v || "").toLocaleLowerCase("tr").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ı/g, "i");
+  function askVerifier(order) {
+    return new Promise(resolve => {
+      const me = String(api.user || "").trim();
+      const names = (api.staff?.() || []).filter(n => n && n !== me);
+      const d = document.createElement("dialog");
+      d.className = "icu-verify";
+      d.innerHTML = `<div class="icu-verify-body"><h3>${tr("Yüksek riskli ilaç — çift kontrol")}</h3><p dir="auto" data-ui-preserve>${esc(order.text)}</p>
+        <label>${tr("Kontrol eden ikinci personel")}<select data-v>${["", ...names].map(n => `<option value="${esc(n)}">${n ? esc(n) : tr("Seçin")}</option>`).join("")}</select></label>
+        <label class="icu-verify-check"><input type="checkbox" data-c> ${tr("İlaç, doz, yol ve hasta kimliği ikinci kişi tarafından kontrol edildi.")}</label>
+        <p class="form-error" data-e hidden></p>
+        <div class="actions"><button type="button" class="button ghost" data-x>${tr("Vazgeç")}</button><button type="button" class="button primary" data-ok>${tr("Onayla ve uygula")}</button></div></div>`;
+      const end = v => { d.close(); d.remove(); resolve(v); };
+      d.addEventListener("cancel", e => { e.preventDefault(); end(""); });
+      d.addEventListener("click", e => {
+        if (e.target.closest("[data-x]")) return end("");
+        if (!e.target.closest("[data-ok]")) return;
+        const v = d.querySelector("[data-v]").value.trim(), err = d.querySelector("[data-e]");
+        const fail = m => { err.textContent = tr(m); err.hidden = false; };
+        if (!v) return fail("Kontrol eden personeli seçin.");
+        if (v === me) return fail("Kontrol eden kişi uygulayandan farklı olmalı.");
+        if (!d.querySelector("[data-c]").checked) return fail("Kontrolü onaylayın.");
+        end(v);
+      });
+      document.body.append(d);
+      d.showModal();
+    });
+  }
+
   async function save(stayId, mutate, action) {
     if (busy) { api.toast("Önceki işlem sürüyor, lütfen bekleyin."); return false; }
     const prior = api.find(stayId);
@@ -137,7 +168,7 @@ export function mountIcuBoard(root, api) {
       const late = o.status === "pending" && o.due < stamp;
       const key = r.stay.id + "|" + o.id;
       const confirm = ui.confirm === key;
-      return `<li data-state="${o.status === "done" ? "done" : late ? "overdue" : "pending"}"><time>${esc(o.due.slice(11))}${o.due.slice(0, 10) !== stamp.slice(0, 10) ? `<small>${esc(fmtDate(o.due.slice(0, 10)))}</small>` : ""}</time><span data-ui-preserve dir="auto">${esc(o.text)}</span>${o.status === "done" ? `<small class="icu-by" data-ui-preserve>✓ ${esc(o.closedBy || "")}</small>` : canDo ? `<button type="button" class="button small ${confirm ? "primary" : ""}" data-icu-done="${esc(r.stay.id)}" data-order="${esc(o.id)}">${tr(confirm ? "Onayla" : "Uygulandı")}</button>` : ""}</li>`;
+      return `<li data-state="${o.status === "done" ? "done" : late ? "overdue" : "pending"}"><time>${esc(o.due.slice(11))}${o.due.slice(0, 10) !== stamp.slice(0, 10) ? `<small>${esc(fmtDate(o.due.slice(0, 10)))}</small>` : ""}</time><span data-ui-preserve dir="auto">${esc(o.text)}</span>${o.status === "done" ? `<small class="icu-by" data-ui-preserve>✓ ${esc(o.closedBy || "")}${o.verifiedBy ? " · " + esc(tr("Kontrol")) + ": " + esc(o.verifiedBy) : ""}${o.doneAt ? " · " + esc(String(o.doneAt).slice(11, 16)) : ""}</small>` : canDo ? `<button type="button" class="button small ${confirm ? "primary" : ""}" data-icu-done="${esc(r.stay.id)}" data-order="${esc(o.id)}">${tr(confirm ? "Onayla" : "Uygulandı")}</button>` : ""}</li>`;
     };
     const items = [...done, ...pending];
     return `<section class="icu-block"><h3>${tr("Talimatlar")}<small>${tr("Sonraki 12 saat")}</small></h3>${items.length ? `<ol class="icu-orders">${items.map(item).join("")}</ol>` : `<p class="icu-empty">${tr("Bekleyen talimat yok.")}</p>`}</section>`;
@@ -303,12 +334,22 @@ export function mountIcuBoard(root, api) {
       const key = t.dataset.icuDone + "|" + t.dataset.order;
       if (ui.confirm !== key) { ui.confirm = key; render(); setTimeout(() => { if (ui.confirm === key) { ui.confirm = null; render(); } }, 5000); return; }
       ui.confirm = null;
-      await save(t.dataset.icuDone, stay => {
-        const orders = json(stay.careOrders), order = orders.find(o => o.id === t.dataset.order);
+      const stayId = t.dataset.icuDone, orderId = t.dataset.order;
+      const target = json(api.find(stayId)?.careOrders).find(o => o.id === orderId);
+      let verifiedBy = "";
+      if (target && HIGH_RISK.test(fold(target.text))) {
+        verifiedBy = await askVerifier(target);
+        if (!verifiedBy) return;
+      }
+      await save(stayId, stay => {
+        const orders = json(stay.careOrders), order = orders.find(o => o.id === orderId);
         if (!order || order.status !== "pending") return null;
         order.status = "done";
+        order.doneAt = localStamp(new Date());
+        order.closedBy = api.user || "";
+        if (verifiedBy) order.verifiedBy = verifiedBy;
         return {...stay, careOrders: JSON.stringify(orders)};
-      }, "Talimat uygulandı");
+      }, verifiedBy ? "Talimat çift kontrolle uygulandı" : "Talimat uygulandı");
       render();
       return;
     }

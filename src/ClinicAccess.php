@@ -28,6 +28,7 @@ final class ClinicAccess
         'careTeam'=>'Ortak sahip, bakım veren ve ödeme sorumlusu (süreli erişim)','referral'=>'Sevk, ikinci görüş ve otomatik vaka özeti','chronic'=>'Kronik hastalık takibi ve bakım koçu (hasta sahibi günlüğü)',
         'splitPay'=>'Bölünmüş ödeme (tek satışa birden çok yöntemle tahsilat)','posRecon'=>'POS gün sonu mutabakatı','quotes'=>'Tedavi seçenekleri ve fiyat teklifi (hasta sahibi onayı)',
         'radar'=>'Klinik radar (dikkat gerektiren hastalar)','qualityReports'=>'Kalite raporları (kayıt, önleyici bakım, ilaç güvenliği, finans)','staffOps'=>'Ekip yükü ve personel becerileri',
+        'emergencyCard'=>'Acil durum QR kartı (hasta sahibi ve klinik)','offline'=>'Bağlantısız çalışma (internet kesilince kayıtları görüntüleme)','qualityNetwork'=>'Klinik kalite ağı (anonim karşılaştırma)',
     ];
     /** Hasta sahibi portalında gösterilebilecek bölümler. Yeni bölümler (evden takip, borç, belgeler) varsayılan olarak açıktır. */
     public const CUSTOMER_SECTIONS = ['vaccines','appointments','shares','exam','lab','xray','homeCare','balance','documents'];

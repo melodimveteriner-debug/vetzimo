@@ -1,4 +1,9 @@
-const CACHE = 'vetzimo-public-offline-r81';
+const CACHE = 'vetzimo-public-offline-r83';
+// Bağlantısız çalışma: klinik uygulama kabuğu (kullanıcı verisi içermeyen HTML) ve sürümlü statik dosyalar önbelleğe alınır;
+// kayıtlar tarayıcıdaki şifreli önbellekten gösterilir. API yanıtları asla önbelleğe alınmaz.
+const APP = 'vetzimo-app-shell-r1';
+const SHELL = new Set(['/clinic', '/klinik']);
+const ASSET = /\.(?:js|css|svg|png|webp|woff2|json|onnx|txt)$/;
 const OFFLINE = '/vetzimo-offline.html';
 const PANELS = new Set(['/app', '/giris', '/clinic', '/klinik', '/hasta-sahibi', '/yonetim', '/uygulama']);
 
@@ -8,7 +13,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     for (const key of await caches.keys()) {
-      if (key.startsWith('vetzimo-public-offline-') && key !== CACHE) await caches.delete(key);
+      if ((key.startsWith('vetzimo-public-offline-') && key !== CACHE) || (key.startsWith('vetzimo-app-shell-') && key !== APP)) await caches.delete(key);
     }
     await self.clients.claim();
   })());
@@ -16,12 +21,28 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || request.mode !== 'navigate' ||
-      url.origin !== self.location.origin || !PANELS.has(url.pathname)) return;
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  // Sürümlü statik dosyalar (?v=): önbellekten hızlı, arka planda güncellenir; API ve diğer istekler dokunulmaz.
+  if (request.mode !== 'navigate') {
+    if (url.pathname.startsWith('/api/') || !ASSET.test(url.pathname) || !url.search.includes('v=') && !url.pathname.startsWith('/ui-copy/')) return;
+    event.respondWith((async () => {
+      const cache = await caches.open(APP);
+      const hit = await cache.match(request);
+      const fresh = fetch(request).then(r => { if (r.ok && r.type === 'basic') cache.put(request, r.clone()).catch(() => {}); return r; }).catch(() => hit || Response.error());
+      return hit || fresh;
+    })());
+    return;
+  }
+  if (!PANELS.has(url.pathname)) return;
   event.respondWith((async () => {
     try {
-      return await fetch(request, {cache: 'no-store'});
+      const response = await fetch(request, {cache: 'no-store'});
+      if (SHELL.has(url.pathname) && response.ok && response.type === 'basic' && (response.headers.get('content-type') || '').includes('text/html')) {
+        (await caches.open(APP)).put('/clinic', response.clone()).catch(() => {});
+      }
+      return response;
     } catch {
+      if (SHELL.has(url.pathname)) { const shell = await (await caches.open(APP)).match('/clinic'); if (shell) return shell; }
       return (await caches.open(CACHE)).match(OFFLINE).then(page => page || Response.error());
     }
   })());
