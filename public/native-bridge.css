@@ -15,3 +15,5 @@
 .vz-update.required{inset:0;transform:none;width:auto;max-width:none;border-radius:0;justify-content:center;flex-direction:column;background:var(--theme-work,#f6f3ff)}
 .vz-lock{position:fixed;inset:0;z-index:3000;display:grid;place-items:center;background:linear-gradient(160deg,#6a3df0,#c4306e);color:#fff;text-align:center}
 .vz-lock img{width:84px;height:84px;border-radius:22px}.vz-lock h2{margin:12px 0}.vz-lock button{border:0;border-radius:14px;padding:12px 22px;font:inherit;font-weight:800;background:#fff;color:#4b22c9;cursor:pointer}.vz-lock a{display:block;margin-top:14px;color:#fff}
+.vz-scope-bar{position:fixed;z-index:1950;left:12px;right:12px;top:calc(10px + env(safe-area-inset-top,0px));display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 14px;border-radius:14px;background:#7c2d12;color:#fff;font-weight:600;box-shadow:0 12px 30px rgba(0,0,0,.25)}
+.vz-scope-bar button{border:0;border-radius:999px;padding:6px 14px;font:inherit;font-weight:700;background:#fff;color:#7c2d12;cursor:pointer}

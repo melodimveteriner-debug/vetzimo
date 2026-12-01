@@ -1799,3 +1799,4 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 .vz-pos-sum td>span.vz-pos-ok{background:color-mix(in srgb,#16a34a 15%,transparent);color:#15803d}.vz-pos-sum td>span.vz-pos-bad{background:color-mix(in srgb,#dc2626 14%,transparent);color:#b91c1c}.vz-pos-sum td>span.vz-pos-wait{background:color-mix(in srgb,#d97706 15%,transparent);color:#b45309}
 .vz-pos-sum .link-button{background:none;border:0;padding:0;font:inherit;font-weight:600;color:var(--accent,#6d28d9);cursor:pointer;text-align:left}.vz-pos-branch{display:block;padding:10px 0}
 .vz-pos-sum .vz-pos-shared{display:block;color:var(--muted);font-size:.78rem}
+.kv-foot{margin:18px 0 6px;text-align:center;font-size:.85rem;color:var(--muted,#5b6475)}

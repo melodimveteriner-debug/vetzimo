@@ -10,9 +10,22 @@ const store = {get: k => { try { return localStorage.getItem("vz-" + k); } catch
 let cfg = null, scope = "";
 const tr = s => (window.vzT ? window.vzT(s) : s);
 
+// Aynı tarayıcıda başka sekme farklı üyeliğe geçtiyse bu sekme KENDİLİĞİNDEN YENİLENMEZ (açık satış/düzenleme formu
+// kaybolmasın diye); kullanıcıya bilgi verilir, kaydını bitirince "Yenile" ile geçer. Yoklama durur.
+let scopeNoticed = false;
+function scopeChanged() {
+  if (scopeNoticed) return; scopeNoticed = true;
+  const bar = document.createElement("div");
+  bar.className = "vz-scope-bar"; bar.setAttribute("role", "status");
+  bar.innerHTML = `<span></span><button type="button"></button>`;
+  bar.querySelector("span").textContent = tr("Başka bir sekmede farklı bir hesaba geçildi. Açık kaydınızı bitirdikten sonra sayfayı yenileyin.");
+  const b = bar.querySelector("button"); b.textContent = tr("Yenile"); b.addEventListener("click", () => location.reload());
+  document.body.append(bar);
+}
+
 async function call(path, body) {
   const r = await fetch(path, body ? {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json", "X-VeTNet-Scope": scope}, body: JSON.stringify(body)} : {credentials: "same-origin", headers: scope ? {"X-VeTNet-Scope": scope} : {}});
-  if (r.status === 409 && !body) { location.reload(); throw Error(""); }
+  if (r.status === 409 && !body) { scopeChanged(); const e = Error(""); e.status = 409; throw e; }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) { const e = Error(d.error || "İşlem tamamlanamadı."); e.status = r.status; throw e; }
   return d;
@@ -245,7 +258,7 @@ async function load() {
 }
 
 async function init() {
-  const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "/native-bridge.css?v=1"; document.head.append(css);
+  const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "/native-bridge.css?v=2"; document.head.append(css);
   if (!native && !desktop && "serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("/vetzimo-sw.js", {scope: "/", updateViaCache: "none"}).catch(() => {});
   offlineBanner();
   try { await load(); } catch (e) { return; } // giriş yapılmamış
@@ -259,7 +272,7 @@ async function init() {
   else if (desktop) { call("/api/app/device", {platform, provider: "desktop", ...deviceInfo()}).catch(() => {}); desktop.onOpen?.(open); desktopPoll(); setInterval(() => document.hidden || desktopPoll(), 30000); }
   else if ("Notification" in window && Notification.permission === "granted") registerWeb(false).catch(() => {});
   refreshBadge(cfg.badge);
-  setInterval(() => document.hidden || refreshBadge(), 60000);
+  setInterval(() => document.hidden || scopeNoticed || refreshBadge(), 60000);
   document.addEventListener("visibilitychange", () => { if (document.hidden) hiddenAt = Date.now(); else { refreshBadge(); if (hiddenAt && Date.now() - hiddenAt > 300000) biometricGate(); } });
   if (native) { P("App")?.addListener?.("appUrlOpen", e => { try { const u = new URL(e.url); open({href: u.searchParams.get("href") || u.pathname}); } catch {} }); biometricGate(); }
   checkRelease();
