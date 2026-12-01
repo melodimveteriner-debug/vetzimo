@@ -1657,3 +1657,31 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 .vz-rx-safety li.vz-rx-info{border-left-color:#2563eb;background:color-mix(in srgb,#2563eb 7%,var(--paper))}
 .vz-rx-lv{font-size:.76rem;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:var(--muted)}
 .vz-rx-need{font-weight:600;color:color-mix(in srgb,#dc2626 75%,var(--ink))}
+/* Gelişmiş SOAP: imza ve diş şeması */
+.vz-sign,.vz-dental{grid-column:1/-1;min-width:0;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:color-mix(in srgb,var(--ink) 3%,var(--paper))}
+.vz-sign-head,.vz-dental-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px}
+.vz-sign-head>div{display:grid;gap:2px;min-width:0;flex:1 1 220px}
+.vz-sign-head small{color:var(--muted)}
+.vz-sign-head svg{color:#16a34a;flex:none}
+.vz-addenda{margin:10px 0 0;padding-left:20px;display:grid;gap:8px}
+.vz-addenda li{display:grid;gap:2px;overflow-wrap:anywhere}
+.vz-addenda small{color:var(--muted)}
+.vz-addendum-text,.vz-dental-note textarea{width:100%;box-sizing:border-box}
+.vz-tooth-sum{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.vz-tooth-chip{display:inline-flex;gap:4px;align-items:center;padding:3px 9px;border-radius:999px;font-size:.82rem;border:1px solid color-mix(in srgb,var(--c,#94a3b8) 55%,var(--line));background:color-mix(in srgb,var(--c,#94a3b8) 12%,var(--paper))}
+.vz-tooth-modes{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.vz-tooth-mode{font:inherit;font-size:.82rem;padding:5px 10px;border-radius:999px;cursor:pointer;border:1px solid color-mix(in srgb,var(--c) 50%,var(--line));background:var(--paper);color:var(--ink)}
+.vz-tooth-mode[aria-checked="true"]{background:var(--c);color:#fff;border-color:var(--c)}
+.vz-mouth{display:grid;gap:14px;margin:10px 0}
+.vz-jaw{display:grid;gap:6px}
+.vz-jaw-label{font-size:.78rem;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:var(--muted)}
+.vz-jaw-row{display:flex;flex-wrap:wrap;gap:10px 18px;justify-content:center}
+.vz-quad{display:flex;gap:4px}
+.vz-tooth{font:inherit;font-size:.72rem;font-variant-numeric:tabular-nums;width:34px;height:40px;padding:0;border-radius:9px 9px 14px 14px;cursor:pointer;border:1.5px solid var(--line);background:var(--paper);color:var(--ink)}
+.vz-tooth.on{background:var(--c);border-color:var(--c);color:#fff;font-weight:700}
+.vz-tooth:disabled{cursor:default}
+.vz-tooth:focus-visible,.vz-tooth-mode:focus-visible{outline:2px solid var(--accent,#7c3aed);outline-offset:2px}
+@media (max-width:520px){.vz-quad{gap:3px}.vz-tooth{width:29px;height:36px;font-size:.66rem}.vz-jaw-row{gap:8px}}
+.vz-dialog.vz-dental-dialog{width:min(900px,calc(100vw - 24px));max-width:none}
+.vz-dental-dialog .vz-quad+.vz-quad{padding-left:14px;border-left:2px dashed var(--line)}
+@media (max-width:760px){.vz-dental-dialog .vz-quad+.vz-quad{padding-left:0;border-left:0;padding-top:6px;border-top:2px dashed var(--line)}}

@@ -147,8 +147,9 @@ export const config = {
     patient,date,field("title","Başlık","text",required),field("clinician","Hekim"),field("weight","Kilo (kg)","number",{min:0.001,step:0.001}),
     field("temperature","Vücut sıcaklığı (°C)","number",{min:0,step:0.1}),
     field("pulse","Nabız (atım/dk)","number",{min:1,step:1}),field("respiratory","Solunum (nefes/dk)","number",{min:1,step:1}),
+    field("mucous","Mukoza rengi","select",{values:["Değerlendirilmedi","Pembe","Soluk","Siyanotik","İkterik","Hiperemik"]}),field("crt","Kapiller dolum zamanı (sn)","number",{min:0,max:10,step:0.5}),field("hydration","Dehidrasyon","select",{values:["Değerlendirilmedi","Yok (<%5)","Hafif (%5-6)","Orta (%7-9)","Ağır (≥%10)"]}),field("bcs","Vücut kondisyon skoru (BCS)","select",{values:["Değerlendirilmedi","1/9 Kaşektik","2/9 Çok zayıf","3/9 Zayıf","4/9 İdeal","5/9 İdeal","6/9 Kilolu","7/9 Kilolu","8/9 Obez","9/9 Morbid obez"]}),field("mcs","Kas kondisyon skoru (MCS)","select",{values:["Değerlendirilmedi","Normal","Hafif kas kaybı","Orta kas kaybı","Ciddi kas kaybı"]}),field("pain","Ağrı skoru (0 yok – 10 en şiddetli)","number",{min:0,max:10,step:1}),
     field("status","Muayene durumu","select",{values:["Muayenede","Tamamlandı","İptal"]}),field("symptoms","Semptomlar","textarea",wide),field("complaint","Şikâyet / anamnez","textarea",wide),
-    field("findings","Muayene bulguları","textarea",wide),field("assessment","Değerlendirme / tanı","textarea",wide),
+    field("findings","Muayene bulguları","textarea",wide),field("assessment","Değerlendirme / tanı","textarea",wide),field("problems","Problem listesi (her satıra bir problem)","textarea",wide),field("differentials","Ayırıcı tanılar (olasılık sırasıyla)","textarea",wide),
     field("tests","Tetkikler ve sonuçları","textarea",wide),field("plan","Tedavi / izlem planı","textarea",wide),field("next","Kontrol tarihi","date"),field("nextTime","Kontrol saati","time"),
   ]},
   labs:{label:"Tetkikler",singular:"Tetkik",action:"Yeni tetkik",description:"Laboratuvar ve görüntüleme istemleri ile hasta dosyasına bağlı sonuçlar.",columns:["date","patient","title","kind","status","result"],fields:[

@@ -24,6 +24,7 @@ final class ClinicAccess
         'xray'=>'Röntgen yapay zekâ yorumu','dicom'=>'DICOM görüntüleyici','labAi'=>'Laboratuvar yorum desteği','calculators'=>'Klinik hesaplayıcılar',
         'taskBoard'=>'İş takibi panosu','commission'=>'Prim raporu','debtReminders'=>'Borç hatırlatma','bulkPrice'=>'Toplu fiyat ve Excel',
         'invoiceImport'=>'Faturadan stok','okc'=>'Yazar kasa (ÖKC)','devices'=>'Laboratuvar ve görüntüleme cihazları (hemogram, biyokimya, kan gazı, idrar, röntgen, ultrason, MR)',
+        'soap'=>'Gelişmiş SOAP muayene ve imzalı kayıt (BCS/MCS, ağrı, problem listesi, ayırıcı tanı, düzeltme eki)','dental'=>'Diş şeması (köpek ve kedi, Triadan numaralama)',
     ];
     /** Hasta sahibi portalında gösterilebilecek bölümler. Yeni bölümler (evden takip, borç, belgeler) varsayılan olarak açıktır. */
     public const CUSTOMER_SECTIONS = ['vaccines','appointments','shares','exam','lab','xray','homeCare','balance','documents'];

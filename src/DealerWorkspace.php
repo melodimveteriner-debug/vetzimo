@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace VetNet\Cpanel;
 require_once __DIR__.'/PatientIdentity.php';
 require_once __DIR__.'/DrugSafety.php';
+require_once __DIR__.'/ClinicalRecord.php';
 require_once __DIR__ . '/ClinicChanges.php';
 
 use PDO;
@@ -232,6 +233,13 @@ final class DealerWorkspace
         if ($action === 'merge') return $identity->merge($this, $this->workspaces, $actor, $scope, $body, $now);
         if ($action === 'undo') return $identity->undo($this, $this->workspaces, $actor, $scope, $body, $now);
         throw new RuntimeException('İşlem geçersiz.', 422);
+    }
+
+    /** Muayene imzalama ve düzeltme eki (çalışma alanı kilitli). */
+    public function examSign(array $cookies, string $scope, int $now, object $body): array
+    {
+        $actor = $this->actor($cookies, $now);
+        return (new ClinicalRecord($this->database))->act($this->workspaces, $actor, $scope, $body, $now);
     }
 
     /** Reçete formu için anlık ilaç güvenliği uyarıları (gebelik durumu sunucudan). */
