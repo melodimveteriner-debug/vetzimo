@@ -1642,3 +1642,18 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 .vz-pt-banner{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;margin:0 0 12px;padding:10px 14px;border-radius:12px;border:1px solid color-mix(in srgb,var(--ink) 18%,var(--line));background:color-mix(in srgb,var(--ink) 6%,var(--paper))}
 .vz-pt-banner small{color:var(--muted)}
 .vz-status-card .registration-clinical [hidden]{display:none!important}
+/* İlaç güvenliği (reçete formu) */
+.vz-rx-safety{grid-column:1/-1;min-width:0}
+.vz-rx-safety:empty{display:none}
+.vz-rx-safety p{margin:6px 0}
+.vz-rx-wait,.vz-rx-note{color:var(--muted);font-size:.86rem}
+.vz-rx-ok{display:flex;gap:8px;align-items:center;padding:8px 12px;border-radius:10px;background:color-mix(in srgb,#16a34a 10%,var(--paper));color:color-mix(in srgb,#16a34a 70%,var(--ink));font-size:.9rem}
+.vz-rx-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px;color:#b45309}
+.vz-rx-tag{font-size:.78rem;padding:2px 8px;border-radius:999px;background:color-mix(in srgb,#db2777 14%,var(--paper));color:color-mix(in srgb,#db2777 75%,var(--ink))}
+.vz-rx-safety ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.vz-rx-safety li{display:grid;gap:2px;padding:8px 12px;border-radius:10px;border-left:4px solid var(--line);background:color-mix(in srgb,var(--ink) 4%,var(--paper));overflow-wrap:anywhere}
+.vz-rx-safety li.vz-rx-block{border-left-color:#dc2626;background:color-mix(in srgb,#dc2626 9%,var(--paper))}
+.vz-rx-safety li.vz-rx-warn{border-left-color:#d97706;background:color-mix(in srgb,#d97706 9%,var(--paper))}
+.vz-rx-safety li.vz-rx-info{border-left-color:#2563eb;background:color-mix(in srgb,#2563eb 7%,var(--paper))}
+.vz-rx-lv{font-size:.76rem;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:var(--muted)}
+.vz-rx-need{font-weight:600;color:color-mix(in srgb,#dc2626 75%,var(--ink))}

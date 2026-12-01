@@ -1,0 +1,1874 @@
+{
+ "version": 1,
+ "note": "Klinik karar desteği içindir; hekimin değerlendirmesinin yerini tutmaz. Kaynak: genel veteriner farmakoloji bilgisi (ör. Plumb's, BSAVA formülerleri) üzerinden özetlenmiştir.",
+ "drugs": {
+  "meloxicam": {
+   "names": [
+    "meloksikam",
+    "meloxicam",
+    "metacam",
+    "melovem",
+    "loxicom"
+   ],
+   "classes": [
+    "nsaid"
+   ]
+  },
+  "carprofen": {
+   "names": [
+    "karprofen",
+    "carprofen",
+    "rimadyl",
+    "carprodyl"
+   ],
+   "classes": [
+    "nsaid"
+   ]
+  },
+  "robenacoxib": {
+   "names": [
+    "robenakoksib",
+    "robenacoxib",
+    "onsior"
+   ],
+   "classes": [
+    "nsaid"
+   ]
+  },
+  "firocoxib": {
+   "names": [
+    "firokoksib",
+    "firocoxib",
+    "previcox"
+   ],
+   "classes": [
+    "nsaid"
+   ]
+  },
+  "ketoprofen": {
+   "names": [
+    "ketoprofen",
+    "ketofen"
+   ],
+   "classes": [
+    "nsaid"
+   ]
+  },
+  "tolfenamic": {
+   "names": [
+    "tolfenamik",
+    "tolfenamic",
+    "tolfedine"
+   ],
+   "classes": [
+    "nsaid"
+   ]
+  },
+  "flunixin": {
+   "names": [
+    "fluniksin",
+    "flunixin",
+    "finadyne"
+   ],
+   "classes": [
+    "nsaid"
+   ]
+  },
+  "aspirin": {
+   "names": [
+    "aspirin",
+    "asetilsalisilik",
+    "acetylsalicylic"
+   ],
+   "classes": [
+    "nsaid",
+    "salicylate"
+   ]
+  },
+  "ibuprofen": {
+   "names": [
+    "ibuprofen",
+    "brufen",
+    "advil",
+    "nurofen"
+   ],
+   "classes": [
+    "nsaid"
+   ]
+  },
+  "naproxen": {
+   "names": [
+    "naproksen",
+    "naproxen",
+    "apranax"
+   ],
+   "classes": [
+    "nsaid"
+   ]
+  },
+  "diclofenac": {
+   "names": [
+    "diklofenak",
+    "diclofenac",
+    "voltaren",
+    "dikloron"
+   ],
+   "classes": [
+    "nsaid"
+   ]
+  },
+  "metamizole": {
+   "names": [
+    "metamizol",
+    "metamizole",
+    "dipiron",
+    "novalgin",
+    "novaljin",
+    "analjin"
+   ],
+   "classes": [
+    "analgesic"
+   ]
+  },
+  "paracetamol": {
+   "names": [
+    "parasetamol",
+    "paracetamol",
+    "asetaminofen",
+    "acetaminophen",
+    "parol",
+    "minoset",
+    "tylenol"
+   ],
+   "classes": [
+    "analgesic"
+   ]
+  },
+  "prednisolone": {
+   "names": [
+    "prednizolon",
+    "prednisolone",
+    "prednol",
+    "deltacortril"
+   ],
+   "classes": [
+    "corticosteroid"
+   ]
+  },
+  "dexamethasone": {
+   "names": [
+    "deksametazon",
+    "dexamethasone",
+    "dekort",
+    "dexazone",
+    "rapidexon"
+   ],
+   "classes": [
+    "corticosteroid"
+   ]
+  },
+  "methylprednisolone": {
+   "names": [
+    "metilprednizolon",
+    "methylprednisolone",
+    "depo-medrol",
+    "prednol-l"
+   ],
+   "classes": [
+    "corticosteroid"
+   ]
+  },
+  "triamcinolone": {
+   "names": [
+    "triamsinolon",
+    "triamcinolone",
+    "kenacort"
+   ],
+   "classes": [
+    "corticosteroid"
+   ]
+  },
+  "amoxicillin": {
+   "names": [
+    "amoksisilin",
+    "amoxicillin",
+    "synulox",
+    "klavulanik",
+    "clavulan",
+    "augmentin",
+    "clavamox",
+    "largopen"
+   ],
+   "classes": [
+    "penicillin",
+    "betalactam"
+   ]
+  },
+  "ampicillin": {
+   "names": [
+    "ampisilin",
+    "ampicillin",
+    "alfasilin"
+   ],
+   "classes": [
+    "penicillin",
+    "betalactam"
+   ]
+  },
+  "penicillin": {
+   "names": [
+    "penisilin",
+    "penicillin",
+    "benzatin",
+    "procain",
+    "pen-strep",
+    "penstrep"
+   ],
+   "classes": [
+    "penicillin",
+    "betalactam"
+   ]
+  },
+  "cephalexin": {
+   "names": [
+    "sefaleksin",
+    "cephalexin",
+    "cefalexin",
+    "rilexine",
+    "therios",
+    "maksipor"
+   ],
+   "classes": [
+    "cephalosporin",
+    "betalactam"
+   ]
+  },
+  "cefovecin": {
+   "names": [
+    "sefovesin",
+    "cefovecin",
+    "convenia"
+   ],
+   "classes": [
+    "cephalosporin",
+    "betalactam"
+   ]
+  },
+  "ceftriaxone": {
+   "names": [
+    "seftriakson",
+    "ceftriaxone",
+    "rocephin",
+    "iesef"
+   ],
+   "classes": [
+    "cephalosporin",
+    "betalactam"
+   ]
+  },
+  "enrofloxacin": {
+   "names": [
+    "enrofloksasin",
+    "enrofloxacin",
+    "baytril",
+    "enroxil"
+   ],
+   "classes": [
+    "fluoroquinolone"
+   ]
+  },
+  "marbofloxacin": {
+   "names": [
+    "marbofloksasin",
+    "marbofloxacin",
+    "marbocyl"
+   ],
+   "classes": [
+    "fluoroquinolone"
+   ]
+  },
+  "ciprofloxacin": {
+   "names": [
+    "siprofloksasin",
+    "ciprofloxacin",
+    "cipro",
+    "siprosan"
+   ],
+   "classes": [
+    "fluoroquinolone"
+   ]
+  },
+  "pradofloxacin": {
+   "names": [
+    "pradofloksasin",
+    "pradofloxacin",
+    "veraflox"
+   ],
+   "classes": [
+    "fluoroquinolone"
+   ]
+  },
+  "doxycycline": {
+   "names": [
+    "doksisiklin",
+    "doxycycline",
+    "ronaxan",
+    "tetradox",
+    "monodoks"
+   ],
+   "classes": [
+    "tetracycline"
+   ]
+  },
+  "oxytetracycline": {
+   "names": [
+    "oksitetrasiklin",
+    "oxytetracycline",
+    "terramycin"
+   ],
+   "classes": [
+    "tetracycline"
+   ]
+  },
+  "metronidazole": {
+   "names": [
+    "metronidazol",
+    "metronidazole",
+    "flagyl",
+    "nidazol"
+   ],
+   "classes": [
+    "nitroimidazole"
+   ]
+  },
+  "clindamycin": {
+   "names": [
+    "klindamisin",
+    "clindamycin",
+    "antirobe",
+    "cleocin"
+   ],
+   "classes": [
+    "lincosamide"
+   ]
+  },
+  "lincomycin": {
+   "names": [
+    "linkomisin",
+    "lincomycin",
+    "lincocin"
+   ],
+   "classes": [
+    "lincosamide"
+   ]
+  },
+  "gentamicin": {
+   "names": [
+    "gentamisin",
+    "gentamicin",
+    "genta"
+   ],
+   "classes": [
+    "aminoglycoside"
+   ]
+  },
+  "amikacin": {
+   "names": [
+    "amikasin",
+    "amikacin"
+   ],
+   "classes": [
+    "aminoglycoside"
+   ]
+  },
+  "trimethoprim": {
+   "names": [
+    "trimetoprim",
+    "trimethoprim",
+    "sulfametoksazol",
+    "sulfamethoxazole",
+    "bactrim",
+    "septra",
+    "kemoprim"
+   ],
+   "classes": [
+    "sulfonamide"
+   ]
+  },
+  "chloramphenicol": {
+   "names": [
+    "kloramfenikol",
+    "chloramphenicol"
+   ],
+   "classes": [
+    "amphenicol"
+   ]
+  },
+  "ivermectin": {
+   "names": [
+    "ivermektin",
+    "ivermectin",
+    "ivomec",
+    "baymec",
+    "avromec"
+   ],
+   "classes": [
+    "macrocyclic_lactone"
+   ]
+  },
+  "moxidectin": {
+   "names": [
+    "moksidektin",
+    "moxidectin",
+    "advocate",
+    "cydectin"
+   ],
+   "classes": [
+    "macrocyclic_lactone"
+   ]
+  },
+  "milbemycin": {
+   "names": [
+    "milbemisin",
+    "milbemycin",
+    "milbemax",
+    "nexgard spectra",
+    "credelio plus"
+   ],
+   "classes": [
+    "macrocyclic_lactone"
+   ]
+  },
+  "selamectin": {
+   "names": [
+    "selamektin",
+    "selamectin",
+    "stronghold",
+    "revolution"
+   ],
+   "classes": [
+    "macrocyclic_lactone"
+   ]
+  },
+  "permethrin": {
+   "names": [
+    "permetrin",
+    "permethrin",
+    "advantix",
+    "vectra 3d",
+    "exspot",
+    "frontline tri-act",
+    "tri-act",
+    "pulvex"
+   ],
+   "classes": [
+    "pyrethroid"
+   ]
+  },
+  "deltamethrin": {
+   "names": [
+    "deltametrin",
+    "deltamethrin",
+    "scalibor"
+   ],
+   "classes": [
+    "pyrethroid"
+   ]
+  },
+  "cypermethrin": {
+   "names": [
+    "sipermetrin",
+    "cypermethrin"
+   ],
+   "classes": [
+    "pyrethroid"
+   ]
+  },
+  "amitraz": {
+   "names": [
+    "amitraz",
+    "certifect",
+    "taktic",
+    "preventic"
+   ],
+   "classes": [
+    "formamidine"
+   ]
+  },
+  "fipronil": {
+   "names": [
+    "fipronil",
+    "frontline",
+    "effipro",
+    "fiproline"
+   ],
+   "classes": [
+    "phenylpyrazole"
+   ]
+  },
+  "fluralaner": {
+   "names": [
+    "fluralaner",
+    "bravecto"
+   ],
+   "classes": [
+    "isoxazoline"
+   ]
+  },
+  "afoxolaner": {
+   "names": [
+    "afoksolaner",
+    "afoxolaner",
+    "nexgard"
+   ],
+   "classes": [
+    "isoxazoline"
+   ]
+  },
+  "sarolaner": {
+   "names": [
+    "sarolaner",
+    "simparica"
+   ],
+   "classes": [
+    "isoxazoline"
+   ]
+  },
+  "lotilaner": {
+   "names": [
+    "lotilaner",
+    "credelio"
+   ],
+   "classes": [
+    "isoxazoline"
+   ]
+  },
+  "praziquantel": {
+   "names": [
+    "prazikuantel",
+    "praziquantel",
+    "droncit",
+    "drontal",
+    "dolthene"
+   ],
+   "classes": [
+    "anthelmintic"
+   ]
+  },
+  "fenbendazole": {
+   "names": [
+    "fenbendazol",
+    "fenbendazole",
+    "panacur"
+   ],
+   "classes": [
+    "benzimidazole"
+   ]
+  },
+  "albendazole": {
+   "names": [
+    "albendazol",
+    "albendazole",
+    "valbazen"
+   ],
+   "classes": [
+    "benzimidazole"
+   ]
+  },
+  "loperamide": {
+   "names": [
+    "loperamid",
+    "loperamide",
+    "imodium",
+    "lopermid"
+   ],
+   "classes": [
+    "opioid_antidiarrheal"
+   ]
+  },
+  "acepromazine": {
+   "names": [
+    "asepromazin",
+    "acepromazine",
+    "calmivet",
+    "vetranquil"
+   ],
+   "classes": [
+    "phenothiazine"
+   ]
+  },
+  "butorphanol": {
+   "names": [
+    "butorfanol",
+    "butorphanol",
+    "torbugesic",
+    "dolorex"
+   ],
+   "classes": [
+    "opioid"
+   ]
+  },
+  "buprenorphine": {
+   "names": [
+    "buprenorfin",
+    "buprenorphine",
+    "vetergesic",
+    "bupaq"
+   ],
+   "classes": [
+    "opioid"
+   ]
+  },
+  "methadone": {
+   "names": [
+    "metadon",
+    "methadone",
+    "comfortan"
+   ],
+   "classes": [
+    "opioid"
+   ]
+  },
+  "tramadol": {
+   "names": [
+    "tramadol",
+    "contramal",
+    "tramosel"
+   ],
+   "classes": [
+    "opioid",
+    "serotonergic"
+   ]
+  },
+  "fentanyl": {
+   "names": [
+    "fentanil",
+    "fentanyl"
+   ],
+   "classes": [
+    "opioid"
+   ]
+  },
+  "fluoxetine": {
+   "names": [
+    "fluoksetin",
+    "fluoxetine",
+    "reconcile",
+    "prozac"
+   ],
+   "classes": [
+    "ssri",
+    "serotonergic"
+   ]
+  },
+  "clomipramine": {
+   "names": [
+    "klomipramin",
+    "clomipramine",
+    "clomicalm"
+   ],
+   "classes": [
+    "tca",
+    "serotonergic"
+   ]
+  },
+  "selegiline": {
+   "names": [
+    "selejilin",
+    "selegiline",
+    "selgian"
+   ],
+   "classes": [
+    "maoi",
+    "serotonergic"
+   ]
+  },
+  "trazodone": {
+   "names": [
+    "trazodon",
+    "trazodone",
+    "desyrel"
+   ],
+   "classes": [
+    "serotonergic"
+   ]
+  },
+  "xylazine": {
+   "names": [
+    "ksilazin",
+    "xylazine",
+    "rompun",
+    "xylazin"
+   ],
+   "classes": [
+    "alpha2"
+   ]
+  },
+  "medetomidine": {
+   "names": [
+    "medetomidin",
+    "medetomidine",
+    "domitor",
+    "sedator",
+    "dexmedetomidin",
+    "dexmedetomidine",
+    "dexdomitor"
+   ],
+   "classes": [
+    "alpha2"
+   ]
+  },
+  "ketamine": {
+   "names": [
+    "ketamin",
+    "ketamine",
+    "ketalar",
+    "alfamine",
+    "ketasol"
+   ],
+   "classes": [
+    "dissociative"
+   ]
+  },
+  "propofol": {
+   "names": [
+    "propofol",
+    "propovet"
+   ],
+   "classes": [
+    "anesthetic"
+   ]
+  },
+  "benazepril": {
+   "names": [
+    "benazepril",
+    "fortekor",
+    "benefortin"
+   ],
+   "classes": [
+    "ace_inhibitor"
+   ]
+  },
+  "enalapril": {
+   "names": [
+    "enalapril",
+    "enacard"
+   ],
+   "classes": [
+    "ace_inhibitor"
+   ]
+  },
+  "furosemide": {
+   "names": [
+    "furosemid",
+    "furosemide",
+    "lasix",
+    "dimazon",
+    "desal"
+   ],
+   "classes": [
+    "loop_diuretic"
+   ]
+  },
+  "spironolactone": {
+   "names": [
+    "spironolakton",
+    "spironolactone",
+    "prilactone",
+    "aldactone"
+   ],
+   "classes": [
+    "potassium_sparing"
+   ]
+  },
+  "pimobendan": {
+   "names": [
+    "pimobendan",
+    "vetmedin"
+   ],
+   "classes": [
+    "inodilator"
+   ]
+  },
+  "digoxin": {
+   "names": [
+    "digoksin",
+    "digoxin",
+    "lanoxin"
+   ],
+   "classes": [
+    "cardiac_glycoside"
+   ]
+  },
+  "potassium": {
+   "names": [
+    "potasyum klorür",
+    "kcl",
+    "potassium chloride",
+    "tumil-k"
+   ],
+   "classes": [
+    "potassium"
+   ]
+  },
+  "ketoconazole": {
+   "names": [
+    "ketokonazol",
+    "ketoconazole",
+    "nizoral"
+   ],
+   "classes": [
+    "azole"
+   ]
+  },
+  "itraconazole": {
+   "names": [
+    "itrakonazol",
+    "itraconazole",
+    "itrafungol",
+    "sporanox"
+   ],
+   "classes": [
+    "azole"
+   ]
+  },
+  "griseofulvin": {
+   "names": [
+    "griseofulvin",
+    "grisovin"
+   ],
+   "classes": [
+    "antifungal"
+   ]
+  },
+  "cyclosporine": {
+   "names": [
+    "siklosporin",
+    "cyclosporine",
+    "ciclosporin",
+    "atopica",
+    "cyclavance",
+    "optimmune"
+   ],
+   "classes": [
+    "immunosuppressant"
+   ]
+  },
+  "phenobarbital": {
+   "names": [
+    "fenobarbital",
+    "phenobarbital",
+    "luminal",
+    "epiphen"
+   ],
+   "classes": [
+    "anticonvulsant",
+    "enzyme_inducer"
+   ]
+  },
+  "potassium_bromide": {
+   "names": [
+    "potasyum bromür",
+    "potassium bromide",
+    "libromide"
+   ],
+   "classes": [
+    "anticonvulsant"
+   ]
+  },
+  "levetiracetam": {
+   "names": [
+    "levetirasetam",
+    "levetiracetam",
+    "keppra"
+   ],
+   "classes": [
+    "anticonvulsant"
+   ]
+  },
+  "insulin": {
+   "names": [
+    "insülin",
+    "insulin",
+    "caninsulin",
+    "prozinc",
+    "lantus"
+   ],
+   "classes": [
+    "insulin"
+   ]
+  },
+  "metoclopramide": {
+   "names": [
+    "metoklopramid",
+    "metoclopramide",
+    "primperan",
+    "metpamid"
+   ],
+   "classes": [
+    "prokinetic"
+   ]
+  },
+  "maropitant": {
+   "names": [
+    "maropitant",
+    "cerenia"
+   ],
+   "classes": [
+    "antiemetic"
+   ]
+  },
+  "ondansetron": {
+   "names": [
+    "ondansetron",
+    "zofran"
+   ],
+   "classes": [
+    "antiemetic",
+    "serotonergic_weak"
+   ]
+  },
+  "omeprazole": {
+   "names": [
+    "omeprazol",
+    "omeprazole",
+    "losec",
+    "gastrogard"
+   ],
+   "classes": [
+    "ppi"
+   ]
+  },
+  "sucralfate": {
+   "names": [
+    "sukralfat",
+    "sucralfate",
+    "antepsin"
+   ],
+   "classes": [
+    "gi_protectant"
+   ]
+  },
+  "misoprostol": {
+   "names": [
+    "misoprostol",
+    "cytotec"
+   ],
+   "classes": [
+    "prostaglandin"
+   ]
+  },
+  "aglepristone": {
+   "names": [
+    "aglepriston",
+    "aglepristone",
+    "alizine"
+   ],
+   "classes": [
+    "antiprogestin"
+   ]
+  },
+  "cabergoline": {
+   "names": [
+    "kabergolin",
+    "cabergoline",
+    "galastop",
+    "dostinex"
+   ],
+   "classes": [
+    "dopamine_agonist"
+   ]
+  },
+  "levothyroxine": {
+   "names": [
+    "levotiroksin",
+    "levothyroxine",
+    "forthyron",
+    "levo-t",
+    "euthyrox"
+   ],
+   "classes": [
+    "thyroid"
+   ]
+  },
+  "methimazole": {
+   "names": [
+    "metimazol",
+    "methimazole",
+    "thiamazole",
+    "felimazole",
+    "thyronorm"
+   ],
+   "classes": [
+    "antithyroid"
+   ]
+  },
+  "theophylline": {
+   "names": [
+    "teofilin",
+    "theophylline",
+    "aminofilin",
+    "aminophylline"
+   ],
+   "classes": [
+    "methylxanthine"
+   ]
+  },
+  "atropine": {
+   "names": [
+    "atropin",
+    "atropine"
+   ],
+   "classes": [
+    "anticholinergic"
+   ]
+  },
+  "xylitol": {
+   "names": [
+    "ksilitol",
+    "xylitol"
+   ],
+   "classes": [
+    "sweetener"
+   ]
+  },
+  "lidocaine": {
+   "names": [
+    "lidokain",
+    "lidocaine",
+    "xylocaine",
+    "jetokain"
+   ],
+   "classes": [
+    "local_anesthetic"
+   ]
+  },
+  "tetracaine": {
+   "names": [
+    "tetrakain",
+    "tetracaine"
+   ],
+   "classes": [
+    "local_anesthetic"
+   ]
+  },
+  "benzocaine": {
+   "names": [
+    "benzokain",
+    "benzocaine"
+   ],
+   "classes": [
+    "local_anesthetic"
+   ]
+  },
+  "zinc_oxide": {
+   "names": [
+    "çinko oksit",
+    "zinc oxide"
+   ],
+   "classes": [
+    "zinc"
+   ]
+  },
+  "tea_tree": {
+   "names": [
+    "çay ağacı yağı",
+    "tea tree oil",
+    "melaleuca"
+   ],
+   "classes": [
+    "essential_oil"
+   ]
+  }
+ },
+ "species": [
+  {
+   "match": "permethrin",
+   "species": [
+    "Kedi"
+   ],
+   "level": "block",
+   "msg": "Permetrin ve piretroidler kedide ciddi nörotoksisite (titreme, nöbet) yapar; kedilerde kullanılmaz."
+  },
+  {
+   "match": "pyrethroid",
+   "species": [
+    "Kedi"
+   ],
+   "level": "block",
+   "msg": "Piretroid içeren ürünler kedide toksiktir; kedilere uygulanmaz."
+  },
+  {
+   "match": "paracetamol",
+   "species": [
+    "Kedi"
+   ],
+   "level": "block",
+   "msg": "Parasetamol kedide methemoglobinemi ve karaciğer nekrozu yapar; tek doz bile öldürücü olabilir."
+  },
+  {
+   "match": "paracetamol",
+   "species": [
+    "Köpek"
+   ],
+   "level": "warn",
+   "msg": "Parasetamol köpekte dar güvenlik aralığına sahiptir; doz ve süreyi dikkatle kontrol edin."
+  },
+  {
+   "match": "ibuprofen",
+   "species": [
+    "Kedi",
+    "Köpek",
+    "Tavşan",
+    "Kemirgen",
+    "Kuş"
+   ],
+   "level": "block",
+   "msg": "İbuprofen evcil hayvanlarda mide ülseri ve böbrek yetmezliği yapar; veteriner NSAİİ tercih edin."
+  },
+  {
+   "match": "naproxen",
+   "species": [
+    "Kedi",
+    "Köpek"
+   ],
+   "level": "block",
+   "msg": "Naproksen köpek ve kedide çok uzun yarı ömürlüdür; ülser ve böbrek hasarı riski yüksektir."
+  },
+  {
+   "match": "diclofenac",
+   "species": [
+    "Kedi",
+    "Köpek",
+    "Kuş"
+   ],
+   "level": "block",
+   "msg": "Diklofenak evcil hayvanlarda (özellikle kuşlarda) böbrek yetmezliği ve ülser yapar."
+  },
+  {
+   "match": "aspirin",
+   "species": [
+    "Kedi"
+   ],
+   "level": "warn",
+   "msg": "Kedi salisilatları çok yavaş atar (glukuronidasyon eksikliği); doz aralığı birkaç güne çıkarılmazsa toksiktir."
+  },
+  {
+   "match": "metamizole",
+   "species": [
+    "Kedi"
+   ],
+   "level": "warn",
+   "msg": "Metamizol kedide kısa süreli ve düşük dozda kullanılmalıdır; kan tablosunu izleyin."
+  },
+  {
+   "match": "enrofloxacin",
+   "species": [
+    "Kedi"
+   ],
+   "level": "warn",
+   "msg": "Enrofloksasin kedide 5 mg/kg/gün üzerinde retina dejenerasyonu ve kalıcı körlük yapabilir."
+  },
+  {
+   "match": "amitraz",
+   "species": [
+    "Kedi"
+   ],
+   "level": "block",
+   "msg": "Amitraz kedide toksiktir; kedilerde kullanılmaz."
+  },
+  {
+   "match": "amitraz",
+   "species": [
+    "Köpek"
+   ],
+   "level": "warn",
+   "msg": "Amitraz chihuahua gibi küçük ırklarda ve diyabetik köpeklerde dikkat gerektirir (hiperglisemi, bradikardi)."
+  },
+  {
+   "match": "fipronil",
+   "species": [
+    "Tavşan"
+   ],
+   "level": "block",
+   "msg": "Fipronil tavşanda nöbet ve ölüme yol açabilir; tavşanlarda kullanılmaz."
+  },
+  {
+   "match": "penicillin",
+   "species": [
+    "Tavşan",
+    "Kemirgen"
+   ],
+   "level": "warn",
+   "msg": "Ağızdan penisilin/beta-laktamlar tavşan ve kemirgenlerde ölümcül enterotoksemi (klostridial disbiyoz) yapabilir; yalnız parenteral ve dikkatle."
+  },
+  {
+   "match": "cephalosporin",
+   "species": [
+    "Tavşan",
+    "Kemirgen"
+   ],
+   "level": "warn",
+   "msg": "Ağızdan sefalosporinler tavşan ve kemirgenlerde ölümcül disbiyoz yapabilir."
+  },
+  {
+   "match": "lincosamide",
+   "species": [
+    "Tavşan",
+    "Kemirgen"
+   ],
+   "level": "block",
+   "msg": "Klindamisin/linkomisin tavşan ve kemirgenlerde ölümcül klostridial enterotoksemi yapar."
+  },
+  {
+   "match": "chloramphenicol",
+   "species": [
+    "Kedi"
+   ],
+   "level": "warn",
+   "msg": "Kloramfenikol kedide doza bağlı kemik iliği baskılanması yapar; tedaviyi kısa tutun."
+  },
+  {
+   "match": "metronidazole",
+   "species": [
+    "Kedi",
+    "Köpek"
+   ],
+   "level": "info",
+   "msg": "Metronidazol yüksek doz veya uzun kullanımda nörotoksisite (ataksi, nistagmus) yapabilir; dozu kontrol edin."
+  },
+  {
+   "match": "doxycycline",
+   "species": [
+    "Kedi"
+   ],
+   "level": "warn",
+   "msg": "Doksisiklin tablet kedide özofagus darlığı yapabilir; ardından mutlaka su veya yiyecek verilmesi talimatı ekleyin."
+  },
+  {
+   "match": "tea_tree",
+   "species": [
+    "Kedi",
+    "Köpek",
+    "Kuş"
+   ],
+   "level": "block",
+   "msg": "Çay ağacı yağı kedi, köpek ve kuşlarda toksiktir."
+  },
+  {
+   "match": "xylitol",
+   "species": [
+    "Köpek"
+   ],
+   "level": "block",
+   "msg": "Ksilitol köpekte ağır hipoglisemi ve karaciğer yetmezliği yapar."
+  },
+  {
+   "match": "zinc_oxide",
+   "species": [
+    "Kuş"
+   ],
+   "level": "warn",
+   "msg": "Çinko içeren ürünler kuşlarda ağır metal zehirlenmesi riski taşır."
+  },
+  {
+   "match": "benzocaine",
+   "species": [
+    "Kedi"
+   ],
+   "level": "warn",
+   "msg": "Benzokain kedide methemoglobinemi yapabilir."
+  },
+  {
+   "match": "lidocaine",
+   "species": [
+    "Kedi"
+   ],
+   "level": "warn",
+   "msg": "Lidokain kedide düşük dozda nörolojik ve kardiyak toksisite yapabilir; dozu dikkatle hesaplayın."
+  },
+  {
+   "match": "ivermectin",
+   "species": [
+    "Kuş",
+    "Sürüngen"
+   ],
+   "level": "warn",
+   "msg": "İvermektin bazı kuş ve sürüngenlerde (özellikle kaplumbağa) öldürücü olabilir."
+  },
+  {
+   "match": "loperamide",
+   "species": [
+    "Kedi"
+   ],
+   "level": "warn",
+   "msg": "Loperamid kedide eksitasyon yapabilir; dikkatle kullanın."
+  },
+  {
+   "match": "methimazole",
+   "species": [
+    "Köpek"
+   ],
+   "level": "info",
+   "msg": "Metimazol esas olarak kedide hipertiroidi için kullanılır; köpekte endikasyonu doğrulayın."
+  }
+ ],
+ "breeds": [
+  {
+   "match": "macrocyclic_lactone",
+   "breeds": [
+    "collie",
+    "border collie",
+    "shetland",
+    "sheltie",
+    "avustralya çoban",
+    "australian shepherd",
+    "old english",
+    "german shepherd",
+    "alman çoban",
+    "whippet",
+    "silken windhound",
+    "longhaired whippet",
+    "mcnab",
+    "english shepherd",
+    "white swiss"
+   ],
+   "level": "warn",
+   "msg": "Bu ırkta MDR1 (ABCB1) mutasyonu sık görülür; ivermektin ve benzeri makrosiklik laktonlar yüksek dozda nörotoksik olabilir. Etiket dozunu aşmayın, mümkünse MDR1 testi yapın."
+  },
+  {
+   "match": "loperamide",
+   "breeds": [
+    "collie",
+    "border collie",
+    "shetland",
+    "sheltie",
+    "avustralya çoban",
+    "australian shepherd",
+    "old english",
+    "whippet"
+   ],
+   "level": "warn",
+   "msg": "MDR1 riskli ırkta loperamid beyne geçerek ağır sedasyona yol açabilir."
+  },
+  {
+   "match": "acepromazine",
+   "breeds": [
+    "collie",
+    "border collie",
+    "shetland",
+    "sheltie",
+    "avustralya çoban",
+    "australian shepherd",
+    "boxer",
+    "boksör"
+   ],
+   "level": "warn",
+   "msg": "Bu ırkta asepromazin uzamış sedasyon (MDR1) veya senkop (boksör) yapabilir; düşük doz kullanın."
+  },
+  {
+   "match": "butorphanol",
+   "breeds": [
+    "collie",
+    "border collie",
+    "shetland",
+    "sheltie",
+    "avustralya çoban",
+    "australian shepherd"
+   ],
+   "level": "warn",
+   "msg": "MDR1 riskli ırkta butorfanol sedasyonu uzayabilir; dozu azaltın."
+  },
+  {
+   "match": "sulfonamide",
+   "breeds": [
+    "doberman"
+   ],
+   "level": "warn",
+   "msg": "Dobermanlarda sulfonamid aşırı duyarlılık reaksiyonu (poliartrit, kuru göz, karaciğer) daha sık görülür."
+  }
+ ],
+ "age": [
+  {
+   "match": "fluoroquinolone",
+   "species": [
+    "Köpek"
+   ],
+   "underMonths": 12,
+   "level": "warn",
+   "msg": "Florokinolonlar büyüme çağındaki köpeklerde (büyük ırkta 18 aya kadar) eklem kıkırdağı hasarı yapabilir."
+  },
+  {
+   "match": "tetracycline",
+   "species": [
+    "Köpek",
+    "Kedi"
+   ],
+   "underMonths": 6,
+   "level": "info",
+   "msg": "Tetrasiklinler gelişmekte olan dişlerde renk değişikliği yapabilir."
+  },
+  {
+   "match": "nsaid",
+   "species": [
+    "Köpek",
+    "Kedi"
+   ],
+   "underMonths": 6,
+   "level": "warn",
+   "msg": "NSAİİ'ler 6 haftalıktan küçüklerde kullanılmaz, genç hastada ürün prospektüsündeki yaş sınırını doğrulayın."
+  }
+ ],
+ "pregnancy": [
+  {
+   "match": "griseofulvin",
+   "level": "block",
+   "msg": "Griseofulvin gebelikte teratojeniktir."
+  },
+  {
+   "match": "misoprostol",
+   "level": "block",
+   "msg": "Misoprostol gebelikte düşüğe neden olur."
+  },
+  {
+   "match": "aglepristone",
+   "level": "block",
+   "msg": "Aglepriston gebeliği sonlandırır; gebelik takibindeki hastada amacını doğrulayın."
+  },
+  {
+   "match": "cabergoline",
+   "level": "block",
+   "msg": "Kabergolin gebelikte düşüğe neden olabilir."
+  },
+  {
+   "match": "corticosteroid",
+   "level": "warn",
+   "msg": "Kortikosteroidler gebeliğin son döneminde erken doğum/düşük yapabilir."
+  },
+  {
+   "match": "fluoroquinolone",
+   "level": "warn",
+   "msg": "Florokinolonlar gebelikte yavrularda kıkırdak hasarı riski taşır."
+  },
+  {
+   "match": "tetracycline",
+   "level": "warn",
+   "msg": "Tetrasiklinler gebelikte yavru diş ve kemik gelişimini etkiler."
+  },
+  {
+   "match": "aminoglycoside",
+   "level": "warn",
+   "msg": "Aminoglikozitler gebelikte yavruda ototoksisite/nefrotoksisite yapabilir."
+  },
+  {
+   "match": "nsaid",
+   "level": "warn",
+   "msg": "NSAİİ'ler gebelikte (özellikle son dönemde) önerilmez."
+  },
+  {
+   "match": "azole",
+   "level": "warn",
+   "msg": "Ketokonazol/itrakonazol gebelikte teratojenik olabilir."
+  },
+  {
+   "match": "metronidazole",
+   "level": "info",
+   "msg": "Metronidazol gebeliğin ilk döneminde dikkatle kullanılmalıdır."
+  },
+  {
+   "match": "chloramphenicol",
+   "level": "warn",
+   "msg": "Kloramfenikol gebelik ve laktasyonda önerilmez."
+  }
+ ],
+ "chronic": [
+  {
+   "match": "nsaid",
+   "terms": [
+    "böbrek",
+    "renal",
+    "kby",
+    "kbh",
+    "ckd"
+   ],
+   "level": "warn",
+   "msg": "Kronik böbrek hastalığında NSAİİ'ler böbrek kan akımını azaltır; kaçının veya böbrek değerlerini izleyin."
+  },
+  {
+   "match": "nsaid",
+   "terms": [
+    "karaciğer",
+    "hepat",
+    "liver"
+   ],
+   "level": "warn",
+   "msg": "Karaciğer hastalığında NSAİİ hepatotoksisite riski artar."
+  },
+  {
+   "match": "nsaid",
+   "terms": [
+    "ülser",
+    "gastrit",
+    "mide"
+   ],
+   "level": "warn",
+   "msg": "Gastrointestinal ülser/gastrit öyküsünde NSAİİ önerilmez."
+  },
+  {
+   "match": "aminoglycoside",
+   "terms": [
+    "böbrek",
+    "renal",
+    "kby",
+    "kbh",
+    "ckd"
+   ],
+   "level": "warn",
+   "msg": "Aminoglikozitler nefrotoksiktir; böbrek hastasında kaçının."
+  },
+  {
+   "match": "corticosteroid",
+   "terms": [
+    "diyabet",
+    "şeker",
+    "diabet"
+   ],
+   "level": "warn",
+   "msg": "Kortikosteroidler diyabeti kötüleştirir ve insülin direnci yapar."
+  },
+  {
+   "match": "corticosteroid",
+   "terms": [
+    "kalp",
+    "kardiyo",
+    "hcm",
+    "dcm",
+    "cardiac"
+   ],
+   "level": "info",
+   "msg": "Kortikosteroidler kalp hastası kedide konjestif kalp yetmezliğini tetikleyebilir."
+  },
+  {
+   "match": "alpha2",
+   "terms": [
+    "kalp",
+    "kardiyo",
+    "hcm",
+    "dcm",
+    "cardiac"
+   ],
+   "level": "warn",
+   "msg": "Alfa-2 agonistler kalp hastalığında ciddi kardiyovasküler etki yapar."
+  },
+  {
+   "match": "ketamine",
+   "terms": [
+    "hcm",
+    "hipertrofik",
+    "epilep",
+    "nöbet"
+   ],
+   "level": "warn",
+   "msg": "Ketamin HCM'li kedide ve epilepsili hastada dikkat gerektirir."
+  },
+  {
+   "match": "acepromazine",
+   "terms": [
+    "epilep",
+    "nöbet"
+   ],
+   "level": "info",
+   "msg": "Asepromazinin nöbet eşiğini düşürdüğü düşünülür; epilepside dikkat."
+  },
+  {
+   "match": "theophylline",
+   "terms": [
+    "epilep",
+    "nöbet",
+    "kalp"
+   ],
+   "level": "warn",
+   "msg": "Teofilin nöbet eşiğini düşürür ve aritmi yapabilir."
+  },
+  {
+   "match": "levothyroxine",
+   "terms": [
+    "kalp",
+    "kardiyo"
+   ],
+   "level": "info",
+   "msg": "Tiroksin tedavisine kalp hastasında düşük dozla başlayın."
+  },
+  {
+   "match": "metoclopramide",
+   "terms": [
+    "epilep",
+    "nöbet",
+    "tıkanık",
+    "obstrüksiyon"
+   ],
+   "level": "warn",
+   "msg": "Metoklopramid epilepside ve GİS tıkanıklığında kullanılmaz."
+  }
+ ],
+ "pairs": [
+  {
+   "a": "nsaid",
+   "b": "nsaid",
+   "level": "block",
+   "msg": "İki NSAİİ birlikte kullanılmaz: ülser ve böbrek hasarı riski katlanır. Geçişte 5-7 gün arınma süresi bırakın."
+  },
+  {
+   "a": "nsaid",
+   "b": "corticosteroid",
+   "level": "block",
+   "msg": "NSAİİ ve kortikosteroid birlikte GİS ülseri/perforasyonu riskini çok artırır; geçişte arınma süresi bırakın."
+  },
+  {
+   "a": "nsaid",
+   "b": "ace_inhibitor",
+   "level": "warn",
+   "msg": "NSAİİ + ACE inhibitörü böbrek perfüzyonunu azaltır (özellikle diüretikle); böbrek değerlerini izleyin."
+  },
+  {
+   "a": "nsaid",
+   "b": "loop_diuretic",
+   "level": "warn",
+   "msg": "NSAİİ + furosemid böbrek hasarı riskini artırır ve diüretik etkiyi azaltır."
+  },
+  {
+   "a": "nsaid",
+   "b": "aminoglycoside",
+   "level": "warn",
+   "msg": "NSAİİ + aminoglikozit nefrotoksisiteyi artırır."
+  },
+  {
+   "a": "corticosteroid",
+   "b": "corticosteroid",
+   "level": "warn",
+   "msg": "İki kortikosteroid aynı anda: toplam steroid yükünü kontrol edin."
+  },
+  {
+   "a": "serotonergic",
+   "b": "serotonergic",
+   "level": "block",
+   "msg": "İki serotonerjik ilaç (tramadol, fluoksetin, klomipramin, selejilin, trazodon) birlikte serotonin sendromuna yol açabilir."
+  },
+  {
+   "a": "maoi",
+   "b": "formamidine",
+   "level": "block",
+   "msg": "Selejilin (MAO-B inhibitörü) ile amitraz birlikte kullanılmaz."
+  },
+  {
+   "a": "maoi",
+   "b": "opioid",
+   "level": "warn",
+   "msg": "Selejilin ile opioidler (özellikle tramadol, meperidin) serotonin sendromu riski taşır."
+  },
+  {
+   "a": "fluoroquinolone",
+   "b": "methylxanthine",
+   "level": "warn",
+   "msg": "Florokinolonlar teofilin düzeyini yükseltir (toksisite: kusma, taşikardi, nöbet)."
+  },
+  {
+   "a": "azole",
+   "b": "immunosuppressant",
+   "level": "warn",
+   "msg": "Ketokonazol/itrakonazol siklosporin düzeyini belirgin yükseltir; dozu azaltın ve izleyin."
+  },
+  {
+   "a": "macrocyclic_lactone",
+   "b": "azole",
+   "level": "warn",
+   "msg": "Azoller P-glikoproteini baskılar; makrosiklik laktonların nörotoksisite riski artar."
+  },
+  {
+   "a": "macrocyclic_lactone",
+   "b": "immunosuppressant",
+   "level": "warn",
+   "msg": "Siklosporin P-glikoproteini baskılar; ivermektin nörotoksisite riski artar."
+  },
+  {
+   "a": "macrocyclic_lactone",
+   "b": "macrocyclic_lactone",
+   "level": "warn",
+   "msg": "İki makrosiklik lakton birlikte toplam dozu artırır; nörotoksisite riski."
+  },
+  {
+   "a": "isoxazoline",
+   "b": "isoxazoline",
+   "level": "warn",
+   "msg": "Aynı dönemde iki izoksazolin (Bravecto, NexGard, Simparica, Credelio) gereksiz ve nörolojik yan etki riskini artırır."
+  },
+  {
+   "a": "pyrethroid",
+   "b": "formamidine",
+   "level": "info",
+   "msg": "Piretroid ve amitraz birlikte nörolojik yan etki riskini artırabilir."
+  },
+  {
+   "a": "potassium_sparing",
+   "b": "ace_inhibitor",
+   "level": "info",
+   "msg": "Spironolakton + ACE inhibitörü hiperkalemi riski; potasyumu izleyin."
+  },
+  {
+   "a": "potassium",
+   "b": "potassium_sparing",
+   "level": "warn",
+   "msg": "Potasyum takviyesi + spironolakton hiperkalemi yapabilir."
+  },
+  {
+   "a": "cardiac_glycoside",
+   "b": "loop_diuretic",
+   "level": "warn",
+   "msg": "Furosemidin yaptığı hipokalemi digoksin toksisitesini artırır."
+  },
+  {
+   "a": "cardiac_glycoside",
+   "b": "azole",
+   "level": "warn",
+   "msg": "Azoller digoksin düzeyini yükseltebilir."
+  },
+  {
+   "a": "anticonvulsant",
+   "b": "acepromazine",
+   "level": "info",
+   "msg": "Asepromazin nöbet eşiğini düşürebilir."
+  },
+  {
+   "a": "enzyme_inducer",
+   "b": "corticosteroid",
+   "level": "info",
+   "msg": "Fenobarbital kortikosteroid metabolizmasını hızlandırır; etki azalabilir."
+  },
+  {
+   "a": "enzyme_inducer",
+   "b": "immunosuppressant",
+   "level": "warn",
+   "msg": "Fenobarbital siklosporin düzeyini düşürür."
+  },
+  {
+   "a": "sulfonamide",
+   "b": "antithyroid",
+   "level": "info",
+   "msg": "Sulfonamidler tiroid fonksiyonunu baskılayabilir."
+  },
+  {
+   "a": "alpha2",
+   "b": "anticholinergic",
+   "level": "info",
+   "msg": "Alfa-2 agonist bradikardisinde rutin atropin kullanımı hipertansiyon ve aritmi yapabilir."
+  },
+  {
+   "a": "opioid",
+   "b": "alpha2",
+   "level": "info",
+   "msg": "Opioid + alfa-2 agonist solunum ve kardiyovasküler depresyonu artırır; dozları azaltın ve izleyin."
+  },
+  {
+   "a": "tetracycline",
+   "b": "gi_protectant",
+   "level": "info",
+   "msg": "Sukralfat ve antasitler tetrasiklin/florokinolon emilimini azaltır; 2 saat ara verin."
+  },
+  {
+   "a": "fluoroquinolone",
+   "b": "gi_protectant",
+   "level": "info",
+   "msg": "Sukralfat florokinolon emilimini azaltır; 2 saat ara verin."
+  },
+  {
+   "a": "prokinetic",
+   "b": "phenothiazine",
+   "level": "info",
+   "msg": "Metoklopramid + fenotiyazin ekstrapiramidal yan etki riskini artırır."
+  },
+  {
+   "a": "insulin",
+   "b": "corticosteroid",
+   "level": "warn",
+   "msg": "Kortikosteroidler insülin ihtiyacını artırır; glukozu yakından izleyin."
+  }
+ ],
+ "allergyClasses": {
+  "penisilin": [
+   "penicillin",
+   "betalactam"
+  ],
+  "penicillin": [
+   "penicillin",
+   "betalactam"
+  ],
+  "beta-laktam": [
+   "betalactam"
+  ],
+  "betalaktam": [
+   "betalactam"
+  ],
+  "sefalosporin": [
+   "cephalosporin"
+  ],
+  "cephalosporin": [
+   "cephalosporin"
+  ],
+  "sülfa": [
+   "sulfonamide"
+  ],
+  "sulfa": [
+   "sulfonamide"
+  ],
+  "sulfonamid": [
+   "sulfonamide"
+  ],
+  "nsaid": [
+   "nsaid"
+  ],
+  "nsaii": [
+   "nsaid"
+  ],
+  "nsai": [
+   "nsaid"
+  ],
+  "kinolon": [
+   "fluoroquinolone"
+  ],
+  "florokinolon": [
+   "fluoroquinolone"
+  ],
+  "kortikosteroid": [
+   "corticosteroid"
+  ],
+  "kortizon": [
+   "corticosteroid"
+  ],
+  "steroid": [
+   "corticosteroid"
+  ],
+  "opioid": [
+   "opioid"
+  ],
+  "aminoglikozit": [
+   "aminoglycoside"
+  ],
+  "tetrasiklin": [
+   "tetracycline"
+  ],
+  "makrosiklik": [
+   "macrocyclic_lactone"
+  ],
+  "piretroid": [
+   "pyrethroid"
+  ],
+  "lokal anestezik": [
+   "local_anesthetic"
+  ]
+ },
+ "crossReactive": {
+  "penicillin": [
+   "cephalosporin"
+  ]
+ }
+}

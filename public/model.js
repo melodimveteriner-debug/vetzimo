@@ -170,7 +170,7 @@ export const config = {
     field("diagnosis","Tanı / reçete nedeni"),field("drug","İlaç adı","text",required),field("dose","Doz ve birim","text",required),
     field("route","Uygulama yolu"),field("frequency","Uygulama sıklığı"),field("duration","Tedavi süresi"),field("clinician","Hekim"),
     field("stockMode","Stoktan düşülsün mü?","select",{required:true,values:["Hayır","Evet"]}),field("product","Stok ürünü","ref",{ref:"products"}),
-    quantity,field("notes","Uygulama talimatı","textarea",wide),
+    quantity,field("notes","Uygulama talimatı","textarea",wide),field("safetyOverride","Uyarıya rağmen devam gerekçesi","textarea",wide),
   ]},
   stays:{label:"Yatış ve Konaklama",singular:"Konaklama",action:"Yeni konaklama",description:"Hospitalizasyon ve pansiyon kayıtları, oda takibi ve taburcu bilgileri.",columns:["start","patient","kind","room","end","status"],fields:[
     patient,field("kind","Konaklama tipi","select",{required:true,values:["Hospitalizasyon","Pansiyon"]}),field("room","Oda / kafes","text",required),

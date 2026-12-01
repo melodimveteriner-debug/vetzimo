@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace VetNet\Cpanel;
 require_once __DIR__.'/PatientIdentity.php';
+require_once __DIR__.'/DrugSafety.php';
 require_once __DIR__ . '/ClinicChanges.php';
 require_once __DIR__ . '/ColdStorage.php';
 
@@ -257,6 +258,16 @@ final class ClinicApi
                 if ($conflict !== null) throw new RuntimeException($conflict, 409);
             }
         }
+        // İlaç güvenliği: tür/ırk/yaş/gebelik/kronik/alerji/etkileşim; engelleyen uyarıda yazılı gerekçe zorunlu.
+        $priorRx = [];
+        foreach ($original->prescriptions ?? [] as $row) $priorRx[$row->id] = $row;
+        DrugSafety::enforce($next, $priorRx, $actor, function () use ($actor): array {
+            if (!class_exists(Pregnancy::class)) return [];
+            try { $rows = (new Pregnancy($this->workspaces->database()))->forPatients((string)$actor['partner_id']); } catch (\Throwable) { return []; }
+            $out = [];
+            foreach ($rows as $pid => $plan) if (empty($plan['ended'])) $out[$pid] = true;
+            return $out;
+        }, $now);
         foreach (self::LINKS as $key => $links) {
             foreach ($next->$key as $row) {
                 foreach ($links as $field => $target) {

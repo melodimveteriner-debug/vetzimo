@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace VetNet\Cpanel;
 require_once __DIR__.'/PatientIdentity.php';
+require_once __DIR__.'/DrugSafety.php';
 require_once __DIR__ . '/ClinicChanges.php';
 
 use PDO;
@@ -231,6 +232,28 @@ final class DealerWorkspace
         if ($action === 'merge') return $identity->merge($this, $this->workspaces, $actor, $scope, $body, $now);
         if ($action === 'undo') return $identity->undo($this, $this->workspaces, $actor, $scope, $body, $now);
         throw new RuntimeException('İşlem geçersiz.', 422);
+    }
+
+    /** Reçete formu için anlık ilaç güvenliği uyarıları (gebelik durumu sunucudan). */
+    public function drugCheck(array $cookies, int $now, object $body): array
+    {
+        $actor = $this->actor($cookies, $now);
+        $p = is_object($body->patient ?? null) ? $body->patient : (object)[];
+        $id = is_string($p->id ?? null) ? substr($p->id, 0, 80) : '';
+        $str = static fn($v, int $n) => is_string($v) ? mb_substr($v, 0, $n) : '';
+        $info = ['species' => $str($p->species ?? '', 40), 'breed' => $str($p->breed ?? '', 120), 'birth' => $str($p->birth ?? '', 10),
+            'allergies' => $str($p->allergies ?? '', 2000), 'chronic' => $str($p->chronic ?? '', 2000), 'warning' => $str($p->warning ?? '', 2000)];
+        $others = [];
+        foreach (array_slice(is_array($body->others ?? null) ? $body->others : [], 0, 60) as $o) {
+            if (is_object($o)) $others[] = ['drug' => $str($o->drug ?? '', 300), 'date' => $str($o->date ?? '', 10)];
+        }
+        $pregnant = false;
+        if ($id !== '' && class_exists(Pregnancy::class)) {
+            try { $plan = (new Pregnancy($this->database))->forPatients((string)$actor['partner_id'], [$id])[$id] ?? null; $pregnant = $plan !== null && empty($plan['ended']); } catch (\Throwable) {}
+        }
+        $today = (new \DateTimeImmutable('@'.$now))->setTimezone(new \DateTimeZone('Europe/Istanbul'))->format('Y-m-d');
+        $warnings = DrugSafety::check($str($body->drug ?? '', 400), $info, $others, $pregnant, $today);
+        return ['warnings' => $warnings, 'needsReason' => DrugSafety::blocking($warnings) !== [], 'minReason' => DrugSafety::MIN_REASON, 'pregnant' => $pregnant];
     }
 
     /** Kalanı indirimle kapatma: liste (GET) veya seçilenleri kapat (POST, sunucuda gerçek kalanla). */
