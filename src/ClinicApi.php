@@ -5,6 +5,7 @@ namespace VetNet\Cpanel;
 require_once __DIR__.'/PatientIdentity.php';
 require_once __DIR__.'/DrugSafety.php';
 require_once __DIR__.'/ClinicalRecord.php';
+require_once __DIR__.'/FinanceOps.php';
 require_once __DIR__ . '/ClinicChanges.php';
 require_once __DIR__ . '/ColdStorage.php';
 
@@ -259,6 +260,8 @@ final class ClinicApi
                 if ($conflict !== null) throw new RuntimeException($conflict, 409);
             }
         }
+        // Çift tahsilat / çift satış engeli (aynısı 2 dakika içinde kaydedildiyse onay ister).
+        FinanceOps::guardDuplicates($next, $original, $now);
         // İmzalı muayene: kilitli alanlar ve imza bilgisi yalnız imza/düzeltme eki ucundan değişir.
         $priorExams = [];
         foreach ($original->exams ?? [] as $row) $priorExams[$row->id] = $row;

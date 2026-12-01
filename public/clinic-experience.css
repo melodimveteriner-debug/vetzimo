@@ -1758,3 +1758,11 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 .vz-cp-logs small{color:var(--muted)}.vz-cp-flag{color:#b91c1c!important;font-weight:600}
 .vz-cp-custom{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:6px}
 @media (max-width:520px){.vz-cp-custom{grid-template-columns:1fr 1fr}}
+/* Finans: teklif, POS */
+.vz-q-opt{display:grid;gap:8px}
+.vz-q-items{display:grid;gap:6px}
+.vz-q-row{display:grid;grid-template-columns:minmax(0,3fr) minmax(64px,1fr) minmax(90px,1.4fr);gap:6px}
+.vz-q-row input{min-width:0;width:100%;box-sizing:border-box}
+@media (max-width:520px){.vz-q-row{grid-template-columns:1fr 1fr}.vz-q-row [data-q-iname]{grid-column:1/-1}}
+.vz-pos-bad strong{color:#dc2626}.vz-pos-ok strong{color:#16a34a}
+.vz-pos-row-bad td{color:#b91c1c;font-weight:600}

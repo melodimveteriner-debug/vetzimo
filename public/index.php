@@ -12,7 +12,7 @@ use VetNet\Cpanel\SessionRepository;
 
 require_once dirname(__DIR__).'/src/StaffPlan.php';
 
-foreach (['AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','FamilyPhotos','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','PhoneGateway','ClientPermit','PrintTemplates','Support','Commerce','Appearance'] as $class) {
+foreach (['AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','FamilyPhotos','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','PhoneGateway','ClientPermit','PrintTemplates','Support','Commerce','Appearance'] as $class) {
     require_once dirname(__DIR__) . '/src/' . $class . '.php';
 }
 
@@ -650,6 +650,21 @@ try {
         $legalActor=$sessions->resolve($_COOKIE,$now);
         if (!$legalActor || empty($legalActor['partner_id'])) throw new RuntimeException('Oturum bulunamadı.',401);
         reply(['url'=>'/yasal/'.(new VetNet\Cpanel\ClinicLegal($db,$origin))->key((string)$legalActor['partner_id'])]);
+    }
+    if (!$externalWeb && preg_match('~\A/teklif/([A-Za-z0-9_-]{20,64})\z~',$path,$quoteMatch) && in_array($method,['GET','POST'],true)) {
+        // Tedavi seçenekleri / fiyat teklifi: hasta sahibi hesapsız görür, bir seçeneği adıyla onaylar veya reddeder.
+        header('Cache-Control: no-store');
+        header('Referrer-Policy: same-origin');
+        header('X-Robots-Tag: noindex, nofollow');
+        header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+        header('Content-Type: text/html; charset=utf-8');
+        $notice='';
+        if ($method==='POST') {
+            try { VetNet\Cpanel\FinanceOps::decide($db,$quoteMatch[1],$_POST,$now); header('Location: /teklif/'.$quoteMatch[1].'?yanitlandi=1',true,303); exit; }
+            catch (RuntimeException $e) { $notice=$e->getMessage(); }
+        } elseif (isset($_GET['yanitlandi'])) $notice='ok';
+        echo VetNet\Cpanel\FinanceOps::quotePage($db,$quoteMatch[1],$now,$notice);
+        exit;
     }
     if (!$externalWeb && preg_match('~\A/vaka/([A-Za-z0-9_-]{20,64})\z~',$path,$caseMatch) && in_array($method,['GET','POST'],true)) {
         // Sevk / ikinci görüş: hesapsız, süreli, salt okunur vaka sayfası ve karşı hekimin yanıt formu.
@@ -2077,6 +2092,14 @@ try {
         if ($method==='POST') input(512);
         header('Cache-Control: private, no-store');
         reply($workspaces->vaccineContinuations($_COOKIE, $_SERVER['HTTP_X_VETNET_SCOPE'] ?? '', $now, $method==='POST'));
+    }
+    if ($path === '/api/workspace/pos' && in_array($method,['GET','POST'],true)) {
+        header('Cache-Control: private, no-store');
+        reply($workspaces->pos($_COOKIE, $now, $method==='POST' ? input(4096) : null, (string)($_GET['branch'] ?? ''), (string)($_GET['day'] ?? '')));
+    }
+    if ($path === '/api/workspace/quote' && in_array($method,['GET','POST'],true)) {
+        header('Cache-Control: private, no-store');
+        reply($workspaces->quote($_COOKIE, $now, $method==='POST' ? input(65536) : null, (string)($_GET['patient'] ?? ''), (string)$origin));
     }
     if ($path === '/api/workspace/care-plan' && in_array($method,['GET','POST'],true)) {
         // Kronik hastalık takip planı: şablondan plan, klinik ölçümü, kapat/yeniden aç, sahibe talimat.

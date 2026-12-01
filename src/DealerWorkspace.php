@@ -7,6 +7,7 @@ require_once __DIR__.'/DrugSafety.php';
 require_once __DIR__.'/ClinicalRecord.php';
 require_once __DIR__.'/CareTeam.php';
 require_once __DIR__.'/CarePlan.php';
+require_once __DIR__.'/FinanceOps.php';
 require_once __DIR__ . '/ClinicChanges.php';
 
 use PDO;
@@ -235,6 +236,22 @@ final class DealerWorkspace
         if ($action === 'merge') return $identity->merge($this, $this->workspaces, $actor, $scope, $body, $now);
         if ($action === 'undo') return $identity->undo($this, $this->workspaces, $actor, $scope, $body, $now);
         throw new RuntimeException('İşlem geçersiz.', 422);
+    }
+
+    /** POS gün sonu mutabakatı. */
+    public function pos(array $cookies, int $now, ?object $body, string $branch, string $day): array
+    {
+        $actor = $this->actor($cookies, $now);
+        if (!ClinicAccess::feature($actor, 'posRecon', $body !== null)) throw new RuntimeException('POS mutabakatı paketinizde veya yetkinizde kapalı.', 403);
+        return (new FinanceOps($this->database))->pos($this->workspaces, $actor, $body, $branch, $day, $now);
+    }
+
+    /** Tedavi seçenekleri ve fiyat teklifi. */
+    public function quote(array $cookies, int $now, ?object $body, string $patient, string $origin): array
+    {
+        $actor = $this->actor($cookies, $now);
+        if (!ClinicAccess::feature($actor, 'quotes', $body !== null)) throw new RuntimeException('Fiyat teklifi paketinizde veya yetkinizde kapalı.', 403);
+        return (new FinanceOps($this->database))->quote($this->workspaces, $actor, $body, $patient, $now, $origin);
     }
 
     /** Kronik hastalık takip planları (klinik). */
