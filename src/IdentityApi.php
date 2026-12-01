@@ -496,9 +496,12 @@ final class IdentityApi
                 foreach (['identity_activation','clinic_visit_read','clinic_delivery_notice'] as $table) {
                     $this->db->prepare("DELETE FROM $table WHERE membership_id=?")->execute([$member['id']]);
                 }
+                $this->db->prepare('DELETE FROM identity_session WHERE membership_id=?')->execute([$member['id']]);
                 $this->db->prepare('DELETE FROM identity_membership WHERE id=?')->execute([$member['id']]);
             } elseif ($action==='revoke') {
+                // İşten çıkış: üyelik kapatılır ve bu üyeliğin tüm cihazlardaki oturumları anında sonlandırılır.
                 $this->db->prepare("UPDATE identity_membership SET status='revoked' WHERE id=?")->execute([$member['id']]);
+                $this->db->prepare('DELETE FROM identity_session WHERE membership_id=?')->execute([$member['id']]);
             } elseif ($action==='edit') {
                 $name=is_string($input->name??null)?trim($input->name):'';
                 if (!preg_match('/\A.{1,160}\z/usD',$name)) throw new RuntimeException('Üyelik adını kontrol edin.',422);

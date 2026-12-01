@@ -77,4 +77,6 @@ $identity->manage($actor,$scope,'permissions',(object)['membershipId'=>$staffAct
 ok((new SessionRepository($db))->resolve($staff,$now)===null,'Permission change did not revoke session');
 $identity->manage($actor,$scope,'revoke',(object)['membershipId'=>$ownerActor['membership_id']],$now);
 ok((new SessionRepository($db))->resolve($owner,$now)===null,'Membership revocation did not revoke session');
+$q=$db->prepare('SELECT COUNT(*) FROM identity_session WHERE membership_id=?'); $q->execute([$ownerActor['membership_id']]);
+ok((int)$q->fetchColumn()===0,'İşten çıkışta oturum satırları silinmedi');
 echo "PASS role activation/replay/expiry, customer privacy, staff branch and module isolation, unauthorized mutations, preservation of hidden records, permission and membership revocation\n";

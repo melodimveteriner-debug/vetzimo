@@ -1766,3 +1766,23 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 @media (max-width:520px){.vz-q-row{grid-template-columns:1fr 1fr}.vz-q-row [data-q-iname]{grid-column:1/-1}}
 .vz-pos-bad strong{color:#dc2626}.vz-pos-ok strong{color:#16a34a}
 .vz-pos-row-bad td{color:#b91c1c;font-weight:600}
+/* Klinik radar, kalite, ekip */
+.vz-radar-bar{display:flex;justify-content:flex-end;margin:0 0 10px}
+.vz-radar-chips,.vz-q-period{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.vz-radar-chips button,.vz-q-period button{font:inherit;font-size:.82rem;padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:var(--paper);color:var(--ink);cursor:pointer}
+.vz-radar-chips button.on,.vz-q-period button.on{background:var(--accent,#7c3aed);border-color:var(--accent,#7c3aed);color:#fff}
+.vz-radar-list{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:min(55vh,520px);overflow:auto}
+.vz-radar-list a{display:grid;gap:2px;padding:9px 12px;border-radius:12px;border:1px solid var(--line);border-left-width:4px;color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
+.vz-radar-list a span{color:var(--muted);font-size:.88rem}
+.vz-radar-danger a{border-left-color:#dc2626;background:color-mix(in srgb,#dc2626 6%,var(--paper))}
+.vz-radar-warn a{border-left-color:#d97706}
+.vz-radar-info a{border-left-color:#2563eb}
+.vz-q-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.vz-q-card{display:grid;gap:4px;padding:12px;border-radius:14px;border:1px solid var(--line);background:color-mix(in srgb,var(--ink) 3%,var(--paper));min-width:0}
+.vz-q-card>span,.vz-q-card small{font-size:.8rem;color:var(--muted);overflow-wrap:anywhere}
+.vz-q-card strong{font-size:1.45rem;font-variant-numeric:tabular-nums}
+.vz-q-bar{display:block;height:6px;border-radius:99px;background:color-mix(in srgb,var(--ink) 8%,var(--paper));overflow:hidden}
+.vz-q-bar b{display:block;height:100%;background:var(--accent,#7c3aed)}
+.vz-q-card small.vz-q-up{color:#15803d}.vz-q-card small.vz-q-down{color:#b91c1c}
+.vz-team input{width:100%;min-width:140px;box-sizing:border-box}
+.vz-team tr.is-busy td{background:color-mix(in srgb,#d97706 8%,transparent)}
