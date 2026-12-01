@@ -87,26 +87,39 @@ final class FinanceOps
         if (!ClinicAccess::allowed($actor, $collection, $write)) throw new RuntimeException('Bu işlem için muhasebe yetkiniz yok.', 403);
     }
 
-    private static function branchOf(array $actor, object $state, string $want): string
+    /** @return array{0:string,1:string} [veri şubesi, fiziksel şube] */
+    private static function branchOf(array $actor, object $state, string $want): array
     {
         if ($actor['role'] !== 'dealer') {
             $b = ClinicAccess::branch($state, (string)$actor['branch_id']);
-            return $b ? (($b->sharedWith ?? '') ?: $b->id) : '';
+            if (!$b) throw new RuntimeException('Şube bulunamadı.', 422);
+            return [(($b->sharedWith ?? '') ?: $b->id), $b->id];
         }
-        foreach ($state->branches ?? [] as $b) if ($b->id === $want && ($b->status ?? '') !== 'Pasif') return ($b->sharedWith ?? '') ?: $b->id;
+        foreach ($state->branches ?? [] as $b) if ($b->id === $want && ($b->status ?? '') !== 'Pasif') return [(($b->sharedWith ?? '') ?: $b->id), $b->id];
         throw new RuntimeException('Şube seçin.', 422);
     }
 
     /** Günün kart tahsilatları: satış ilk tahsilatı (yöntem Kart) + tahsilat satırları (yöntem Kart). */
-    public static function cardTotals(object $state, string $branch, string $day): array
+    /**
+     * $at: işlemin fiilen yapıldığı şube. Ortak kayıt kullanan şubede satışlar veri şubesine yazılır ve atBranch alanı
+     * fiziksel şubeyi taşır; atBranch'ı olmayan (eski) kayıtlar veri şubesinin kendisine sayılır.
+     */
+    private static function atMatches(object $row, string $data, ?string $at): bool
+    {
+        if ($at === null) return true;
+        $mark = (string)($row->atBranch ?? '');
+        return $at === $data ? ($mark === '' || $mark === $data) : $mark === $at;
+    }
+
+    public static function cardTotals(object $state, string $branch, string $day, ?string $at = null): array
     {
         $rows = [];
         foreach ($state->sales ?? [] as $s) {
-            if (($s->branch ?? '') !== $branch || substr((string)($s->date ?? ''), 0, 10) !== $day || ($s->method ?? '') !== 'Kart') continue;
+            if (($s->branch ?? '') !== $branch || substr((string)($s->date ?? ''), 0, 10) !== $day || ($s->method ?? '') !== 'Kart' || !self::atMatches($s, $branch, $at)) continue;
             $c = self::cents($s->paid ?? 0); if ($c > 0) $rows[] = ['kind' => 'Satış', 'id' => $s->id, 'cents' => $c, 'time' => substr((string)($s->createdAt ?? ''), 11, 5), 'client' => $s->client ?? ''];
         }
         foreach ($state->collections ?? [] as $c) {
-            if (($c->branch ?? '') !== $branch || substr((string)($c->date ?? ''), 0, 10) !== $day || ($c->method ?? '') !== 'Kart') continue;
+            if (($c->branch ?? '') !== $branch || substr((string)($c->date ?? ''), 0, 10) !== $day || ($c->method ?? '') !== 'Kart' || !self::atMatches($c, $branch, $at)) continue;
             $rows[] = ['kind' => 'Tahsilat', 'id' => $c->id, 'cents' => self::cents($c->amount ?? 0), 'time' => substr((string)($c->createdAt ?? ''), 11, 5), 'client' => ''];
         }
         return ['rows' => $rows, 'total' => array_sum(array_column($rows, 'cents'))];
@@ -117,10 +130,11 @@ final class FinanceOps
         self::guard($actor, $in !== null);
         $this->ensure();
         $state = $repo->load('partner:'.$actor['partner_id'])['state'];
-        $branch = self::branchOf($actor, $state, $in !== null ? (string)($in->branch ?? '') : $branch);
+        if ($in === null && $branch === '*' && $actor['role'] === 'dealer') return $this->posSummary($state, (string)$actor['partner_id'], $day, $now);
+        [$dataBranch, $branch] = self::branchOf($actor, $state, $in !== null ? (string)($in->branch ?? '') : $branch);
         $day = $in !== null ? (string)($in->day ?? '') : $day;
         if (!preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $day) || $day > CareTeam::today($now)) throw new RuntimeException('Geçerli bir gün seçin.', 422);
-        $sys = self::cardTotals($state, $branch, $day);
+        $sys = self::cardTotals($state, $dataBranch, $day, $branch);
         if ($in !== null) {
             $pos = self::cents($in->pos ?? ''); $com = self::cents($in->commission ?? 0);
             if ($pos < 0 || $com < 0 || $com > $pos) throw new RuntimeException('POS tutarı ve komisyon geçersiz.', 422);
@@ -135,6 +149,27 @@ final class FinanceOps
         $history = array_map(static fn($r) => ['day' => $r['day'], 'system' => (int)$r['system_cents'], 'pos' => (int)$r['pos_cents'], 'commission' => (int)$r['commission_cents'],
             'diff' => (int)$r['pos_cents'] - (int)$r['system_cents'], 'net' => (int)$r['pos_cents'] - (int)$r['commission_cents'], 'terminal' => $r['terminal'], 'note' => $r['note'], 'by' => $r['by_name'], 'at' => (int)$r['updated_at']], $q->fetchAll(PDO::FETCH_ASSOC));
         return ['branch' => $branch, 'day' => $day, 'system' => $sys, 'history' => $history];
+    }
+
+    /** Yönetici: seçilen günde her şubenin kart tahsilatı, girilen POS toplamı ve farkı; ortak kayıtlı şubeler işlemin yapıldığı şubeye göre ayrılır. */
+    private function posSummary(object $state, string $partner, string $day, int $now): array
+    {
+        if (!preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $day) || $day > CareTeam::today($now)) throw new RuntimeException('Geçerli bir gün seçin.', 422);
+        $q = $this->db->prepare('SELECT branch_id, SUM(pos_cents) p, SUM(commission_cents) c, COUNT(*) n FROM clinic_pos_recon WHERE partner_id=? AND day=? GROUP BY branch_id');
+        $q->execute([$partner, $day]);
+        $saved = []; foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) $saved[$r['branch_id']] = $r;
+        $rows = [];
+        $names = []; foreach ($state->branches ?? [] as $b) $names[$b->id] = (string)($b->name ?? $b->id);
+        foreach ($state->branches ?? [] as $b) {
+            if (($b->status ?? '') === 'Pasif') continue;
+            $data = ($b->sharedWith ?? '') ?: $b->id;
+            $sys = self::cardTotals($state, $data, $day, $b->id)['total'];
+            $r = $saved[$b->id] ?? null;
+            $rows[] = ['branch' => $b->id, 'name' => (string)($b->name ?? $b->id), 'sharedWith' => $data !== $b->id ? ($names[$data] ?? $data) : '', 'system' => $sys, 'pos' => $r ? (int)$r['p'] : null,
+                'commission' => $r ? (int)$r['c'] : 0, 'diff' => $r ? (int)$r['p'] - $sys : null, 'status' => $r ? ((int)$r['p'] === $sys ? 'ok' : 'diff') : ($sys > 0 ? 'missing' : 'empty')];
+        }
+        $sum = static fn(string $k) => array_sum(array_map(static fn($r) => (int)($r[$k] ?? 0), $rows));
+        return ['branch' => '*', 'day' => $day, 'summary' => $rows, 'totals' => ['system' => $sum('system'), 'pos' => $sum('pos'), 'commission' => $sum('commission'), 'diff' => $sum('pos') - array_sum(array_map(static fn($r) => $r['pos'] === null ? 0 : $r['system'], $rows))]];
     }
 
     // ---- Tedavi seçenekleri ve fiyat teklifi ----

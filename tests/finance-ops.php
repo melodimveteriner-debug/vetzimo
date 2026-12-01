@@ -39,6 +39,47 @@ $pos=$work->pos($dealer,$now,(object)['branch'=>'merkez','day'=>$day,'pos'=>'108
 ok($pos['history'][0]['diff']===-2000 && $pos['history'][0]['net']===105840,'Fark/net hatalı');
 fails(fn()=>$work->pos($dealer,$now,(object)['branch'=>'merkez','day'=>$day,'pos'=>'10','commission'=>'20'],'',''),'Komisyon POS tutarını aştı',422);
 fails(fn()=>$work->pos($dealer,$now,null,'merkez','2999-01-01'),'Gelecek gün kabul edildi',422);
+// POS şube ayrımı: yönetici "*" ile tüm şubelerin özetini görür; şube başına ayrı kayıt; eşzamanlı kayıtlar karışmaz
+$save(function($s) use($day,$iso,$now){
+  $s->branches[]=(object)['id'=>'kadikoy','name'=>'Kadıköy','status'=>'Aktif'];
+  $s->clients[]=(object)['id'=>'c9','branch'=>'kadikoy','name'=>'Kadıköy Sahibi','phone'=>'05551000149'];
+  $s->patients[]=(object)['id'=>'p9','branch'=>'kadikoy','name'=>'Pamuk','species'=>'Kedi','sex'=>'Dişi','owner'=>'c9'];
+  $s->sales[]=(object)['id'=>'s9','branch'=>'kadikoy','date'=>$day,'client'=>'c9','patient'=>'p9','detail'=>'Muayene','amount'=>'250.00','paid'=>'250.00','method'=>'Kart','items'=>json_encode([['name'=>'Muayene','quantity'=>'1','price'=>'250.00','vat'=>'0','taxMode'=>'KDV Dahil','stock'=>'Hayır']],JSON_UNESCAPED_UNICODE),'createdAt'=>$iso($now-30)];
+});
+$sum=$work->pos($dealer,$now,null,'*',$day);
+$by=array_column($sum['summary'],null,'branch');
+ok(isset($by['merkez'],$by['kadikoy']) && $by['merkez']['status']==='diff' && $by['kadikoy']['status']==='missing' && $by['kadikoy']['system']===25000 && $by['kadikoy']['pos']===null,'Şube özeti hatalı: '.json_encode($sum['summary']));
+ok($sum['totals']['system']===135000 && $sum['totals']['diff']===-2000,'Özet toplamı hatalı: '.json_encode($sum['totals']));
+ok($work->pos($dealer,$now,null,'kadikoy',$day)['system']['total']===25000 && $work->pos($dealer,$now,null,'merkez',$day)['system']['total']===110000,'Şube kart toplamları karıştı');
+fails(fn()=>$work->pos($dealer,$now,null,'yok',$day),'Olmayan şube kabul edildi',422);
+fails(fn()=>$work->pos($dealer,$now,(object)['branch'=>'*','day'=>$day,'pos'=>'1'],'',''),'Özet şubesine kayıt yapıldı',422);
+$script=__DIR__.'/pos-worker.php';
+file_put_contents($script,'<?php require __DIR__."/bootstrap.php"; use VetNet\Cpanel\{Database,DealerWorkspace,SessionRepository};
+$db=Database::connect(getenv("VETNET_TEST_DSN"),"root","");
+(new DealerWorkspace($db))->pos([SessionRepository::SESSION_COOKIE=>$argv[1],SessionRepository::DEVICE_COOKIE=>$argv[2]],time(),(object)["branch"=>$argv[3],"day"=>$argv[4],"pos"=>$argv[5],"commission"=>"0"],"",""); echo "ok";');
+$l=$login->signIn('05551000146','Finans-test-secret-42','192.0.2.148',$now); $procs=[];$outs=[];
+foreach([['kadikoy','250.00'],['merkez','1100.00'],['kadikoy','250.00'],['merkez','1100.00'],['kadikoy','250.00'],['merkez','1100.00']] as $i=>[$b,$v]){ $procs[$i]=proc_open([PHP_BINARY,$script,$l['token'],$l['device'],$b,$day,$v],[1=>['pipe','w'],2=>['pipe','w']],$pp); $outs[$i]=[$pp[1],$pp[2]]; }
+$res=[]; foreach($procs as $i=>$pr){ $res[]=stream_get_contents($outs[$i][0]).stream_get_contents($outs[$i][1]); proc_close($pr); }
+unlink($script);
+ok(count(array_filter($res,fn($x)=>$x==='ok'))===6,'Eşzamanlı POS kaydı hata verdi: '.implode('|',$res));
+$by=array_column($work->pos($dealer,$now,null,'*',$day)['summary'],null,'branch');
+ok($by['merkez']['status']==='ok' && $by['kadikoy']['status']==='ok' && $by['kadikoy']['pos']===25000,'Eşzamanlı kayıtta şubeler karıştı');
+ok((int)$db->query("SELECT COUNT(*) FROM clinic_pos_recon WHERE day='".$day."'")->fetchColumn()===2,'Şube başına tek gün kaydı yok');
+// Ortak kayıtlı şube: satış veri şubesine (merkez) yazılır, atBranch fiziksel şubeyi taşır; POS ayrı hesaplanır
+$save(function($s) use($day,$iso,$now){
+  $s->branches[]=(object)['id'=>'bostanci','name'=>'Bostancı','status'=>'Aktif','sharedWith'=>'merkez'];
+  $s->sales[]=(object)['id'=>'s8','branch'=>'merkez','atBranch'=>'bostanci','date'=>$day,'client'=>'c1','patient'=>'p1','detail'=>'Aşı','amount'=>'80.00','paid'=>'80.00','method'=>'Kart','items'=>json_encode([['name'=>'Aşı','quantity'=>'1','price'=>'80.00','vat'=>'0','taxMode'=>'KDV Dahil','stock'=>'Hayır']],JSON_UNESCAPED_UNICODE),'createdAt'=>$iso($now-20)];
+});
+$by=array_column($work->pos($dealer,$now,null,'*',$day)['summary'],null,'branch');
+ok($by['bostanci']['system']===8000 && $by['bostanci']['sharedWith']==='Merkez' && $by['merkez']['system']===110000 && $by['bostanci']['status']==='missing','Ortak kayıtlı şube ayrılmadı: '.json_encode($by));
+$b=$work->pos($dealer,$now,(object)['branch'=>'bostanci','day'=>$day,'pos'=>'80.00','commission'=>'1.60'],'','');
+ok($b['branch']==='bostanci' && $b['history'][0]['diff']===0 && $work->pos($dealer,$now,null,'merkez',$day)['history'][0]['pos']===110000,'Ortak şube kaydı ana şubeyi etkiledi');
+// Şube personeli yalnız kendi şubesini görür; "*" özeti ve başka şube seçimi yok sayılır
+$t=explode('/',$identity->invite($actor,$scope,(object)['phone'=>'05551000150','name'=>'Bostancı Kasa','role'=>'staff','branchId'=>'bostanci','method'=>'in-person','verifiedInPerson'=>true,'modules'=>(object)['sales'=>'write','collections'=>'write','clients'=>'read']],$now)['link'])[2];
+$identity->redeem((object)['token'=>$t,'password'=>'Bostanci-secret-77'],$now);
+$staff=$cookies($login->signIn('05551000150','Bostanci-secret-77','192.0.2.149',$now));
+$sp=$work->pos($staff,$now,null,'*',$day); ok(!isset($sp['summary']) && $sp['branch']==='bostanci' && $sp['system']['total']===8000,'Personel özet veya başka şube gördü: '.json_encode($sp['branch'] ?? null));
+ok($work->pos($staff,$now,null,'merkez',$day)['branch']==='bostanci','Personel başka şube seçebildi');
 // Fiyat teklifi
 $q=$work->quote($dealer,$now,(object)['action'=>'create','patient'=>'p1','title'=>'Diş tedavisi','days'=>7,'options'=>[
   ['name'=>'Temel','items'=>[['name'=>'Diş taşı temizliği','qty'=>1,'price'=>'1500']]],
