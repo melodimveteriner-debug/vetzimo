@@ -1685,3 +1685,26 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 .vz-dialog.vz-dental-dialog{width:min(900px,calc(100vw - 24px));max-width:none}
 .vz-dental-dialog .vz-quad+.vz-quad{padding-left:14px;border-left:2px dashed var(--line)}
 @media (max-width:760px){.vz-dental-dialog .vz-quad+.vz-quad{padding-left:0;border-left:0;padding-top:6px;border-top:2px dashed var(--line)}}
+/* Stok kontrol */
+.vz-dialog.vz-stock-dialog{width:min(860px,calc(100vw - 24px));max-width:none}
+.vz-stock-dialog .vz-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;border-bottom:1px solid var(--line);padding-bottom:8px}
+.vz-stock-dialog .vz-tabs button{font:inherit;font-size:.9rem;padding:7px 12px;border-radius:10px;border:1px solid transparent;background:transparent;color:var(--muted);cursor:pointer}
+.vz-stock-dialog .vz-tabs button[aria-selected="true"]{background:color-mix(in srgb,var(--accent,#7c3aed) 12%,var(--paper));color:var(--ink);border-color:color-mix(in srgb,var(--accent,#7c3aed) 35%,var(--line));font-weight:600}
+.vz-st-list{display:grid;gap:8px}
+.vz-st-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);border-left-width:4px}
+.vz-st-row>div{flex:1 1 220px;min-width:0;display:grid;gap:2px}
+.vz-st-row small{color:var(--muted)}
+.vz-st-row.is-expired{border-left-color:#dc2626;background:color-mix(in srgb,#dc2626 6%,var(--paper))}
+.vz-st-row.is-soon{border-left-color:#d97706}
+.vz-st-qty{font-variant-numeric:tabular-nums;font-weight:600}
+.vz-st-search{width:100%;box-sizing:border-box;margin:4px 0 10px}
+.vz-st-table{max-height:min(48vh,460px);overflow:auto}
+.vz-st-table input{width:100%;min-width:70px;max-width:120px;box-sizing:border-box}
+.vz-st-diff{font-variant-numeric:tabular-nums;font-weight:600}
+.vz-st-diff.neg{color:#dc2626}.vz-st-diff.pos{color:#16a34a}
+.vz-st-total{margin-top:8px;font-weight:600}
+.vz-st-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.vz-st-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:6px}
+.vz-st-kpis>div{display:grid;gap:2px;padding:12px;border-radius:12px;border:1px solid var(--line);background:color-mix(in srgb,var(--ink) 3%,var(--paper))}
+.vz-st-kpis span,.vz-st-kpis small{color:var(--muted);font-size:.82rem}
+.vz-st-kpis strong{font-size:1.4rem;font-variant-numeric:tabular-nums}
