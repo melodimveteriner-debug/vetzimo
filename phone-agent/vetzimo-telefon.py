@@ -7,12 +7,13 @@
 # Kullanım:  python vetzimo-telefon.py eslestir KOD [SUNUCU]   ·   python vetzimo-telefon.py   ·   python vetzimo-telefon.py durum
 import hashlib, json, os, random, shutil, subprocess, sys, time, urllib.error, urllib.request
 
-VERSION = "1.3.3"
+VERSION = "1.3.4"
 HOME = os.environ.get("VZ_PHONE_HOME") or os.path.join(os.path.expanduser("~"), ".vetzimo-telefon")
 CONFIG = os.path.join(HOME, "config.json")
 STATE = os.path.join(HOME, "durum.json")
 OPENED = os.path.join(HOME, "acilan.txt")
 REPLIES = os.path.join(HOME, "yanitlar")
+RETRY = os.path.join(HOME, "bildirim-dene")  # "Yeniden dene" düğmesi bu dosyayı yazar; ajan beklemeden yeniden dener
 # Bildirimleri okunan uygulamalar (paket adı → kanal)
 APPS = {"com.whatsapp": "whatsapp", "com.whatsapp.w4b": "whatsapp", "com.instagram.android": "instagram", "com.instagram.lite": "instagram",
         "com.facebook.orca": "messenger", "com.facebook.mlite": "messenger", "com.facebook.katana": "messenger",
@@ -206,7 +207,7 @@ def run():
     apps_on, apps_seen = bool(state.get("apps")), set(state.get("appsSeen", []))
     # Bildirim okuma başarısız olursa her döngüde tekrar denenmez (her deneme telefonda hata bildirimi üretir):
     # 5 dk, 15 dk, 30 dk, en çok 60 dk arayla yeniden denenir; ilk hatada nasıl açılacağı bir kez bildirilir.
-    apps_fail, apps_retry = int(state.get("appsFail", 0)), float(state.get("appsRetry", 0))
+    apps_fail, apps_retry = int(state.get("appsFail", 0)), min(float(state.get("appsRetry", 0)), time.time() + 60)  # açılışta en geç 1 dk içinde dener
     while True:
         time.sleep(wait)
         inbound = []
@@ -223,6 +224,14 @@ def run():
         except Exception as e:
             current, error = [], "Gelen SMS okunamadı: " + str(e)
         apps_in = []
+        manual = False
+        if os.path.exists(RETRY):
+            try:
+                os.remove(RETRY)
+            except OSError:
+                pass
+            apps_retry, manual = 0, True
+            log("Uygulama bildirimleri hemen yeniden deneniyor (Yeniden dene).")
         if apps_on and time.time() >= apps_retry:
             try:
                 found = read_apps()
@@ -240,13 +249,15 @@ def run():
                 apps_fail, apps_retry = 0, 0
             except Exception as e:
                 apps_fail += 1
-                apps_retry = time.time() + (300, 900, 1800)[min(apps_fail - 1, 2)] if apps_fail < 4 else time.time() + 3600
+                apps_retry = time.time() + (60, 180, 600, 1800)[min(apps_fail - 1, 3)]
                 log("Uygulama bildirimleri okunamadı (" + str(apps_fail) + ". kez), " + str(int((apps_retry - time.time()) / 60)) + " dk sonra yeniden denenecek: " + str(e)[:120])
-                if apps_fail == 1:
+                if apps_fail == 1 or manual:
                     access_help()
             state["appsFail"], state["appsRetry"] = apps_fail, apps_retry
         if apps_on and apps_fail:
-            error = (error + " · " if error else "") + "Uygulama bildirimleri okunamıyor: telefonda Ayarlar › Bildirimler (veya Uygulamalar › Özel uygulama erişimi) › Bildirim erişimi › Termux:API'yi kapatıp yeniden açın."
+            error = (error + " · " if error else "") + ("Uygulama bildirimleri okunamıyor (" + str(apps_fail) + " deneme; sonraki deneme " + time.strftime("%H:%M", time.localtime(apps_retry)) + "). "
+                     "Telefonda: Ayarlar › Bildirimler › Bildirim erişimi › Termux:API'yi kapatıp açın; Ayarlar › Uygulamalar › Termux:API › Durdurmaya zorla; "
+                     "sonra telefondaki VetZimo bildiriminde 'Yeniden dene'ye dokunun.")
         if time.time() - battery_at > 300:
             last_battery, battery_at = battery(), time.time()
         opened = []
@@ -327,10 +338,11 @@ def access_help():
     """Bildirim erişimi kapalı/durdurulmuş: nasıl açılacağını tek, kalıcı bir bildirimle gösterir."""
     try:
         termux("termux-notification", "--id", "vzaccess", "--title", "VetZimo: bildirim erişimi gerekli",
-               "--content", "WhatsApp/Instagram mesajlarını aktarmak için: Ayarlar › Bildirimler › Bildirim erişimi › Termux:API'yi KAPATIP yeniden AÇIN. "
+               "--content", "WhatsApp/Instagram mesajlarını aktarmak için: Ayarlar › Bildirimler › Bildirim erişimi › Termux:API'yi KAPATIP yeniden AÇIN, ardından Uygulamalar › Termux:API › Durdurmaya zorla. Sonra 'Yeniden dene'ye dokunun. "
                "Pil ayarlarında Termux ve Termux:API için 'kısıtlama yok' ve otomatik başlatmayı açın. SMS gönderimi bundan etkilenmez.",
                "--action", "am start -a android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS",
                "--button1", "Ayarları aç", "--button1-action", "am start -a android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS",
+               "--button2", "Yeniden dene", "--button2-action", "python '" + os.path.abspath(__file__) + "' dene",
                "--alert-once", timeout=20)
     except Exception as e:
         log("Bildirim gösterilemedi: " + str(e))
@@ -447,6 +459,20 @@ if __name__ == "__main__":
         opened(args[1])
     elif args[:1] == ["yanit"] and len(args) == 2 and args[1].isdigit():
         reply_open(args[1])
+    elif args[:1] == ["dene"]:
+        # Bildirimdeki "Yeniden dene": çalışan ajana hemen denemesini söyler ve sonucu kısa mesajla gösterir.
+        with open(RETRY, "w", encoding="utf-8") as f:
+            f.write(str(int(time.time())))
+        try:
+            read_apps()
+            msg = "Bildirim erişimi çalışıyor ✓"
+        except Exception as e:
+            msg = "Hâlâ okunamıyor: erişimi kapatıp açın ve Termux:API'yi durdurmaya zorlayın"
+        try:
+            termux("termux-toast", msg, timeout=10)
+        except Exception:
+            pass
+        print(msg)
     elif args[:1] == ["durum"]:
         status()
     elif not args:
