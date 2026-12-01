@@ -99,12 +99,13 @@ export const config = {
   patients:{label:"Hastalar",singular:"Hasta",action:"Yeni hasta",description:"Hasta dosyaları, kimlik bilgileri ve klinik geçmiş.",columns:["name","species","breed","owner","protocol"],fields:[
     field("owner","Hasta sahibi","ref",{required:true,ref:"clients"}),field("name","Hasta adı","text",required),
     field("species","Tür","select",{required:true,values:["Kedi","Köpek","Kuş","Tavşan","Kemirgen","Sürüngen","Diğer"]}),field("breed","Irk"),
-    field("sex","Cinsiyet","select",{required:true,values:["Bilinmiyor","Dişi","Erkek"]}),field("birth","Doğum tarihi","date"),
+    field("sex","Cinsiyet","select",{required:true,values:["Bilinmiyor","Dişi","Erkek"]}),field("birth","Doğum tarihi","date"),field("birthAccuracy","Doğum tarihi kesinliği","select",{values:["Kesin","Tahmini"]}),
     field("color","Renk"),field("weight","Kilo (kg)","number",{min:0.001,step:0.001}),field("neutered","Kısırlaştırılmış mı?","select",{values:yesNo}),
     field("chip","Mikroçip numarası","text",{maxlength:15,pattern:"[0-9]{15}"}),field("chipDate","Çip takılma tarihi","date"),field("passport","Pasaport numarası","text",{maxlength:40}),field("chipSite","Çip Takılma Yeri","select",{values:["İki Scapula arası","Boyun Kısmına"]}),field("protocol","Protokol numarası","text",{automatic:true}),
     field("temperament","Davranış","select",{values:["Bilinmiyor","Sakin","Stresli","Saldırgan"]}),field("blood","Kan grubu"),
     field("food","Beslenme / mama"),field("marking","Ayırt edici özellik"),field("registry","Bakanlık kayıt durumu","select",{values:["Bildirilmemiş","Kayıtlı","Kontrol edilecek"]}),
-    field("warning","Kritik uyarılar","textarea",wide),field("notes","Klinik içi notlar","textarea",wide),
+    field("warning","Kritik uyarılar","textarea",wide),field("allergies","Alerjiler (ilaç, aşı, gıda · virgülle ayırın)","textarea",wide),field("chronic","Kronik hastalıklar (virgülle ayırın)","textarea",wide),field("notes","Klinik içi notlar","textarea",wide),
+    field("status","Hasta durumu","select",{values:["Aktif","Pasif"]}),field("deceased","Vefat etti mi?","select",{values:["Hayır","Evet"]}),field("deathDate","Vefat tarihi","date"),field("deathCause","Vefat nedeni"),field("deathNote","Vefat notu (yalnız klinik görür)","textarea",wide),
   ]},
   clients:{label:"Hasta Sahipleri",singular:"Müşteri",action:"Yeni Müşteri Ekle",description:"İletişim kayıtları ve her hasta sahibine bağlı dosyalar.",columns:["name","phone","email","city","group","protocol"],fields:[
     field("name","Ad soyad","text",required),field("phone","Cep telefonu · kullanıcı adı","tel",required),field("nationalId","T.C. kimlik numarası","text",{maxlength:11,pattern:"[0-9]{11}"}),field("email","E-posta","email"),

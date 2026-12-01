@@ -1626,3 +1626,19 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 .vz-w-form{display:flex;flex-wrap:wrap;align-items:end;gap:8px 12px;width:100%}.vz-w-form label{display:grid;gap:2px;font-size:.85em}.vz-w-form input{min-width:8em}
 .staff-branch{display:block;font-size:.72em;color:var(--muted,#64748b);font-weight:500}
 .vz-appt-site{display:block;font-style:normal;font-size:.72em;font-weight:600;opacity:.8;margin-top:2px}.vz-appt-br select{min-width:9em}
+/* Hasta kimliği: birleştirme ve taziye pencereleri */
+.vz-dialog{width:min(640px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--line);border-radius:18px;background:var(--paper);color:var(--ink);box-shadow:0 24px 60px rgba(0,0,0,.35)}
+.vz-dialog::backdrop{background:rgba(15,23,42,.55)}
+.vz-dialog form{display:grid;grid-template-rows:auto minmax(0,1fr);max-height:calc(100dvh - 26px)}
+.vz-dialog header{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}.vz-dialog h2{margin:0;font-size:1.1rem}
+.vz-dialog-body{overflow:auto;padding:14px 18px;display:grid;gap:12px}.vz-dialog .form-actions{display:flex;gap:8px;flex-wrap:wrap}
+.vz-merge-list{display:grid;gap:8px}.vz-merge-row{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:12px;cursor:pointer}
+.vz-merge-row span{display:grid;gap:2px;min-width:0}.vz-merge-row small{color:var(--muted);overflow-wrap:anywhere}.vz-merge-row:has(input:disabled){opacity:.6;cursor:not-allowed}
+.vz-merge-row:has(input:checked){border-color:var(--accent,#5b43c2);background:color-mix(in srgb,var(--accent,#5b43c2) 8%,var(--paper))}
+.vz-merge-tools{display:flex;gap:8px;flex-wrap:wrap;grid-column:1/-1;margin-top:4px}
+.vz-merge-history{list-style:none;margin:0;padding:0;display:grid;gap:8px}.vz-merge-history li{display:grid;gap:4px;padding:10px 12px;border:1px solid var(--line);border-radius:12px}
+.vz-merge-history small{color:var(--muted)}.vz-chip-note{margin:0}
+.vz-deceased{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:.75rem;font-weight:700;background:color-mix(in srgb,var(--ink) 10%,var(--paper));color:var(--ink)}
+.vz-pt-banner{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;margin:0 0 12px;padding:10px 14px;border-radius:12px;border:1px solid color-mix(in srgb,var(--ink) 18%,var(--line));background:color-mix(in srgb,var(--ink) 6%,var(--paper))}
+.vz-pt-banner small{color:var(--muted)}
+.vz-status-card .registration-clinical [hidden]{display:none!important}

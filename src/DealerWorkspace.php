@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 namespace VetNet\Cpanel;
+require_once __DIR__.'/PatientIdentity.php';
 require_once __DIR__ . '/ClinicChanges.php';
 
 use PDO;
@@ -218,6 +219,18 @@ final class DealerWorkspace
             if ($this->database->inTransaction()) $this->database->rollBack();
             throw $error;
         }
+    }
+
+    /** Mükerrer hasta birleştirme / geri alma / geçmiş (PatientIdentity). */
+    public function patientMerge(array $cookies, string $scope, int $now, ?object $body, string $patient): array
+    {
+        $actor = $this->actor($cookies, $now);
+        $identity = new PatientIdentity($this->database);
+        if ($body === null) return $identity->history($actor, $patient);
+        $action = $body->action ?? '';
+        if ($action === 'merge') return $identity->merge($this, $this->workspaces, $actor, $scope, $body, $now);
+        if ($action === 'undo') return $identity->undo($this, $this->workspaces, $actor, $scope, $body, $now);
+        throw new RuntimeException('İşlem geçersiz.', 422);
     }
 
     /** Kalanı indirimle kapatma: liste (GET) veya seçilenleri kapat (POST, sunucuda gerçek kalanla). */

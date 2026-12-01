@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace VetNet\Cpanel;
+require_once __DIR__.'/PatientIdentity.php';
 use PDO;
 use RuntimeException;
 
@@ -696,7 +697,7 @@ final class IdentityApi
         foreach ($state->$collection ?? [] as $row) {
             if ($row->id!==$id || $row->branch!==$dataBranch) continue;
             foreach ($state->patients ?? [] as $patient) {
-                if ($patient->id===($row->patient ?? '') && $patient->branch===$dataBranch && $patient->owner===$member['customer_id']) return $row;
+                if ($patient->id===($row->patient ?? '') && $patient->branch===$dataBranch && $patient->owner===$member['customer_id'] && !PatientIdentity::hiddenFromOwner($patient)) return $row;
             }
         }
         return null;
@@ -811,7 +812,8 @@ final class IdentityApi
         $branch=ClinicAccess::branch($state,$actor['branch_id']);
         $dataBranch=($branch->sharedWith ?? '') ?: $branch->id;
         $pets=[]; $ids=[];
-        foreach($state->patients as $pet) if($pet->branch===$dataBranch && $pet->owner===$actor['customer_id']) {
+        // Vefat eden veya birleştirilen hasta sahibine gösterilmez (klinik tüm kayıtları görmeye devam eder).
+        foreach($state->patients as $pet) if($pet->branch===$dataBranch && $pet->owner===$actor['customer_id'] && !PatientIdentity::hiddenFromOwner($pet)) {
             $pets[]=array_intersect_key((array)$pet,array_flip(['id','name','species','breed','birth','photo','sex'])); $ids[]=$pet->id;
         }
         $modules=ClinicAccess::modules($actor);

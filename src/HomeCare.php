@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace VetNet\Cpanel;
+require_once __DIR__.'/PatientIdentity.php';
 
 use PDO;
 use RuntimeException;
@@ -77,7 +78,7 @@ final class HomeCare
         $branch=$actor['role']==='dealer'?null:$this->dataBranch($state,$actor['branch_id']);
         foreach ($state->patients ?? [] as $patient) {
             if ($patient->id!==$id || ($branch!==null && $branch!==$patient->branch)) continue;
-            if ($customer && $patient->owner!==$actor['customer_id']) break;
+            if ($customer && ($patient->owner!==$actor['customer_id'] || PatientIdentity::hiddenFromOwner($patient))) break;
             if (empty($patient->owner)) break;
             return [$actor['partner_id'],$patient->id,$patient->owner,$patient->branch];
         }

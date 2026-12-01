@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 namespace VetNet\Cpanel;
+require_once __DIR__.'/PatientIdentity.php';
 require_once __DIR__ . '/ClinicChanges.php';
 require_once __DIR__ . '/ColdStorage.php';
 
@@ -239,6 +240,22 @@ final class ClinicApi
                 throw new RuntimeException('Bu sürüm kayıt silmeyi desteklemiyor.', 501);
             }
             $next->$key = $rows;
+        }
+        // Hasta kimliği: vefat → pasif; mikroçip/pasaport bayi içinde (tüm şubeler, tarayıcıda yüklü olmayanlar dahil) tekil.
+        $identity = new PatientIdentity($this->workspaces->database());
+        $priorPatients = [];
+        foreach ($original->patients ?? [] as $row) $priorPatients[$row->id] = $row;
+        $known = $priorPatients;
+        foreach ($indexed['patients'] as $pid => $row) $known[$pid] = $row;
+        foreach ($indexed['patients'] as $pid => $row) {
+            $prior = $priorPatients[$pid] ?? null;
+            if ($prior == $row) continue;
+            PatientIdentity::normalize($row, $prior);
+            foreach (['chip', 'passport'] as $field) {
+                if (PatientIdentity::chip($row->$field ?? '') === PatientIdentity::chip($prior->$field ?? '')) continue;
+                $conflict = $identity->conflicts((string)$actor['partner_id'], $row, $known, null);
+                if ($conflict !== null) throw new RuntimeException($conflict, 409);
+            }
         }
         foreach (self::LINKS as $key => $links) {
             foreach ($next->$key as $row) {

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 namespace VetNet\Cpanel;
+require_once __DIR__.'/PatientIdentity.php';
 
 use DateTimeImmutable;
 use DateTimeZone;
@@ -52,7 +53,7 @@ final class AppointmentReminders
                 $client = $kind==='customerBirthday' ? $row : ($clients[$patient ? ($patient->owner ?? '') : ($row->client ?? '')] ?? null);
                 if (!$client || $client->branch!==$row->branch) continue;
                 // Pasife alınmış hasta veya hasta sahibine otomatik hatırlatma gönderilmez.
-                if (($client->status ?? '')==='Pasif' || ($patient->status ?? '')==='Pasif') continue;
+                if (($client->status ?? '')==='Pasif' || ($patient->status ?? '')==='Pasif' || PatientIdentity::inactive($patient)) continue;
                 $phone = DealerLogin::normalizePhone($client->phone ?? '');
                 // Saat yalnız gerçek saati olan kayıtta (randevu) yazılır; aşı/takip ve doğum günü yalnız tarihtir.
                 // Şablonda {saat} ayrıca kullanılmışsa {tarih} yalnız tarih olur (saat iki kez yazılmaz).
@@ -88,7 +89,7 @@ final class AppointmentReminders
             foreach ($state->_pregnancies ?? [] as $plan) {
                 if (!empty($plan['ended'])) continue;
                 $patient=$patients[$plan['patient']] ?? null;
-                if (!$patient) continue;
+                if (!$patient || PatientIdentity::inactive($patient)) continue;
                 $branch=$branches[$patient->branch ?? ''] ?? null;
                 if (!$branch || ($branch->status ?? '')==='Pasif') continue;
                 $client=$clients[$patient->owner ?? ''] ?? null;

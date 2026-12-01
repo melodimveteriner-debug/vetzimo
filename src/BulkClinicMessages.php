@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace VetNet\Cpanel;
+require_once __DIR__.'/PatientIdentity.php';
 
 use PDO;
 use RuntimeException;
@@ -102,7 +103,7 @@ final class BulkClinicMessages
                 $phone=DealerLogin::normalizePhone($client->phone??'');
                 $result=['client'=>$client->id??'','patient'=>$patient->id??'','vaccine'=>$vaccine->id??'','name'=>$client->name??'','status'=>'skipped'];
                 if (!$client || $phone==='' || ($client->$channel??'')!=='Var' || ($viaPhone && $iys!=='0' && ($client->marketingConsent??'')!=='Var') ||
-                    (!empty($target->patient) && (!$patient || $patient->owner!==$client->id)) ||
+                    (!empty($target->patient) && (!$patient || $patient->owner!==$client->id || PatientIdentity::inactive($patient))) ||
                     (!empty($target->vaccine) && (!$vaccine || $vaccine->patient!==($patient->id??'') || ($vaccine->kind??'')!=='Aşı' ||
                     ($vaccine->status??'')==='İptal')) || isset($phones[$phone])) {
                     $results[]= $result+['reason'=>'Kayıt, kanal izni veya benzersiz telefon doğrulanamadı.'];continue;

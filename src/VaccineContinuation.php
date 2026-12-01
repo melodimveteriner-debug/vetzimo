@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace VetNet\Cpanel;
+require_once __DIR__.'/PatientIdentity.php';
 
 use DateTimeImmutable;
 use DateTimeZone;
@@ -96,7 +97,7 @@ final class VaccineContinuation
             }
             if ($planned) continue;
             $patient = $patients[$last->patient ?? ''] ?? null;
-            if (!$patient || ($patient->status ?? '') === 'Pasif' || !empty($patient->deceased)) continue;
+            if (!$patient || PatientIdentity::inactive($patient)) continue;
             // Aralık: Aşı Listesi geçerlidir (kimlik > aynı adlı tanım, hastanın türüne uygun olan önce); kayıttaki aralık yalnız listede eşleşme yoksa.
             $every = 0; $unit = '';
             $cat = $catalogById[$last->vaccine ?? ''] ?? null;

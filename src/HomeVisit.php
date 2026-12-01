@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 namespace VetNet\Cpanel;
+require_once __DIR__.'/PatientIdentity.php';
 
 use DateTimeImmutable;
 use DateTimeZone;
@@ -348,7 +349,7 @@ final class HomeVisit
                 $want=mb_strtolower(trim(self::text($post['owner_animal']??'',80)),'UTF-8');
                 $match=array_values(array_filter($pets,static function($r) use($want) {
                     $p=json_decode((string)$r['record_data'],true) ?: [];
-                    return ($p['status']??'')!=='Pasif' && empty($p['deceased']) && ($want==='' || mb_strtolower(trim((string)($p['name']??'')),'UTF-8')===$want);
+                    return ($p['status']??'')!=='Pasif' && !in_array($p['deceased']??'',['Evet',true,'1'],true) && empty($p['mergedInto']) && ($want==='' || mb_strtolower(trim((string)($p['name']??'')),'UTF-8')===$want);
                 }));
                 if (count($match)!==1) throw new RuntimeException($match?'Hasta sahibinin birden fazla hayvanı var; hayvan adını yazın.':'Bu hasta sahibinde bu adla aktif hayvan bulunamadı.',422);
                 $patient=json_decode((string)$match[0]['record_data'],true) ?: [];
