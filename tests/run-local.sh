@@ -61,6 +61,7 @@ fresh test_careplan empty; run care-plan.php env VETNET_TEST_DSN='mysql:host=127
 fresh test_sos empty; run emergency-quality.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_sos' php tests/emergency-quality.php
 fresh test_finops empty; run finance-ops.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_finops' php tests/finance-ops.php
 run market-seo.php php tests/market-seo.php
+fresh test_mverify empty; run market-verification.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_mverify' php tests/market-verification.php
 fresh test_tfa empty;      run team-2fa.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_tfa' php tests/team-2fa.php
 fresh test_debt empty;     run debt-message.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_debt' php tests/debt-message.php
 fresh test_tasks empty;    run tasks.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_tasks' php tests/tasks.php

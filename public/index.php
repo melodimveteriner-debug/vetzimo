@@ -12,7 +12,7 @@ use VetNet\Cpanel\SessionRepository;
 
 require_once dirname(__DIR__).'/src/StaffPlan.php';
 
-foreach (['AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','FamilyPhotos','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','PhoneGateway','ClientPermit','PrintTemplates','Support','DemoSeed','Commerce','Appearance','MarketSeo'] as $class) {
+foreach (['AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','FamilyPhotos','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','PhoneGateway','ClientPermit','PrintTemplates','Support','DemoSeed','Commerce','Appearance','MarketSeo'] as $class) {
     require_once dirname(__DIR__) . '/src/' . $class . '.php';
 }
 
@@ -262,6 +262,7 @@ try {
             $palette = htmlspecialchars($theme['palette'],ENT_QUOTES,'UTF-8');
             $html = preg_replace('~<html lang="tr"[^>]*>~', '<html lang="tr" data-site-palette="'.$palette.'" data-theme-lock="'.($theme['locked']?'true':'false').'" data-theme="'.($palette ?: 'classic').'">', $html, 1);
             $html = VetNet\Cpanel\MarketSeo::apply($html,$marketPath,(string)$origin,true,$marketLegal->company());
+            $html = (new VetNet\Cpanel\MarketVerification($marketDb))->apply($html);
             echo VetNet\Cpanel\UiLocale::page(marketLogin($html),$config);
             exit;
         }
@@ -305,6 +306,7 @@ try {
         $palette = htmlspecialchars($theme['palette'],ENT_QUOTES,'UTF-8');
         $html = preg_replace('~<html lang="tr"[^>]*>~', '<html lang="tr" data-site-palette="'.$palette.'" data-theme-lock="'.($theme['locked']?'true':'false').'" data-theme="'.($palette ?: 'classic').'">', $html, 1);
         $html = VetNet\Cpanel\MarketSeo::apply($html,$marketPath,(string)$origin,!empty($page['title']),$marketLegal->company());
+        $html = (new VetNet\Cpanel\MarketVerification($marketDb))->apply($html);
         echo VetNet\Cpanel\UiLocale::page(marketLogin($html),$config);
         exit;
     }
@@ -1006,6 +1008,7 @@ try {
         if ($method==='GET' && $action==='center-contact') reply((new VetNet\Cpanel\CenterContact($db,(string)($config['encryptionKey'] ?? '')))->overview());
         if ($method==='GET' && $action==='team') reply(['team'=>$center->team(),'departments'=>Center::DEPARTMENTS]);
         if ($method==='GET' && $action==='market-status') reply(['pages'=>$management->marketStatus()]);
+        if ($method==='GET' && $action==='market-verification') reply(['settings'=>(new VetNet\Cpanel\MarketVerification($db))->settings()]);
         if ($method==='GET' && $action==='demo-auto') reply((new VetNet\Cpanel\DemoAuto($db,(string)$config['rateSecret']))->overview()+['plans'=>array_values(array_map(static fn($p)=>['id'=>$p['id'],'name'=>$p['name']],$commerce->catalog()))]);
         $notifications=new VetNet\Cpanel\Notifications($db,$config['encryptionKey'] ?? '');
         if ($method==='GET' && $action==='notifications') reply($notifications->settings());
@@ -1096,6 +1099,11 @@ try {
                 reply(['ok'=>true]);
             }
             if ($action==='team') reply($center->teamAction($actor,$body,$now)+['departments'=>Center::DEPARTMENTS]);
+            if ($action==='market-verification') {
+                $result=(new VetNet\Cpanel\MarketVerification($db))->save($body,$now);
+                $center->audit($actor['account_id'],'market.verification.updated');
+                reply(['settings'=>$result]);
+            }
             if ($action==='demo-auto') {
                 $result=(new VetNet\Cpanel\DemoAuto($db,(string)$config['rateSecret']))->saveSettings($body,$commerce);
                 $center->audit($actor['account_id'],'demo.auto.updated');

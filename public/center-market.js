@@ -16,12 +16,12 @@ const PLATFORM = {android: "Android", ios: "iOS", windows: "Windows", macos: "ma
 
 export async function mountMarketStudio(root, {call, url, params}) {
   if (!document.querySelector(`link[href="${STYLE}"]`)) document.head.append(Object.assign(document.createElement("link"), {rel: "stylesheet", href: STYLE}));
-  const section = ["sayfalar", "indirmeler", "demo"].includes(params.get("bolum")) ? params.get("bolum") : "sayfalar";
+  const section = ["sayfalar", "indirmeler", "demo", "dogrulama"].includes(params.get("bolum")) ? params.get("bolum") : "sayfalar";
   const shell = h("div", "mk");
   const head = h("header", "mk-head");
   head.append(h("div", "", null), h("nav", "mk-tabs"));
   head.firstChild.append(h("h2", "", "Satış Sitesi Stüdyosu"), h("p", "mk-muted", "Satış sitesindeki tüm sayfaların metinleri, arama motoru bilgileri, uygulama indirmeleri ve otomatik demo tek yerde."));
-  for (const [key, label] of [["sayfalar", "Sayfalar ve içerik"], ["indirmeler", "Uygulama indirmeleri"], ["demo", "Otomatik demo"]]) {
+  for (const [key, label] of [["sayfalar", "Sayfalar ve içerik"], ["indirmeler", "Uygulama indirmeleri"], ["demo", "Otomatik demo"], ["dogrulama", "Arama motoru doğrulama"]]) {
     const a = h("a", "mk-tab", label, {href: url("site", {bolum: key})});
     if (key === section) a.setAttribute("aria-current", "page");
     head.lastChild.append(a);
@@ -32,6 +32,7 @@ export async function mountMarketStudio(root, {call, url, params}) {
   try {
     if (section === "indirmeler") await downloads(body, call);
     else if (section === "demo") await demoAuto(body, call);
+    else if (section === "dogrulama") await verification(body, call);
     else await pages(body, {call, url, params});
   } catch (e) { body.replaceChildren(h("p", "mk-error", e.message)); }
 }
@@ -400,4 +401,50 @@ async function demoAuto(body, call) {
     body.replaceChildren(cols, recent);
   };
   draw(await call("demo-auto"));
+}
+
+// ───────────────────────────── Arama motoru doğrulama ─────────────────────────────
+const ENGINES = [
+  ["google", "Google Search Console", "google-site-verification", "Search Console › Mülk ekle › URL ön eki › Diğer doğrulama yöntemleri › HTML etiketi. Verilen etiketin tamamını veya yalnız content değerini yapıştırın.", "https://search.google.com/search-console"],
+  ["yandex", "Yandex Webmaster", "yandex-verification", "Yandex Webmaster › Site ekle › Meta etiketi. Verilen etiketin tamamını veya yalnız content değerini yapıştırın.", "https://webmaster.yandex.com/"],
+];
+async function verification(body, call) {
+  const draw = data => {
+    const s = data.settings;
+    const card = h("form", "mk-card mk-demo", null, {noValidate: true});
+    const inputs = {};
+    const msg = h("p", "mk-status", "", {role: "status"});
+    const save = h("button", "mk-btn primary", "Kaydet", {type: "submit"});
+    const active = ENGINES.filter(([k]) => s[k]).map(([, n]) => n);
+    card.append(h("h3", "", "Arama motoru doğrulama"),
+      h("p", "mk-state " + (active.length ? "ok" : "warn"), active.length ? `Etkin: ${active.join(" ve ")} doğrulama etiketi tüm satış sayfalarında yayında.` : "Henüz doğrulama kodu girilmedi."));
+    for (const [k, name, meta, note, link] of ENGINES) {
+      const input = h("input", "mk-input", null, {type: "text", value: s[k] || "", spellcheck: false, autocomplete: "off", placeholder: `<meta name="${meta}" content="…">`, maxLength: 400, name: k});
+      inputs[k] = input;
+      const l = h("label", "mk-label");
+      const help = h("small", "mk-muted", note + " ");
+      help.append(h("a", "", "Paneli aç ↗", {href: link, target: "_blank", rel: "noopener noreferrer"}));
+      l.append(h("span", "", name), input, help);
+      card.append(l);
+    }
+    if (s.updated_at) card.append(h("small", "mk-muted", "Son güncelleme: " + when(s.updated_at)));
+    card.append(msg, save);
+    card.addEventListener("submit", async e => {
+      e.preventDefault(); save.disabled = true; msg.textContent = "Kaydediliyor…";
+      try { const r = await call("market-verification", {google: inputs.google.value, yandex: inputs.yandex.value}); draw(r); body.querySelector(".mk-status").textContent = "Kaydedildi. Etiketler satış sitesinde yayında."; }
+      catch (er) { msg.textContent = er.message; save.disabled = false; }
+    });
+    const how = h("section", "mk-card");
+    how.append(h("h3", "", "Nasıl çalışır?"));
+    const ol = h("ol", "mk-list");
+    for (const t of ["Google Search Console veya Yandex Webmaster’da sitenizi ekleyin ve doğrulama yöntemi olarak “HTML etiketi / Meta etiketi” seçin.",
+      "Verilen etiketi buraya yapıştırıp kaydedin; etiket ana sayfa dahil tüm satış sayfalarının başlığına hemen eklenir.",
+      "Arama motoru panelinde “Doğrula” düğmesine basın. Doğrulama sürdükçe kodu silmeyin.",
+      "Ardından site haritasını gönderin: " + location.origin + "/sitemap.xml",
+      "Kodu silip kaydederseniz etiket sitelerden kaldırılır."]) ol.append(h("li", "", t));
+    how.append(ol);
+    const cols = h("div", "mk-cols"); cols.append(card, how);
+    body.replaceChildren(cols);
+  };
+  draw(await call("market-verification"));
 }
