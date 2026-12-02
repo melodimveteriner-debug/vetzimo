@@ -61,6 +61,9 @@ $res=$auto->verify((object)['reference'=>$lead,'code'=>$code,'agreement'=>(objec
 ok(str_starts_with($res['activation'],'/app#aktivasyon/') && $res['days']===14,'Demo açılmadı: '.json_encode($res));
 $sub=$db->query("SELECT s.kind,s.starts_on,s.ends_on FROM clinic_subscription s JOIN demo_verification v ON v.partner_id=s.partner_id WHERE v.lead_id='$lead'")->fetch();
 ok($sub && $sub['kind']==='trial' && intdiv(strtotime($sub['ends_on'])-strtotime($sub['starts_on']),86400)===13,'Demo dönemi 14 gün değil: '.json_encode($sub));
+$autoPartner=(string)$db->query("SELECT partner_id FROM demo_verification WHERE lead_id='$lead'")->fetchColumn();
+$autoState=(new VetNet\Cpanel\WorkspaceRepository($db))->load('partner:'.$autoPartner)['state'];
+ok(is_object($autoState) && VetNet\Cpanel\DemoSeed::isSeeded($autoState) && count($autoState->patients ?? [])===12,'Otomatik demoya örnek klinik verisi eklenmedi');
 ok((int)$db->query("SELECT COUNT(*) FROM dealer_agreement a JOIN demo_verification v ON v.partner_id=a.partner_id WHERE v.lead_id='$lead'")->fetchColumn()===1,'Sözleşme imzası kaydedilmedi');
 ok($db->query("SELECT stage FROM clinic_lead WHERE id='$lead'")->fetchColumn()==='won','Başvuru kazanıldı olmadı');
 try { $auto->verify((object)['reference'=>$lead,'code'=>$code],new Center($db,[]),new Commerce($db),'1.1.1.1','ua',$now); ok(false,'Demo ikinci kez açıldı'); }

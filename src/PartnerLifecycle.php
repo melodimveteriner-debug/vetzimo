@@ -92,6 +92,28 @@ final class PartnerLifecycle
     }
 
     /**
+     * Zamanlanmış görev (cron) olmadan da süre bitimi, örnek veri silme/ekleme ve saklama süresi dolan hesapların silinmesi
+     * çalışsın: herhangi bir istekte en fazla saatte bir, yanıt gönderildikten sonra arka planda sweep() çalıştırılır.
+     * Aynı anda gelen isteklerden yalnız biri çalıştırır (koşullu güncelleme).
+     */
+    public static function sweepIfDue(PDO $db, int $now, int $every = 3600): bool
+    {
+        $id = '0000000000000000000000000000c002';
+        try {
+            $db->prepare("INSERT IGNORE INTO center_management(id,kind,payload,updated_at) VALUES (?,'lifecycle_sweep','{}','2000-01-01 00:00:00')")->execute([$id]);
+            $claim = $db->prepare("UPDATE center_management SET payload='{}',updated_at=FROM_UNIXTIME(?) WHERE id=? AND kind='lifecycle_sweep' AND updated_at<=FROM_UNIXTIME(?)");
+            $claim->execute([$now, $id, $now - $every]);
+            if ($claim->rowCount() !== 1) return false;
+        } catch (\PDOException) { return false; }
+        register_shutdown_function(static function () use ($db, $now): void {
+            if (function_exists('litespeed_finish_request')) @litespeed_finish_request();
+            elseif (function_exists('fastcgi_finish_request')) @fastcgi_finish_request();
+            try { (new self($db))->sweep($now, 5); } catch (\Throwable $e) { error_log('VetZimo lifecycle sweep: '.get_class($e)); }
+        });
+        return true;
+    }
+
+    /**
      * Süre bitişi kuralı:
      * 1) Abonelik/demo süresi biten bayinin girişi hemen kapanır, açık oturumları sonlanır (veriler korunur).
      * 2) Veriler bitişten sonra 30 gün saklanır; bu sürede yenileme yapılırsa hesap kendiliğinden yeniden açılır.

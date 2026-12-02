@@ -2066,6 +2066,11 @@ try {
     }
     if ($path === '/api/workspace' && $method === 'GET') {
         $actor=$workspaces->actor($_COOKIE,$now);
+        // Demo: örnek klinik verisi henüz eklenmemişse uygulama açılırken eklenir (cron gerekmez). Süre bitimi/silme saatlik arka plan.
+        if (!empty($actor['partner_id']) && ($actor['role'] ?? '')!=='customer') {
+            try { VetNet\Cpanel\DemoSeed::ensureActive($db,(string)$actor['partner_id'],$now); } catch (\Throwable $e) { error_log('VetZimo demo seed open: '.get_class($e)); }
+        }
+        VetNet\Cpanel\PartnerLifecycle::sweepIfDue($db,$now);
         $session=static function(?object $visible) use($actor,$db,$appearance,$config): array {
             $branches=$actor['role']==='dealer' ? ($visible->branches??[]) :
                 (new VetNet\Cpanel\WorkspaceRepository($db))->branches('partner:'.$actor['partner_id']);

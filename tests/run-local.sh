@@ -51,6 +51,7 @@ fresh test_staff empty;    run staff-booking.php env VETNET_TEST_DSN='mysql:host
 fresh test_surgery empty;  run surgery.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_surgery' php tests/surgery.php
 fresh test_icu empty;      run icu.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_icu' php tests/icu.php
 fresh test_demoseed empty; run demo-seed.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_demoseed' php tests/demo-seed.php
+fresh test_demolife empty; run demo-lifecycle.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_demolife' php tests/demo-lifecycle.php
 fresh test_consent empty;  run consent.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_consent' php tests/consent.php
 fresh test_pid empty; run patient-identity.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_pid' php tests/patient-identity.php
 fresh test_drug empty; run drug-safety.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_drug' php tests/drug-safety.php

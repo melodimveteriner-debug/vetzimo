@@ -156,6 +156,27 @@ final class DemoSeed
         return 0;
     }
 
+    /**
+     * Bayi uygulamayı açtığında (çalışma alanı okunurken): bugün etkin demo (deneme) dönemi varsa, ücretli/atanmış dönemi
+     * yoksa ve örnek veri henüz eklenmemişse hemen ekler. Demo olmayan klinikte tek küçük sorgu çalışır.
+     * Günlük görev (cron) kurulmamış sunucularda da mevcut demoların örnek veriyi alması bunu sağlar.
+     */
+    public static function ensureActive(PDO $db, string $partner, int $now): bool
+    {
+        if (!preg_match('/\A[a-f0-9]{32}\z/', $partner)) return false;
+        $today = self::today($now);
+        $q = $db->prepare("SELECT 1 FROM clinic_subscription s WHERE s.partner_id=? AND s.kind='trial' AND s.starts_on<=? AND s.ends_on>=?
+            AND NOT EXISTS (SELECT 1 FROM clinic_subscription x WHERE x.partner_id=s.partner_id AND x.kind IN ('paid','assigned')) LIMIT 1");
+        $q->execute([$partner, $today, $today]);
+        if (!$q->fetchColumn()) return false;
+        // Hızlı yol: çalışma alanı üst bilgisindeki tercihlerde işaret varsa kayıtlar yüklenmez.
+        $m = $db->prepare('SELECT payload FROM clinic_workspace WHERE user_id=?');
+        $m->execute(['partner:'.$partner]);
+        $meta = json_decode((string)$m->fetchColumn());
+        if (is_object($meta) && ($meta->preferences->demoSeeded ?? '') !== '') return false;
+        return (new self($db))->apply(new WorkspaceRepository($db), $partner, $now);
+    }
+
     /** Bugün etkin bir deneme dönemi olan ve ücretli/atanmış dönemi bulunmayan bayilere örnek veriyi ekler (bir kez). */
     public static function backfill(PDO $db, int $now, int $limit = 200): int
     {
