@@ -12,7 +12,7 @@ use VetNet\Cpanel\SessionRepository;
 
 require_once dirname(__DIR__).'/src/StaffPlan.php';
 
-foreach (['AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','FamilyPhotos','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','PhoneGateway','ClientPermit','PrintTemplates','Support','DemoSeed','Commerce','Appearance','MarketSeo'] as $class) {
+foreach (['AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','FamilyPhotos','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','PhoneGateway','ClientPermit','PrintTemplates','Support','DemoSeed','Commerce','Appearance','MarketSeo'] as $class) {
     require_once dirname(__DIR__) . '/src/' . $class . '.php';
 }
 
@@ -1018,6 +1018,7 @@ try {
         if ($method==='GET' && $action==='center-contact') reply((new VetNet\Cpanel\CenterContact($db,(string)($config['encryptionKey'] ?? '')))->overview());
         if ($method==='GET' && $action==='team') reply(['team'=>$center->team(),'departments'=>Center::DEPARTMENTS]);
         if ($method==='GET' && $action==='market-status') reply(['pages'=>$management->marketStatus()]);
+        if ($method==='GET' && $action==='server-errors') reply(['errors'=>VetNet\Cpanel\ServerErrors::recent($db)]);
         if ($method==='GET' && $action==='demo-seed') reply(['partners'=>VetNet\Cpanel\DemoSeed::overview($db,$now)]);
         if ($method==='GET' && $action==='market-verification') reply(['settings'=>(new VetNet\Cpanel\MarketVerification($db))->settings()]);
         if ($method==='GET' && $action==='demo-auto') reply((new VetNet\Cpanel\DemoAuto($db,(string)$config['rateSecret']))->overview()+['plans'=>array_values(array_map(static fn($p)=>['id'=>$p['id'],'name'=>$p['name']],$commerce->catalog()))]);
@@ -2230,10 +2231,12 @@ try {
         reply(['error'=>$error->getMessage()], $code);
     }
     error_log(get_class($error));
+    $errorRef=VetNet\Cpanel\ServerErrors::record(isset($db) && $db instanceof PDO ? $db : null,$error,(string)($_SERVER['REQUEST_URI'] ?? ''));
     if (wantsPage() && !headers_sent()) oopsPage(500, '');
-    reply(['error'=>'Sunucu isteği tamamlayamadı.'], 500);
+    reply(['error'=>'Sunucu isteği tamamlayamadı (hata kodu '.$errorRef.').','ref'=>$errorRef], 500);
 } catch (Throwable $error) {
     error_log(get_class($error));
+    $errorRef=VetNet\Cpanel\ServerErrors::record(isset($db) && $db instanceof PDO ? $db : null,$error,(string)($_SERVER['REQUEST_URI'] ?? ''));
     if (wantsPage() && !headers_sent()) oopsPage(500, '');
-    reply(['error'=>'Sunucu isteği tamamlayamadı.'], 500);
+    reply(['error'=>'Sunucu isteği tamamlayamadı (hata kodu '.$errorRef.').','ref'=>$errorRef], 500);
 }

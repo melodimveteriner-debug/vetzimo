@@ -826,6 +826,12 @@ export async function mountCenterSuite(ui,session){
   const parts=[summary,table(['Durum','Kontrol','Değer','Öneri'],data.checks.map(row=>[badge(row.level),row.label,row.value,row.advice]))];
   if(data.clinics.length)parts.push(el('h3','Büyüyen klinikler'),table(['Klinik','Kayıt','Arşiv'],data.clinics.map(row=>[row.name,Number(row.records).toLocaleString('tr-TR'),row.archive?'Açık':'Gerekmiyor'])));
   if(data.outbound.length)parts.push(el('h3','Bu saatteki gönderimler'),table(['Gönderen','Kanal','Adet'],data.outbound.map(row=>[String(row.scope).slice(0,8),row.channel==='smtp'?'E-posta':'WhatsApp',row.sent])));
+  try{
+   const {errors}=await call('server-errors');
+   parts.push(el('h3','Son sunucu hataları'));
+   if(!errors.length)parts.push(el('p','Kayıtlı sunucu hatası yok.',{className:'muted'}));
+   else parts.push(table(['Zaman','Kod','Adres','Hata','Yer'],errors.map(e=>[new Date(e.at*1000).toLocaleString('tr-TR'),e.ref,e.path,e.type+': '+e.message,e.where+' · PHP '+e.php])));
+  }catch{}
   parts.push(button('Yenile',health));
   content.replaceChildren(...parts);
  }
@@ -835,7 +841,7 @@ export async function mountCenterSuite(ui,session){
  }
  async function marketEditor(){
   // Satış Sitesi Stüdyosu: sayfalar (canlı önizleme, SEO, ek bölüm), uygulama indirmeleri ve QR, otomatik demo.
-  const module=await import('./center-market.js?v=5');
+  const module=await import('./center-market.js?v=6');
   await module.mountMarketStudio(content,{call,url,params});
  }
  async function notifications(){
@@ -1210,5 +1216,16 @@ export async function mountCenterSuite(ui,session){
   drawPick();sig();content.append(form);
  }
  async function audit(){const {events}=await call('audit');content.replaceChildren(el('h2','Son 100 yönetim işlemi'),paginate(events,rows=>table(['Tarih','İşlem','Hedef'],rows.map(e=>[e.created_at,e.action,e.target_id]))));}
- await tab[2]();
+ // Sayfa yüklenirken hata olursa boş ekran yerine mesaj, hata kodu ve yeniden deneme gösterilir.
+ const runTab=async()=>{
+  try{await tab[2]();}
+  catch(error){
+   const box=el('div','',{className:'center-load-error'});
+   box.append(el('h3',tab[1]+' açılamadı'),el('p',error?.message||String(error)),
+    el('p','Sorun sürerse Sistem ve güvenlik › Sistem Sağlığı sayfasındaki “Son sunucu hataları” listesinde ayrıntı görünür.',{className:'muted'}));
+   const again=el('button','Yeniden dene',{type:'button'});again.addEventListener('click',()=>{content.replaceChildren(el('p','Yükleniyor…'));runTab();});
+   box.append(again);content.replaceChildren(box);
+  }
+ };
+ await runTab();
 }

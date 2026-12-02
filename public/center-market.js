@@ -34,7 +34,11 @@ export async function mountMarketStudio(root, {call, url, params}) {
     else if (section === "demo") await demoAuto(body, call);
     else if (section === "dogrulama") await verification(body, call);
     else await pages(body, {call, url, params});
-  } catch (e) { body.replaceChildren(h("p", "mk-error", e.message)); }
+  } catch (e) {
+    const again = h("button", "mk-btn", "Yeniden dene", {type: "button"});
+    again.addEventListener("click", () => mountMarketStudio(root, {call, url, params}));
+    body.replaceChildren(h("p", "mk-error", e.message), again);
+  }
 }
 
 // ───────────────────────────── Sayfalar ─────────────────────────────
