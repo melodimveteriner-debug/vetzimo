@@ -40,6 +40,7 @@ fresh test_taskalert empty; run task-alerts.php env VETNET_TEST_DSN='mysql:host=
 fresh test_triage empty;  run homecare-triage.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_triage' php tests/homecare-triage.php
 command -v node >/dev/null && run homecare-triage.mjs node tests/homecare-triage.mjs
 command -v node >/dev/null && run xray-rules.mjs node tests/xray-rules.mjs
+command -v node >/dev/null && run dental-chart.mjs node tests/dental-chart.mjs
 command -v node >/dev/null && run voice-clinical.mjs node tests/voice-clinical.mjs
 command -v node >/dev/null && run device-parsers.mjs node tests/device-parsers.mjs
 command -v node >/dev/null && run device-agent.mjs node tests/device-agent.mjs
