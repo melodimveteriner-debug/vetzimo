@@ -1852,3 +1852,22 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 @media (max-width:860px){.vzd{grid-template-columns:1fr}.vzd-svg{max-height:none}.vzd-side{display:contents}.vzd-hint{order:0}.vzd-modes{order:1;position:sticky;top:-1px;z-index:4;display:flex;overflow-x:auto;scrollbar-width:none;padding:6px 2px;margin:0 -2px;background:var(--paper)}.vzd-modes::-webkit-scrollbar{display:none}.vzd-mode{flex:none;white-space:nowrap}.vzd-stage{order:2}.vzd-legend,.vzd-health,.vzd-sum,.vzd-note,.vzd-side>.form-actions{order:3}}
 @media (max-width:480px){.vzd-top{justify-content:center}.vzd-stage{padding:8px}}
 @media (prefers-reduced-motion:reduce){.vzd-svg,.vzd-tooth{animation:none}}
+
+/* Üst menü (masaüstü): tüm ana başlıklar tek sırada, ekrana sığacak kadar küçültülmüş */
+@media (min-width:1050px){
+  .top-menu #sidebar{flex-wrap:nowrap;align-items:center;gap:8px;padding:5px 14px}
+  .top-menu #nav{display:flex;flex-wrap:nowrap;align-items:center;gap:3px;min-width:0;flex:1}
+  .top-menu #nav .nav-section{display:flex;flex-wrap:nowrap;gap:3px;margin:0}
+  .top-menu #nav .nav-group{flex:0 1 auto;min-width:0}
+  .top-menu .nav-item{white-space:nowrap;gap:5px;padding:5px 8px;min-height:32px;font-size:clamp(11.5px,.86vw,14px)}
+  .top-menu .nav-item svg{width:15px;height:15px;flex:none}
+}
+@media (min-width:1050px) and (max-width:1365px){
+  .top-menu .nav-item{padding:5px 6px;gap:4px}
+  .top-menu .nav-item svg{width:13px;height:13px}
+}
+@media (min-width:1050px) and (max-width:1279px){
+  .top-menu #sidebar{padding-inline:8px;gap:6px}
+  .top-menu .nav-item{padding:5px;font-size:12px}
+  .top-menu .nav-item svg{display:none}
+}
