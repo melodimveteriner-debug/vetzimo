@@ -44,7 +44,25 @@ final class SiteLegal
     ];
     public const DEFAULT_DATE = '2026-11-24';
     /** Varsayılan metni sonradan güncellenen belgeler: [tarih, sürüm] (süre bitişi, 30 gün saklama ve yedek maddesi). */
-    private const DEFAULT_REVISIONS = ['kullanim-sozlesmesi' => ['2026-11-26', 2], 'kullanim-sartlari' => ['2026-11-26', 2], 'kvkk-aydinlatma' => ['2026-11-26', 2]];
+    private const DEFAULT_REVISIONS = ['kullanim-sozlesmesi' => ['2026-11-26', 2], 'kullanim-sartlari' => ['2026-11-26', 2], 'kvkk-aydinlatma' => ['2026-11-26', 2],
+        // Klinik metinleri mevzuata göre kapsamlı yenilendi (KVKK m.4-14 ve 7499 sayılı değişiklik, 6563, 6502, TBK/TTK/VUK saklama süreleri, çerez rehberi).
+        'klinik-kvkk-aydinlatma' => ['2026-12-02', 2], 'klinik-acik-riza' => ['2026-12-02', 2], 'klinik-gizlilik-politikasi' => ['2026-12-02', 2],
+        'klinik-cerez-politikasi' => ['2026-12-02', 2], 'klinik-kullanim-kosullari' => ['2026-12-02', 2]];
+    /** Önceki varsayılan metinlerin özetleri: kayıtlı kopya bunlardan biriyle birebir aynıysa (hiç düzenlenmemişse) güncel varsayılan gösterilir. */
+    private const SUPERSEDED = [
+        'klinik-kvkk-aydinlatma' => ['5ec4d793267b0793020b33ba4f22a2faf19043774a3047363c156533179fc860'],
+        'klinik-acik-riza' => ['b7ce75a4995abbdd603100082e3726262ce443ba39f9e8b0d8d069ae8c7a9ad8'],
+        'klinik-gizlilik-politikasi' => ['ec584bebc6672aa2cab10c36fdb28ba2b6c0caba909fba9ba8482956991a14d5'],
+        'klinik-cerez-politikasi' => ['96b0881e15871c56b994faffc91760f1c1882c4eccf32900d4fd7df9858d7e7f'],
+        'klinik-kullanim-kosullari' => ['98a66ffb642a0a2731ef22c24c536220ee0e2c1b45a2f73780b87697d4871fff'],
+    ];
+
+    /** Kayıtlı metin, önceki bir varsayılan metnin değiştirilmemiş kopyası mı? */
+    public static function superseded(string $slug, string $body): bool
+    {
+        $hash = hash('sha256', trim(str_replace("\r\n", "\n", $body)));
+        return in_array($hash, self::SUPERSEDED[$slug] ?? [], true);
+    }
     private const MONTHS = ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
 
     public function __construct(private PDO $db) {}
@@ -115,7 +133,7 @@ final class SiteLegal
             $q->execute([$slug]);
             $row = $q->fetch(PDO::FETCH_ASSOC);
         } catch (\PDOException) { $row = false; }
-        if (!$row) return self::defaults($slug);
+        if (!$row || self::superseded($slug, (string)$row['body'])) return self::defaults($slug);
         $row['version'] = (int)$row['version'];
         $row['stored'] = true;
         return $row;
@@ -187,8 +205,8 @@ final class SiteLegal
                 // İlk kayıtta varsayılan metni 1. sürüm olarak geçmişe yazar; böylece yayımlanmış ilk metin kaybolmaz.
                 $base = self::defaults($slug);
                 $this->db->prepare('INSERT INTO site_legal_revision (slug,version,title,summary,body,effective_on,note,created_at,created_by) VALUES (?,?,?,?,?,?,?,?,?)')
-                    ->execute([$slug, 1, $base['title'], $base['summary'], $base['body'], $base['effective_on'], 'İlk yayın', $stamp, 'Sistem']);
-                $current = 1;
+                    ->execute([$slug, $base['version'], $base['title'], $base['summary'], $base['body'], $base['effective_on'], $base['version'] > 1 ? 'Varsayılan metin' : 'İlk yayın', $stamp, 'Sistem']);
+                $current = $base['version'];
             }
             $expected = $input->version ?? null;
             if ($expected !== null && (int)$expected !== (int)$current) throw new RuntimeException('Bu metin siz düzenlerken başka biri tarafından güncellendi. Sayfayı yenileyip tekrar deneyin.', 409);

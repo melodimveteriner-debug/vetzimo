@@ -1,27 +1,36 @@
 # Açık Rıza ve İletişim İzni Metni
-> {klinik} tarafından size hangi kanallardan ve hangi amaçlarla ileti gönderilebileceğini açıklar. Her izin ayrı ayrı ve özgür iradenizle verilir; izin vermemeniz klinik hizmeti almanıza engel değildir.
+> Bu metin, 6698 sayılı Kişisel Verilerin Korunması Kanunu ("KVKK") m.3, m.5/1 ve m.9 ile 6563 sayılı Elektronik Ticaretin Düzenlenmesi Hakkında Kanun m.6 ve Ticari İletişim ve Ticari Elektronik İletiler Hakkında Yönetmelik uyarınca, {klinik} tarafından hangi işlemler için ayrıca izninizin istendiğini açıklar. Her izin ayrı ayrı, belirli bir konuya ilişkin, bilgilendirilmeye dayanan ve özgür iradenizle verilir. İzin vermemeniz klinik hizmetini almanıza engel değildir.
 
-## 1. Bu onay neyi kapsar?
-KVKK Aydınlatma Metni'nde açıklanan bilgilendirmeye ek olarak, aşağıdaki işlemler yalnızca **açık rızanıza** ve **ticari elektronik ileti onayınıza** dayanır:
-- **SMS ile bilgilendirme ve hatırlatma:** randevu, aşı, kontrol ve tedavi hatırlatmaları; sonuç ve teslim bildirimleri.
-- **WhatsApp ile bilgilendirme ve hatırlatma:** aynı içeriklerin WhatsApp üzerinden iletilmesi. Bu durumda iletiler WhatsApp altyapısı üzerinden, yurt dışındaki sunucular aracılığıyla iletilebilir.
-- **E-posta ile bilgilendirme ve hatırlatma.**
-- **Kampanya, indirim ve tanıtım iletileri:** 6563 sayılı Elektronik Ticaretin Düzenlenmesi Hakkında Kanun ve Ticari İletişim ve Ticari Elektronik İletiler Hakkında Yönetmelik kapsamındaki ticari elektronik iletiler.
+## 1. İzin gerektirmeyen bilgilendirmeler
+Aldığınız hizmete ilişkin randevu, aşı, kontrol, tahlil sonucu, ameliyat ve yatış bilgilendirmeleri ile ödeme ve borç hatırlatmaları, sözleşmenin ifası ve kliniğin meşru menfaati kapsamında (KVKK m.5/2-c ve f) gönderilir. Bu iletiler reklam veya tanıtım içermez ve ticari elektronik ileti sayılmaz. Hangi kanaldan (SMS, WhatsApp, e-posta) almak istediğinizi kliniğe bildirebilir, dilediğiniz zaman değiştirebilirsiniz.
 
-## 2. İletiyi kim gönderir?
-İletiler **{klinik}** adına ve kliniğin kendi iletişim kanallarından (kliniğin telefon hattı, WhatsApp hesabı ve e-posta adresi) gönderilir. Göndericinin kimliği ve iletişim bilgileri her iletide yer alır.
+## 2. Ayrıca izninize bağlı işlemler
+Aşağıdaki işlemlerin her biri için **ayrı ayrı** onay verebilir veya reddedebilirsiniz:
+- **Ticari elektronik ileti onayı (SMS / WhatsApp / e-posta):** kampanya, indirim, yeni hizmet, check-up paketi, doğum günü ve özel gün kutlama gibi tanıtım ve pazarlama amaçlı iletiler. Onayınız, 6563 sayılı Kanun ve Yönetmelik uyarınca kanal bazında İleti Yönetim Sistemi'ne (İYS) kaydedilir.
+- **WhatsApp kanalının kullanılması ve yurt dışına aktarım:** WhatsApp, sunucuları yurt dışında bulunan bir hizmettir. Bu kanalı seçmeniz hâlinde telefon numaranız ve ileti içeriği WhatsApp altyapısında işlenir. Bu aktarım için uygunluk kararı veya uygun güvence bulunmadığından, KVKK m.9/6-a uyarınca açık rızanız istenir. **Olası riskler:** ilgili ülkede Türkiye'deki koruma düzeyine eşdeğer bir koruma bulunmayabilir; hizmet sağlayıcının kendi gizlilik koşulları uygulanır ve kişisel verilerinize ilişkin haklarınızı o ülkede kullanmanız güçleşebilir. Rıza vermezseniz iletiler SMS, telefon veya e-posta ile gönderilir.
+- **Fotoğrafların web sitesinde ve sosyal medyada yayımlanması:** paylaştığınız aile ve anı fotoğraflarının, adınız veya soyadınızla birlikte kliniğin web sitesinde ya da sosyal medya hesaplarında yayımlanması. Bu izin aynı zamanda 4721 sayılı Türk Medeni Kanunu m.24 kapsamındaki kişilik hakkınıza ilişkin onayınızdır.
+- **Memnuniyet anketi ve değerlendirme daveti:** hizmet sonrası değerlendirme bağlantısı veya kısa anket gönderilmesi.
+
+## 3. İletiyi kim gönderir?
+İletiler **{klinik}** adına ve kliniğin kendi iletişim kanallarından gönderilir. Her ticari iletide kliniğin kimliği, iletişim bilgisi ve ücretsiz ret yolu yer alır.
 - Klinik telefonu: {telefon}
 - Klinik e-postası: {eposta}
 
-## 3. Onayınızı nasıl geri alabilirsiniz?
-İzinlerinizi dilediğiniz zaman, ücretsiz olarak ve gerekçe göstermeden geri alabilirsiniz:
-- Kliniği arayarak veya klinikte sözlü/yazılı talep ederek,
-- {eposta} adresine e-posta göndererek,
-- Ticari iletilerde iletide yer alan ret bağlantısını veya ret talimatını kullanarak.
-Ret talebiniz en geç 3 iş günü içinde işleme alınır. Geri alma, geri almadan önceki işlemlerin hukuka uygunluğunu etkilemez.
+## 4. İzninizi nasıl geri alabilirsiniz?
+İzinlerinizi dilediğiniz zaman, ücretsiz olarak ve gerekçe göstermeden, ileriye etkili şekilde geri alabilirsiniz:
+- Ticari iletilerdeki ret bağlantısını veya ret talimatını kullanarak,
+- İleti Yönetim Sistemi (İYS) üzerinden (iys.org.tr veya mobil uygulaması),
+- Kliniği arayarak, klinikte sözlü veya yazılı talep ederek,
+- Hasta sahibi portalındaki iletişim tercihlerinden,
+- E-posta göndererek: {eposta}
 
-## 4. İzin vermezseniz
-Klinik hizmeti almaya devam edersiniz. Ancak hatırlatma ve bilgilendirme iletileri gönderilemeyeceği için aşı ve kontrol tarihlerini kendiniz takip etmeniz gerekir.
+Ticari ileti retleri, Yönetmelik uyarınca en geç **3 iş günü** içinde işleme alınır ve İYS'ye kaydedilir. Yayımlanan fotoğraflara ilişkin izninizi geri aldığınızda fotoğraflar yayından derhâl kaldırılır. Geri alma, geri almadan önce izne dayanılarak yapılmış işlemlerin hukuka uygunluğunu etkilemez.
 
-## 5. Sorumluluk ve iletişim
-> Bu onay metni **{klinik}** tarafından yayımlanmıştır. İletilerin gönderilmesi, içeriği, zamanı ve sıklığı ile İleti Yönetim Sistemi'ne (İYS) ilişkin yükümlülükler {klinik}'in sorumluluğundadır. Vetzimo.com yalnızca yazılım altyapısı sağlar ve kliniğin gönderdiği iletilerden sorumlu değildir. İletilerle ilgili her türlü talep ve şikâyetiniz için doğrudan {klinik} ile iletişime geçiniz.
+## 5. İzin vermezseniz
+Klinik hizmeti almaya aynen devam edersiniz. Hizmetle ilgili zorunlu bilgilendirmeler tercih ettiğiniz izinli kanaldan, yoksa telefonla yapılır; kampanya ve tanıtım iletileri gönderilmez, fotoğraflarınız yayımlanmaz.
+
+## 6. İzin kayıtları
+Verdiğiniz veya reddettiğiniz her izin; tarih-saat, kanal ve izin metninin sürümüyle birlikte kayıt altına alınır. Ticari ileti onay ve ret kayıtları, onayın geçerliliğinin sona ermesinden itibaren 3 yıl saklanır.
+
+## 7. Sorumluluk ve iletişim
+> Bu metin **{klinik}** tarafından yayımlanmıştır. İletilerin gönderilmesi, içeriği, zamanı ve sıklığı ile İleti Yönetim Sistemi'ne (İYS) ilişkin yükümlülükler {klinik}'in sorumluluğundadır. Vetzimo.com yalnızca yazılım altyapısı sağlar ve kliniğin gönderdiği iletilerden sorumlu değildir. İzinlerinizle ilgili her türlü talep ve şikâyetiniz için doğrudan {klinik} ile iletişime geçiniz. Kişisel verilerinize ilişkin ayrıntılı bilgi KVKK Aydınlatma Metni'nde yer alır.

@@ -154,6 +154,8 @@ final class ClinicLegal
         $own = $q->fetch(PDO::FETCH_ASSOC);
         $out = ['slug' => $slug, 'title' => $template['title'], 'summary' => $template['summary'], 'body' => $template['body'], 'custom' => false,
             'templateBody' => $template['body'], 'templateTitle' => $template['title'], 'templateVersion' => (int)$template['version'], 'docTs' => $templateTs, 'by' => ''];
+        // Klinik kopyası eski varsayılan metnin değiştirilmemiş hâliyse güncel şablon kullanılır.
+        if ($own && SiteLegal::superseded('klinik-'.$slug, (string)$own['body'])) $own = false;
         if ($own) {
             $out = ['title' => $own['title'], 'body' => $own['body'], 'custom' => true, 'docTs' => (int)$own['updated_at'], 'by' => (string)$own['updated_by']] + $out;
         } elseif ($slug === 'kvkk-aydinlatma') {
@@ -161,7 +163,7 @@ final class ClinicLegal
                 $legacy = $this->db->prepare('SELECT notice,updated_at FROM clinic_permit_setting WHERE partner_id=?');
                 $legacy->execute([$partner]);
                 $old = $legacy->fetch(PDO::FETCH_ASSOC);
-                if ($old) $out = ['body' => (string)$old['notice'], 'custom' => true, 'docTs' => (int)$old['updated_at']] + $out;
+                if ($old && !SiteLegal::superseded('klinik-kvkk-aydinlatma', (string)$old['notice'])) $out = ['body' => (string)$old['notice'], 'custom' => true, 'docTs' => (int)$old['updated_at']] + $out;
             } catch (\PDOException) {}
         }
         $row ??= $this->row($partner);
