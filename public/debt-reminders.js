@@ -13,7 +13,8 @@ const DEFAULT_MESSAGE = "Sayın {sahip}, {klinik} kliniğimizde {bakiye} TL aç�
 
 export function mountDebtReminders(root, api) {
   const {tr} = api;
-  const state = {min: "", days: "", text: "", selected: new Set(), message: tr(DEFAULT_MESSAGE), channels: null, preview: null, busy: false, status: "", bucket: -1};
+  const linked = api.defaultTemplate ? api.defaultTemplate() : null;
+  const state = {min: "", days: "", text: "", selected: new Set(), message: linked?.message || tr(DEFAULT_MESSAGE), channels: null, preview: null, busy: false, status: "", bucket: -1};
   const lang = document.documentElement.lang || "tr";
   const money = cents => api.money(cents / 100);
   const plain = cents => (cents / 100).toLocaleString("tr-TR", {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -183,6 +184,15 @@ export function mountDebtReminders(root, api) {
       const ta = el("textarea", "", {rows: 3, maxLength: 900, value: state.message});
       ta.addEventListener("input", () => { state.message = ta.value; state.preview = null; });
       label.append(el("span", tr("Mesaj metni")), ta);
+      // Mesaj Şablonları sayfasındaki şablonlardan seçim (Bakiye/ödenmemiş satış hatırlatıcısına bağlı şablon önce gelir).
+      const tpls = (api.templates ? api.templates() : []).filter(t => t && String(t.message || "").trim() && t.channel !== "WhatsApp");
+      if (tpls.length) {
+        const pick = el("select", "", {className: "dr-template"});
+        pick.append(el("option", tr("Mesaj Şablonları'ndan seç…"), {value: ""}), ...tpls.map(t => el("option", t.name, {value: t.id})));
+        pick.addEventListener("change", () => { const t = tpls.find(x => x.id === pick.value); if (t) { state.message = t.message; state.preview = null; draw(); } });
+        const pl = el("label", "", {className: "dr-message"}); pl.append(el("span", tr("Şablon")), pick);
+        compose.append(pl);
+      }
       const chips = el("p", tr("Kullanılabilir alanlar") + ": {sahip} {bakiye} {klinik} {klinik_telefon}", {className: "dr-muted"});
       const sample = all.find(d => state.selected.has(d.client));
       compose.append(label, chips);

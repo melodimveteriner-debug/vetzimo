@@ -93,7 +93,7 @@ final class PartnerLifecycle
 
     /**
      * Zamanlanmış görev (cron) olmadan da süre bitimi, örnek veri silme/ekleme ve saklama süresi dolan hesapların silinmesi
-     * çalışsın: herhangi bir istekte en fazla saatte bir, yanıt gönderildikten sonra arka planda sweep() çalıştırılır.
+     * çalışsın: klinik panelinin açılıştan sonra arka planda gönderdiği /api/lifecycle-tick isteğinde en fazla saatte bir.
      * Aynı anda gelen isteklerden yalnız biri çalıştırır (koşullu güncelleme).
      */
     public static function sweepIfDue(PDO $db, int $now, int $every = 3600): bool
@@ -105,11 +105,7 @@ final class PartnerLifecycle
             $claim->execute([$now, $id, $now - $every]);
             if ($claim->rowCount() !== 1) return false;
         } catch (\PDOException) { return false; }
-        register_shutdown_function(static function () use ($db, $now): void {
-            if (function_exists('litespeed_finish_request')) @litespeed_finish_request();
-            elseif (function_exists('fastcgi_finish_request')) @fastcgi_finish_request();
-            try { (new self($db))->sweep($now, 5); } catch (\Throwable $e) { error_log('VetZimo lifecycle sweep: '.get_class($e)); }
-        });
+        try { (new self($db))->sweep($now, 5); } catch (\Throwable $e) { error_log('VetZimo lifecycle sweep: '.get_class($e)); }
         return true;
     }
 
@@ -143,7 +139,7 @@ final class PartnerLifecycle
             try { (new DemoSeed($this->db))->clear(new WorkspaceRepository($this->db), $partner); } catch (\Throwable) {}
         }
         // Var olan (örnek verisi olmayan) etkin demolara örnek klinik verisi bir kez eklenir.
-        try { DemoSeed::backfill($this->db, $now); } catch (\Throwable $e) { error_log('VetZimo demo backfill: '.get_class($e)); }
+        try { DemoSeed::backfill($this->db, $now, 20); } catch (\Throwable $e) { error_log('VetZimo demo backfill: '.get_class($e)); }
         $purged = [];
         if ($purgeLimit > 0) {
             $q = $this->db->prepare("SELECT c.partner_id FROM partner_closure c JOIN partner_account p ON p.id=c.partner_id AND p.active=0

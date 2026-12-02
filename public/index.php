@@ -2074,13 +2074,19 @@ try {
         if ($path === '/api/guide') { header('Cache-Control: private, no-store'); reply($guide->topics($actor)); }
         $guide->media($actor,substr($path,strlen('/api/guide/media/')));
     }
+    // Süre bitimi / örnek veri silme / saklama süresi dolan hesaplar: saatte en fazla bir kez, kullanıcı isteğinden ayrı
+    // (klinik paneli açıldıktan sonra arka planda gönderilen küçük istek). Panelin açılmasını hiçbir zaman bekletmez.
+    if ($path === '/api/lifecycle-tick' && $method === 'POST') {
+        ignore_user_abort(true);
+        @set_time_limit(120);
+        reply(['ran'=>VetNet\Cpanel\PartnerLifecycle::sweepIfDue($db,$now)]);
+    }
     if ($path === '/api/workspace' && $method === 'GET') {
         $actor=$workspaces->actor($_COOKIE,$now);
         // Demo: örnek klinik verisi henüz eklenmemişse uygulama açılırken eklenir (cron gerekmez). Süre bitimi/silme saatlik arka plan.
         if (!empty($actor['partner_id']) && ($actor['role'] ?? '')!=='customer') {
             try { VetNet\Cpanel\DemoSeed::ensureActive($db,(string)$actor['partner_id'],$now); } catch (\Throwable $e) { error_log('VetZimo demo seed open: '.get_class($e)); }
         }
-        VetNet\Cpanel\PartnerLifecycle::sweepIfDue($db,$now);
         $session=static function(?object $visible) use($actor,$db,$appearance,$config): array {
             $branches=$actor['role']==='dealer' ? ($visible->branches??[]) :
                 (new VetNet\Cpanel\WorkspaceRepository($db))->branches('partner:'.$actor['partner_id']);

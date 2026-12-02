@@ -92,4 +92,16 @@ $gw->waSync(['partner_id'=>$partner,'id'=>$agentId],(object)['state'=>'qr'],time
 ok(in_array('WhatsApp otomatik gönderim durdu',$titles(),true),'QR bekleyen oturumda uyarı yok');
 $gw->waSync(['partner_id'=>$partner,'id'=>$agentId],(object)['state'=>'ready'],time());
 ok(!in_array('WhatsApp otomatik gönderim durdu',$titles(),true),'Program hazırken uyarı çıktı');
+// ── Mesaj Şablonları: hatırlatıcıda kanal başına seçilen şablon kullanılır; şablon sayfasının alanları doldurulur
+$tplState=$state($auto+['customerReminder_followups_tplSms'=>'t-sms','customerReminder_followups_tplWhatsapp'=>'t-wa','phone'=>'0222 333 44 55']);
+$tplState->templates=[(object)['id'=>'t-sms','branch'=>'merkez','name'=>'Aşı SMS','channel'=>'SMS','message'=>'Sayın {sahip}, {hasta} için {asi} tarihi {asi_tarihi}. Bilgi: {klinik_telefon} {klinik}'],
+    (object)['id'=>'t-wa','branch'=>'merkez','name'=>'Aşı WA','channel'=>'WhatsApp','message'=>'Merhaba {musteri}, {hasta} için {islem} aşısı {tarih}. {klinik}']];
+$tj=array_values(array_filter(AppointmentReminders::jobs($tplState,'Bayi Hesabı',$now),fn($j)=>$j['kind']==='followups'));
+$bych=array_column($tj,null,'channel');
+ok(($bych['sms']['message'] ?? '')==="Sayın Ayşe Yılmaz, HERA için İç - Dış Parazit tarihi $dmy. Bilgi: 0222 333 44 55 Melodim Veteriner" && $bych['sms']['template']==='t-sms','SMS şablonu kullanılmadı: '.($bych['sms']['message'] ?? ''));
+ok(($bych['whatsapp']['message'] ?? '')==="Merhaba Ayşe Yılmaz, HERA için İç - Dış Parazit aşısı $dmy. Melodim Veteriner" && $bych['whatsapp']['template']==='t-wa','WhatsApp şablonu kullanılmadı: '.($bych['whatsapp']['message'] ?? ''));
+// Silinmiş/bulunamayan şablon: özel metne (eski davranış) döner
+$tplState->templates=[];
+$tj=array_column(array_filter(AppointmentReminders::jobs($tplState,'Bayi Hesabı',$now),fn($j)=>$j['kind']==='followups'),null,'channel');
+ok(str_contains($tj['sms']['message'],'İç - Dış Parazit aşısı planlandı') && $tj['sms']['template']==='','Şablon yokken özel metne dönülmedi');
 echo "Hatırlatma şablon testleri geçti\n";

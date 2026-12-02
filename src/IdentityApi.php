@@ -32,7 +32,7 @@ final class IdentityApi
     private function state(array $actor): ?object
     {
         // Ekip, paylaşım ve görsel işlemleri yalnız sahip/hasta/muayene/tetkik listelerini kullanır (salt okunur).
-        return (new ClinicRecords($this->db))->collections('partner:'.$actor['partner_id'],['clients','patients','exams','labs'])
+        return (new ClinicRecords($this->db))->collections('partner:'.$actor['partner_id'],['clients','patients','exams','labs','templates'])
             ?? (new WorkspaceRepository($this->db))->load('partner:'.$actor['partner_id'])['state'];
     }
     public function members(array $actor): array
@@ -582,7 +582,10 @@ final class IdentityApi
                 $provider=$config['appointmentReminderConnections'][$actor['partner_id']]['sms'] ?? [];
                 $clinic=AppointmentReminders::clinicName((string)($state->preferences->clinic ?? '') ?: (string)$this->db->query('SELECT name FROM partner_account WHERE id='.$this->db->quote($actor['partner_id']))->fetchColumn(),ClinicAccess::branch($state,$client->branch));
                 $template=$state->preferences->customerReminder_welcome_text ?? 'Sayın {musteri}, {klinik} ailesine hoş geldiniz.';
-                $message=trim(strtr($template,['{musteri}'=>$client->name,'{klinik}'=>$clinic]));
+                // Mesaj Şablonları'ndan seçilen hoş geldin şablonu varsa o kullanılır.
+                $welcomeTpl=(string)($state->preferences->customerReminder_welcome_tplSms ?? '');
+                foreach ($state->templates ?? [] as $t) if ($welcomeTpl!=='' && is_object($t) && ($t->id ?? '')===$welcomeTpl && trim((string)($t->message ?? ''))!=='') $template=(string)$t->message;
+                $message=trim(strtr($template,['{musteri}'=>$client->name,'{sahip}'=>$client->name,'{klinik}'=>$clinic,'{klinik_telefon}'=>(string)($state->preferences->phone ?? '')]));
                 $site=preg_replace('~\Ahttps://~','',rtrim((string)$config['origin'],'/'));
                 // Şifre SMS'te yer almaz; bağlantı aşağıda (onay formu oluşturulunca) eklenir.
                 // Telefon Bağlantısı açıksa ilk giriş SMS'i kliniğin kendi hattından gider; Netgsm gerekmez.

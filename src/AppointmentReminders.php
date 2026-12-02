@@ -24,6 +24,9 @@ final class AppointmentReminders
         // {klinik}: Ayarlar'daki klinik adı (yazdırma şablonlarıyla aynı), yoksa bayi hesabının adı.
         $clinic = self::clinicName((string)($prefs->clinic ?? ''), null) ?: $clinic;
         $jobs = [];
+        // Mesaj Şablonları (#templates): hatırlatıcıda kanal başına seçilen şablon kullanılır.
+        $templates = [];
+        foreach ($state->templates ?? [] as $t) if (is_object($t) && isset($t->id) && trim((string)($t->message ?? '')) !== '') $templates[(string)$t->id] = $t;
         $defaults = [
             'appointments'=>'{hasta} için randevunuz {tarih}. {klinik}',
             'followups'=>'{hasta} için {tarih} tarihinde {islem} aşısı planlandı. {klinik}',
@@ -64,17 +67,23 @@ final class AppointmentReminders
                 $parameters = array_map(static fn(string $value): string => trim(preg_replace('/\s+/u',' ',$value) ?? ''),
                     [$patient->name ?? $client->name,$dateText,self::clinicName($clinic,$branch)]);
                 if (in_array('',$parameters,true)) continue;
-                $message = strtr($template,[
+                $vars = [
                     '{musteri}'=>$client->name,'{hasta}'=>$parameters[0],'{tarih}'=>$parameters[1],'{saat}'=>$time,
                     '{islem}'=>$row->title ?? $row->service ?? '', '{klinik}'=>$parameters[2],'{sube}'=>(string)($branch->name ?? ''),
-                ]);
+                    // Mesaj Şablonları sayfasının alanları
+                    '{sahip}'=>$client->name,'{asi}'=>$row->title ?? $row->service ?? '','{asi_tarihi}'=>$date->format('d.m.Y'),
+                    '{klinik_telefon}'=>trim((string)(($branch->phone ?? '') ?: ($prefs->phone ?? ''))),'{bakiye}'=>'','{tutar}'=>'',
+                ];
+                $message = strtr($template,$vars);
                 foreach (['sms','whatsapp','email'] as $channel) {
                     $permission = $channel==='email' ? 'emailPermission' : $channel;
                     if (($client->$permission ?? '')!=='Var') continue;
                     if (($prefs->{$setting.$channel} ?? ($legacy ? ($prefs->{'reminder_'.$channel} ?? '') : ''))!=='Evet') continue;
                     if ($channel==='email' ? !filter_var($client->email ?? '',FILTER_VALIDATE_EMAIL) : !$phone) continue;
+                    $chosen = $templates[(string)($prefs->{$setting.($channel==='whatsapp' ? 'tplWhatsapp' : 'tplSms')} ?? '')] ?? null;
+                    $text = $chosen ? trim(preg_replace('/[ \t]+/u',' ',strtr((string)$chosen->message,$vars)) ?? '') : $message;
                     $jobs[] = ['appointment'=>$row->id,'kind'=>$kind,'branch'=>$row->branch,'due'=>$due,'phone'=>$phone,
-                        'email'=>$client->email ?? '', 'channel'=>$channel,'parameters'=>$parameters,'message'=>$message,
+                        'email'=>$client->email ?? '', 'channel'=>$channel,'parameters'=>$parameters,'message'=>$text,'template'=>$chosen ? (string)$chosen->id : '',
                         'waTemplate'=>$prefs->{$setting.'waTemplate'} ?? '','birthday'=>$birthday,
                         // Saatsiz kayıtlar (aşı) o gün akşama kadar geçerli: gönderim penceresi (ör. 10:00) sabahki
                         // iç saatten (09:00) sonra açılsa da mesaj süresi dolmadan gider.
@@ -161,7 +170,7 @@ final class AppointmentReminders
                 // Paket "Otomatik hatırlatmalar" özelliğini kapatmışsa bu bayiye hatırlatma gönderilmez.
                 if ((((new Commerce($this->db))->packageActor(['partner_id'=>$partner,'role'=>'dealer']))['packageFeatures']['reminders'] ?? true) === false) continue;
                 // Yalnız hatırlatmanın kullandığı tablolar okunur (büyük klinikte tüm çalışma alanı belleğe alınmaz).
-                $state = $records->collections('partner:'.$partner, ['appointments','followups','patients','clients'])
+                $state = $records->collections('partner:'.$partner, ['appointments','followups','patients','clients','templates'])
                     ?? $workspaces->load('partner:'.$partner)['state'];
                 if (!$state) continue;
                 if (class_exists(Pregnancy::class)) $state->_pregnancies = (new Pregnancy($this->db))->forPatients($partner);
