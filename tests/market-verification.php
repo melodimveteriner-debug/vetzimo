@@ -38,9 +38,22 @@ ok($v->settings()['updated_at']===1700000000,'Reddedilen kayıt eski ayarı bozd
 // Bozuk depodaki değer sayfaya basılmaz
 $db->prepare("UPDATE center_management SET payload=? WHERE kind='market_verification'")->execute([json_encode(['google'=>'"><b>x','yandex'=>'9f8e7d6c5b4a3210'])]);
 ok(!str_contains($v->apply($page),'<b>') && $v->settings()['google']==='','Bozuk değer basıldı');
+// HTML dosyası yöntemi: Yandex dosya adı/içeriği kabul edilir, dosya yalnız kayıtlı kod için sunulur
+foreach (['yandex_7bd41126c032a404.html','https://vetzimo.example/yandex_7bd41126c032a404.html','<html><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head><body>Doğrulama: 7bd41126c032a404</body></html>'] as $in)
+    ok(MarketVerification::extract($in,'yandex-verification')==='7bd41126c032a404','Yandex dosya girdisi ayıklanmadı: '.$in);
+ok(MarketVerification::extract('yandex_7bd41126c032a404.html','google-site-verification')===null,'Yandex dosyası Google alanında kabul edildi');
+$s=$v->save((object)['google'=>'AbC_dEf-123456xyz','yandex'=>'yandex_7bd41126c032a404.html','googleFile'=>'google-site-verification: google1a2b3c4d5e6f7a8b.html'],3);
+ok($s['yandex']==='7bd41126c032a404' && $s['googleFile']==='google1a2b3c4d5e6f7a8b','Dosya ayarı kaydedilmedi: '.json_encode($s));
+ok(str_contains((string)$v->file('/yandex_7bd41126c032a404.html'),'Verification: 7bd41126c032a404'),'Yandex dosyası sunulmadı');
+ok($v->file('/google1a2b3c4d5e6f7a8b.html')==='google-site-verification: google1a2b3c4d5e6f7a8b.html','Google dosyası sunulmadı');
+ok($v->file('/yandex_0000000000000000.html')===null && $v->file('/google0000000000.html')===null && $v->file('/yandex_7bd41126c032a404.htm')===null,'Kayıtsız dosya sunuldu');
+foreach (['google1a2b<script>.html','../google1a2b3c4d.html','googleXYZ.html'] as $bad) {
+    try { $v->save((object)['googleFile'=>$bad],4); ok(false,'Geçersiz Google dosyası kabul edildi: '.$bad); } catch (RuntimeException $e) { ok($e->getCode()===422,'Beklenmeyen hata'); }
+}
 // Silme: boş kayıt etiketi kaldırır
 $v->save((object)['google'=>'','yandex'=>''],2);
 ok(!str_contains($v->apply($page),'verification'),'Silinen etiket kaldı');
+ok($v->file('/yandex_7bd41126c032a404.html')===null && $v->file('/google1a2b3c4d5e6f7a8b.html')===null,'Silinen dosya hâlâ sunuluyor');
 // Eşzamanlı: 8 süreç × 20 kayıt
 $procs=[];
 for($i=0;$i<8;$i++) $procs[$i]=proc_open([PHP_BINARY,__FILE__,'child',(string)$i],[1=>['pipe','w'],2=>['pipe','w']],$pp,null,['VETNET_TEST_DSN'=>$dsn]+getenv());

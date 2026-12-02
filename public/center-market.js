@@ -406,7 +406,7 @@ async function demoAuto(body, call) {
 // ───────────────────────────── Arama motoru doğrulama ─────────────────────────────
 const ENGINES = [
   ["google", "Google Search Console", "google-site-verification", "Search Console › Mülk ekle › URL ön eki › Diğer doğrulama yöntemleri › HTML etiketi. Verilen etiketin tamamını veya yalnız content değerini yapıştırın.", "https://search.google.com/search-console"],
-  ["yandex", "Yandex Webmaster", "yandex-verification", "Yandex Webmaster › Site ekle › Meta etiketi. Verilen etiketin tamamını veya yalnız content değerini yapıştırın.", "https://webmaster.yandex.com/"],
+  ["yandex", "Yandex Webmaster", "yandex-verification", "Yandex Webmaster › Site ekle. Meta etiketini, yalnız kodu, HTML dosyasının adını (yandex_….html) veya dosya içeriğini yapıştırın; meta etiketi ve HTML dosyası ikisi birden yayınlanır.", "https://webmaster.yandex.com/"],
 ];
 async function verification(body, call) {
   const draw = data => {
@@ -427,17 +427,30 @@ async function verification(body, call) {
       l.append(h("span", "", name), input, help);
       card.append(l);
     }
+    const gf = h("input", "mk-input", null, {type: "text", value: s.googleFile ? s.googleFile + ".html" : "", spellcheck: false, autocomplete: "off", placeholder: "google1a2b3c4d5e6f7a8b.html", maxLength: 200, name: "googleFile"});
+    inputs.googleFile = gf;
+    const gl = h("label", "mk-label");
+    gl.append(h("span", "", "Google HTML dosyası (isteğe bağlı)"), gf, h("small", "mk-muted", "Google’da “HTML dosyası” yöntemini seçtiyseniz indirilen dosyanın adını yapıştırın; dosya sitenin kökünde kendiliğinden yayınlanır, yüklemeniz gerekmez."));
+    card.append(gl);
+    const files = [];
+    if (s.yandex) files.push("/yandex_" + s.yandex + ".html");
+    if (s.googleFile) files.push("/" + s.googleFile + ".html");
+    if (files.length) {
+      const fl = h("p", "mk-muted", "Yayındaki doğrulama dosyaları: ");
+      files.forEach((f, i) => { if (i) fl.append(" · "); fl.append(h("a", "", f, {href: f, target: "_blank", rel: "noopener"})); });
+      card.append(fl);
+    }
     if (s.updated_at) card.append(h("small", "mk-muted", "Son güncelleme: " + when(s.updated_at)));
     card.append(msg, save);
     card.addEventListener("submit", async e => {
       e.preventDefault(); save.disabled = true; msg.textContent = "Kaydediliyor…";
-      try { const r = await call("market-verification", {google: inputs.google.value, yandex: inputs.yandex.value}); draw(r); body.querySelector(".mk-status").textContent = "Kaydedildi. Etiketler satış sitesinde yayında."; }
+      try { const r = await call("market-verification", {google: inputs.google.value, yandex: inputs.yandex.value, googleFile: inputs.googleFile.value}); draw(r); body.querySelector(".mk-status").textContent = "Kaydedildi. Etiketler satış sitesinde yayında."; }
       catch (er) { msg.textContent = er.message; save.disabled = false; }
     });
     const how = h("section", "mk-card");
     how.append(h("h3", "", "Nasıl çalışır?"));
     const ol = h("ol", "mk-list");
-    for (const t of ["Google Search Console veya Yandex Webmaster’da sitenizi ekleyin ve doğrulama yöntemi olarak “HTML etiketi / Meta etiketi” seçin.",
+    for (const t of ["Google Search Console veya Yandex Webmaster’da sitenizi ekleyin. Doğrulama yöntemi olarak “Meta etiketi” veya “HTML dosyası” seçebilirsiniz; dosya yüklemeniz gerekmez.",
       "Verilen etiketi buraya yapıştırıp kaydedin; etiket ana sayfa dahil tüm satış sayfalarının başlığına hemen eklenir.",
       "Arama motoru panelinde “Doğrula” düğmesine basın. Doğrulama sürdükçe kodu silmeyin.",
       "Ardından site haritasını gönderin: " + location.origin + "/sitemap.xml",

@@ -234,6 +234,16 @@ try {
         header('Location: /platform/deneme?plan='.rawurlencode($buyPlan).'&donem='.$buyPeriod.'&satin-al=1',true,302);
         exit;
     }
+    if (!$externalWeb && in_array($method,['GET','HEAD'],true) && preg_match('~\A/(?:yandex_[0-9a-f]{6,40}|google[0-9a-f]{8,40})\.html\z~',$path)) {
+        // Arama motoru doğrulama dosyaları (Yandex Webmaster / Google Search Console "HTML dosyası" yöntemi): Satış Sitesi Stüdyosu'ndaki kayıtlı koddan.
+        $verifyFile=(new VetNet\Cpanel\MarketVerification(Database::connect($config['dsn'],$config['username'],$config['password'])))->file($path);
+        if ($verifyFile===null) throw new RuntimeException('Sayfa bulunamadı.',404);
+        header('Content-Type: text/html; charset=utf-8');
+        header('Cache-Control: no-cache');
+        header('X-Content-Type-Options: nosniff');
+        echo $verifyFile;
+        exit;
+    }
     if (!$externalWeb && in_array($method,['GET','HEAD'],true) && ($path === '/robots.txt' || $path === '/sitemap.xml')) {
         // Arama motorları: satış sitesi açık, uygulama/API/kişisel bağlantılar kapalı; site haritası sayfa dosyalarından üretilir.
         header('Cache-Control: public, max-age=3600');
