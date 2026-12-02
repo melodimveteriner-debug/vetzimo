@@ -66,4 +66,20 @@ ok($count($a)===0 && !DemoSeed::isSeeded($st),'Pakete geçişte örnek veriler s
 ok(count($st->clients)===1 && $st->clients[0]->id==='own-c1','Pakete geçişte kullanıcının kaydı silindi');
 ok((int)$db->query("SELECT COUNT(*) FROM clinic_pregnancy WHERE partner_id='$a'")->fetchColumn()===0,'Pakete geçişte gebelik örnekleri kaldı');
 ok(!DemoSeed::ensureActive($db,$a,$now),'Ücretli bayiye örnek veri yeniden eklendi');
+// E) Merkez tablosu ve elle ekle/kaldır: yönetici atamasıyla tanımlı eski demo, işareti olup kaydı silinmiş demo, ücretli bayi
+$ov=array_column(DemoSeed::overview($db,$now),null,'id');
+ok(isset($ov[$asg]) && !$ov[$asg]['auto'] && str_contains($ov[$asg]['reason'],'Yönetici ataması'),'Atanmış demo nedeni yazılmadı');
+ok(!isset($ov[$paid]) && !isset($ov[$a]),'Ücretli bayi tabloda');
+ok(isset($ov[$fut]) && str_contains($ov[$fut]['reason'],'geçerli dönemi yok'),'İleri tarihli neden yok');
+$r=DemoSeed::force($db,$asg,'add',$now); ok($r['ok'] && $count($asg)>200,'Elle ekleme olmadı');
+ok(array_column(DemoSeed::overview($db,$now),null,'id')[$asg]['patients']===12,'Tabloda hasta sayısı yanlış');
+ok(str_contains(DemoSeed::force($db,$asg,'add',$now)['message'],'zaten'),'İkinci elle ekleme mesajı yanlış');
+// İşaret var ama örnek kayıtlar silinmiş: otomatik eklenmez (kullanıcı silmiş olabilir), elle eklemede yeniden gelir
+$st=$repo->load('partner:'.$asg); $s2=$st['state']; foreach (get_object_vars($s2) as $k=>$rows) if (is_array($rows)) $s2->$k=array_values(array_filter($rows,fn($x)=>!is_object($x)||($x->demoSeed??'')!=='1'));
+$repo->save('partner:'.$asg,(int)$st['revision'],$s2); ok($count($asg)===0 && DemoSeed::isSeeded($repo->load('partner:'.$asg)['state']),'Silme hazırlığı olmadı');
+ok(array_column(DemoSeed::overview($db,$now),null,'id')[$asg]['seeded']!=='','İşaret görünmüyor');
+ok(DemoSeed::force($db,$asg,'add',$now)['ok'] && $count($asg)>200,'İşaretli ama boş demoya elle yeniden eklenmedi');
+ok(str_contains(DemoSeed::force($db,$asg,'remove',$now)['message'],'kaldırıldı') && $count($asg)===0,'Elle kaldırma olmadı');
+try { DemoSeed::force($db,$paid,'add',$now); ok(false,'Ücretli bayiye elle eklendi'); } catch (RuntimeException $e) { ok($e->getCode()===422,'Beklenmeyen hata'); }
+try { DemoSeed::force($db,'../x','add',$now); ok(false,'Geçersiz kimlik kabul edildi'); } catch (RuntimeException $e) { ok($e->getCode()===422,'Beklenmeyen hata'); }
 echo "demo yaşam döngüsü: tamam\n";

@@ -398,9 +398,41 @@ async function demoAuto(body, call) {
       tbl.append(tb); t.append(tbl); recent.append(t);
     }
     const cols = h("div", "mk-cols"); cols.append(card, how);
-    body.replaceChildren(cols, recent);
+    const seeds = h("section", "mk-card");
+    body.replaceChildren(cols, recent, seeds);
+    demoSeeds(seeds, call);
   };
   draw(await call("demo-auto"));
+}
+
+// Demo hesaplarında örnek klinik verisi: durum, neden eklenmediği, elle ekle/kaldır (hata mesajı ekranda görünür).
+async function demoSeeds(box, call) {
+  const kinds = {trial: "Deneme (demo)", assigned: "Yönetici ataması", upgrade: "Süreli deneme", "": "—"};
+  const draw = (data, note) => {
+    box.replaceChildren(h("h3", "", "Demo hesaplarında örnek veri"),
+      h("p", "mk-muted", "Ücretli paketi olmayan etkin hesaplar. “Deneme (demo)” dönemindeki hesaplar örnek veriyi bayi uygulamayı açınca kendiliğinden alır; diğerlerine buradan elle ekleyebilirsiniz. Ödeme ile pakete geçişte ve süre bitince örnek veriler kendiliğinden silinir."));
+    if (note) box.append(h("p", "mk-state " + (note.ok ? "ok" : "warn"), note.message, {role: "status"}));
+    if (!data.partners.length) { box.append(h("p", "mk-muted", "Ücretli paketi olmayan etkin hesap yok.")); return; }
+    const t = h("div", "mk-table"); const tbl = h("table");
+    tbl.innerHTML = "<thead><tr><th scope=col>Bayi</th><th scope=col>Dönem</th><th scope=col>Bitiş</th><th scope=col>Örnek veri</th><th scope=col>Durum</th><th scope=col></th></tr></thead>";
+    const tb = h("tbody");
+    for (const r of data.partners) {
+      const tr = h("tr");
+      const has = r.patients > 0;
+      const act = h("td", "n");
+      const btn = (label, action, cls) => { const b = h("button", "mk-btn " + cls, label, {type: "button"}); b.addEventListener("click", async () => {
+        b.disabled = true; b.textContent = "İşleniyor…";
+        try { const res = await call("demo-seed", {partnerId: r.id, action}); draw(res, res); } catch (e) { draw(data, {ok: false, message: e.message}); }
+      }); return b; };
+      if (r.active) act.append(has ? btn("Kaldır", "remove", "") : btn("Örnek veriyi ekle", "add", "primary"));
+      tr.append(h("td", "", r.name), h("td", "", kinds[r.kind] ?? r.kind), h("td", "", day(r.ends)),
+        h("td", has ? "ok" : "", has ? `Var · ${r.patients} hasta` : (r.seeded ? "İşaretli ama kayıt yok" : "Yok")),
+        h("td", "", r.reason || (has ? "Tamam" : "Bayi uygulamayı açınca eklenecek")), act);
+      tb.append(tr);
+    }
+    tbl.append(tb); t.append(tbl); box.append(t);
+  };
+  try { draw(await call("demo-seed")); } catch (e) { box.replaceChildren(h("h3", "", "Demo hesaplarında örnek veri"), h("p", "mk-error", e.message)); }
 }
 
 // ───────────────────────────── Arama motoru doğrulama ─────────────────────────────

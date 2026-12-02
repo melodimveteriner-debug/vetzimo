@@ -104,12 +104,14 @@ final class DemoSeed
     }
 
     /** Demo açılışında: çalışma alanına örnek kayıtlar + gebelik ve onam tabloları. Bir kez çalışır. */
-    public function apply(WorkspaceRepository $repo, string $partner, int $now): bool
+    public function apply(WorkspaceRepository $repo, string $partner, int $now, bool $refill = false): bool
     {
         if (!preg_match('/\A[a-f0-9]{32}\z/', $partner)) return false;
         for ($try = 0; $try < 3; $try++) {
             $loaded = $repo->load('partner:'.$partner);
             $state = $loaded['state'] ?? self::blank($this->clinicName($partner));
+            // Elle ekleme: işaret var ama örnek hastalar yoksa (sonradan silinmiş) yeniden eklenir.
+            if ($refill && self::isSeeded($state) && !array_filter((array)($state->patients ?? []), static fn($p) => is_object($p) && ($p->demoSeed ?? '') === '1')) unset($state->preferences->demoSeeded);
             if (self::isSeeded($state)) return false;
             self::merge($state, $now);
             if ($repo->save('partner:'.$partner, (int)$loaded['revision'], $state) !== null) { $this->sideTables($partner, $state, $now); return true; }
@@ -175,6 +177,59 @@ final class DemoSeed
         $meta = json_decode((string)$m->fetchColumn());
         if (is_object($meta) && ($meta->preferences->demoSeeded ?? '') !== '') return false;
         return (new self($db))->apply(new WorkspaceRepository($db), $partner, $now);
+    }
+
+    /**
+     * Merkez paneli · demo hesaplarında örnek veri: ücretli dönemi hiç olmayan etkin bayiler (deneme, yönetici ataması,
+     * süreli deneme) ve örnek verinin durumu; neden eklenmediği açıkça yazılır.
+     */
+    public static function overview(PDO $db, int $now, int $limit = 300): array
+    {
+        $today = self::today($now);
+        $q = $db->prepare("SELECT p.id,p.name,p.active,
+              (SELECT GROUP_CONCAT(CONCAT(x.kind,':',x.starts_on,':',x.ends_on) ORDER BY x.ends_on DESC SEPARATOR '|') FROM clinic_subscription x WHERE x.partner_id=p.id) terms
+            FROM partner_account p
+            WHERE EXISTS (SELECT 1 FROM clinic_subscription t WHERE t.partner_id=p.id AND t.kind IN ('trial','upgrade','assigned') AND t.ends_on>=?)
+              AND NOT EXISTS (SELECT 1 FROM clinic_subscription y WHERE y.partner_id=p.id AND y.kind='paid')
+            ORDER BY p.created_at DESC LIMIT ".(int)$limit);
+        $q->execute([$today]);
+        $rows = [];
+        $cnt = $db->prepare("SELECT COUNT(*) FROM clinic_record r JOIN clinic_record_set s ON s.id=r.set_id WHERE s.workspace_id=? AND r.collection='patients' AND r.record_id LIKE 'demo-%'");
+        $meta = $db->prepare('SELECT payload,revision FROM clinic_workspace WHERE user_id=?');
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $p) {
+            $terms = [];
+            foreach (array_filter(explode('|', (string)$p['terms'])) as $t) { [$k, $a, $b] = explode(':', $t) + ['', '', '']; $terms[] = ['kind' => $k, 'starts' => $a, 'ends' => $b]; }
+            $current = null;
+            foreach ($terms as $t) if ($t['starts'] <= $today && $t['ends'] >= $today && $t['kind'] !== 'upgrade') { $current = $t; break; }
+            $meta->execute(['partner:'.$p['id']]); $m = $meta->fetch(PDO::FETCH_ASSOC) ?: null;
+            $pref = $m ? (json_decode((string)$m['payload'])->preferences ?? null) : null;
+            $cnt->execute(['partner:'.$p['id']]); $patients = (int)$cnt->fetchColumn();
+            $hasAssigned = (bool)array_filter($terms, static fn($t) => $t['kind'] === 'assigned');
+            $reason = match (true) {
+                (int)$p['active'] !== 1 => 'Hesap kapalı (süre bitmiş).',
+                $current === null => 'Bugün geçerli dönemi yok (ileri tarihli veya yalnız süreli deneme).',
+                $current['kind'] !== 'trial' || $hasAssigned => 'Dönem türü “Yönetici ataması”: otomatik eklenmez, isterseniz elle ekleyin.',
+                default => '',
+            };
+            $rows[] = ['id' => $p['id'], 'name' => (string)$p['name'], 'active' => (int)$p['active'] === 1, 'kind' => $current['kind'] ?? '', 'ends' => $current['ends'] ?? ($terms[0]['ends'] ?? ''),
+                'seeded' => is_object($pref) ? (string)($pref->demoSeeded ?? '') : '', 'patients' => $patients, 'workspace' => $m !== null, 'auto' => $reason === '', 'reason' => $reason];
+        }
+        return $rows;
+    }
+
+    /** Merkez: seçilen bayiye örnek veriyi elle ekler veya kaldırır. Hata mesajı olduğu gibi döner (tanı için). */
+    public static function force(PDO $db, string $partner, string $action, int $now): array
+    {
+        if (!preg_match('/\A[a-f0-9]{32}\z/', $partner)) throw new \RuntimeException('Bayi geçersiz.', 422);
+        $paid = $db->prepare("SELECT 1 FROM clinic_subscription WHERE partner_id=? AND kind='paid' LIMIT 1"); $paid->execute([$partner]);
+        $seed = new self($db); $repo = new WorkspaceRepository($db);
+        if ($action === 'add') {
+            if ($paid->fetchColumn()) throw new \RuntimeException('Ücretli paketi olan bayiye örnek veri eklenmez.', 422);
+            $ok = $seed->apply($repo, $partner, $now, true);
+            return ['ok' => true, 'message' => $ok ? 'Örnek klinik verisi eklendi. Bayi sayfayı yenileyince görür.' : 'Bu bayide örnek veri zaten var.'];
+        }
+        if ($action === 'remove') { $n = $seed->clear($repo, $partner); return ['ok' => true, 'message' => $n > 0 ? $n.' örnek kayıt kaldırıldı.' : 'Kaldırılacak örnek veri yok.']; }
+        throw new \RuntimeException('İşlem geçersiz.', 422);
     }
 
     /** Bugün etkin bir deneme dönemi olan ve ücretli/atanmış dönemi bulunmayan bayilere örnek veriyi ekler (bir kez). */

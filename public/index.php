@@ -1018,6 +1018,7 @@ try {
         if ($method==='GET' && $action==='center-contact') reply((new VetNet\Cpanel\CenterContact($db,(string)($config['encryptionKey'] ?? '')))->overview());
         if ($method==='GET' && $action==='team') reply(['team'=>$center->team(),'departments'=>Center::DEPARTMENTS]);
         if ($method==='GET' && $action==='market-status') reply(['pages'=>$management->marketStatus()]);
+        if ($method==='GET' && $action==='demo-seed') reply(['partners'=>VetNet\Cpanel\DemoSeed::overview($db,$now)]);
         if ($method==='GET' && $action==='market-verification') reply(['settings'=>(new VetNet\Cpanel\MarketVerification($db))->settings()]);
         if ($method==='GET' && $action==='demo-auto') reply((new VetNet\Cpanel\DemoAuto($db,(string)$config['rateSecret']))->overview()+['plans'=>array_values(array_map(static fn($p)=>['id'=>$p['id'],'name'=>$p['name']],$commerce->catalog()))]);
         $notifications=new VetNet\Cpanel\Notifications($db,$config['encryptionKey'] ?? '');
@@ -1109,6 +1110,14 @@ try {
                 reply(['ok'=>true]);
             }
             if ($action==='team') reply($center->teamAction($actor,$body,$now)+['departments'=>Center::DEPARTMENTS]);
+            if ($action==='demo-seed') {
+                $seedPartner=is_string($body->partnerId ?? null)?$body->partnerId:'';
+                try { $result=VetNet\Cpanel\DemoSeed::force($db,$seedPartner,is_string($body->action ?? null)?$body->action:'',$now); }
+                catch (\RuntimeException $e) { if ($e->getCode()>=400 && $e->getCode()<500) throw $e; $result=['ok'=>false,'message'=>'Eklenemedi: '.$e->getMessage()]; }
+                catch (\Throwable $e) { $result=['ok'=>false,'message'=>'Eklenemedi ('.get_class($e).'): '.mb_substr($e->getMessage(),0,300)]; }
+                $center->audit($actor['account_id'],'demo.seed.'.(($body->action ?? '')==='remove'?'removed':'added'),$seedPartner);
+                reply($result+['partners'=>VetNet\Cpanel\DemoSeed::overview($db,$now)]);
+            }
             if ($action==='market-verification') {
                 $result=(new VetNet\Cpanel\MarketVerification($db))->save($body,$now);
                 $center->audit($actor['account_id'],'market.verification.updated');
