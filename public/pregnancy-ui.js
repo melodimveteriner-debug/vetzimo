@@ -1,4 +1,4 @@
-import {devArt} from "./pregnancy-art.js?v=2";
+import {devArt, newbornArt} from "./pregnancy-art.js?v=3";
 // Doğum takip cetveli: klinik hasta dosyasında ve hasta sahibi panelinde ortak kullanılır.
 // Çiftleşme tarihinden itibaren günler ilerledikçe bardaktaki su gibi çalkalanarak dolan bir çubuk gösterir;
 // 30. gün ultrason, 45. gün röntgen (normal doğum / sezaryen kararı) ve tahmini doğum işaretlenir.
@@ -91,7 +91,7 @@ function css() {
 .pg-track .pg-tank{flex:1;height:46px;cursor:crosshair;outline:none}
 .pg-track .pg-tank:focus-visible{box-shadow:0 0 0 3px color-mix(in srgb,var(--pg-a) 45%,transparent)}
 .pg-dev{position:absolute;top:50%;z-index:3;width:30px;height:30px;margin:-15px 0 0 -15px;padding:0;border:0;background:none;cursor:pointer;display:grid;place-items:center;border-radius:50%;transition:transform .25s}
-.pg-dev svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 1px 2px rgba(0,0,0,.25))}
+.pg-dev :is(svg,img){width:100%;height:100%;overflow:visible;filter:drop-shadow(0 1px 2px rgba(0,0,0,.25))}
 .pg-dev.future{opacity:.42}.pg-dev.past{opacity:.95}
 .pg-dev.now{transform:scale(1.28);animation:pgNow 1.8s ease-in-out infinite}
 .pg-dev.now::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid #fff;opacity:.85;animation:pgRing 1.8s ease-out infinite}
@@ -103,21 +103,21 @@ function css() {
 .pg-cursor{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px color-mix(in srgb,var(--pg-a) 60%,transparent);z-index:2;pointer-events:none;opacity:0;transition:opacity .15s}
 .pg-tank:hover .pg-cursor,.pg-tank:focus-visible .pg-cursor,.pg-cursor.on{opacity:1}
 .pg-nest{flex:none;display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:1px;width:74px;min-height:46px;padding:3px;border-radius:14px;border:1px dashed color-mix(in srgb,var(--pg-b) 45%,transparent);background:color-mix(in srgb,var(--pg-b) 8%,transparent);cursor:help;position:relative}
-.pg-nest svg{width:22px;height:22px;animation:pgNap 3.2s ease-in-out infinite;transform-origin:50% 90%}
-.pg-nest svg:nth-child(2n){animation-delay:.8s}.pg-nest svg:nth-child(3n){animation-delay:1.6s}
-.pg-nest.many svg{width:16px;height:16px}
+.pg-nest :is(svg,img){width:22px;height:22px;animation:pgNap 3.2s ease-in-out infinite;transform-origin:50% 90%}
+.pg-nest :is(svg,img):nth-child(2n){animation-delay:.8s}.pg-nest :is(svg,img):nth-child(3n){animation-delay:1.6s}
+.pg-nest.many :is(svg,img){width:16px;height:16px}
 .pg-nest b{position:absolute;right:-6px;top:-8px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:linear-gradient(135deg,var(--pg-a),var(--pg-b));color:#fff;font-size:.72rem;display:grid;place-items:center;box-shadow:0 3px 8px rgba(0,0,0,.2)}
 @keyframes pgNap{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg) translateY(-1px)}}
 .pg-tip{position:absolute;z-index:20;width:min(300px,calc(100% - 16px));padding:10px 12px;border-radius:14px;background:var(--pg-tipbg,#1e1b2e);color:#fff;font-size:.8rem;line-height:1.45;box-shadow:0 14px 34px rgba(15,23,42,.35);pointer-events:none;opacity:0;transform:translateY(6px);transition:opacity .15s,transform .15s}
 .pg-tip.on{opacity:1;transform:none}
 .pg-tip b{display:block;font-size:.86rem;margin-bottom:2px}.pg-tip small{display:block;opacity:.75;margin-bottom:4px}.pg-tip em{display:inline-block;margin-top:4px;font-style:normal;padding:1px 8px;border-radius:999px;background:rgba(255,255,255,.16)}
 .pg-today{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:center;padding:10px 12px;border-radius:14px;background:color-mix(in srgb,var(--pg-a) 7%,transparent);border:1px solid var(--pg-line)}
-.pg-today svg{width:44px;height:44px;grid-row:span 2}
+.pg-today :is(svg,img){width:44px;height:44px;grid-row:span 2}
 .pg-today b{font-size:.9rem}.pg-today p{margin:0;font-size:.82rem;opacity:.85;line-height:1.45}
 .pg-note{margin:0;font-size:.74rem;opacity:.6}
 .pg{position:relative}
-@media(max-width:560px){.pg-track .pg-tank{height:40px}.pg-dev{width:24px;height:24px;margin:-12px 0 0 -12px}.pg-nest{width:56px}.pg-nest svg{width:17px;height:17px}.pg-nest.many svg{width:12px;height:12px}.pg-today svg{width:36px;height:36px}}
-@media(prefers-reduced-motion:reduce){.pg-dev,.pg-dev::after,.pg-dev .hb,.pg-nest svg{animation:none!important}}
+@media(max-width:560px){.pg-track .pg-tank{height:40px}.pg-dev{width:24px;height:24px;margin:-12px 0 0 -12px}.pg-nest{width:56px}.pg-nest :is(svg,img){width:17px;height:17px}.pg-nest.many :is(svg,img){width:12px;height:12px}.pg-today :is(svg,img){width:36px;height:36px}}
+@media(prefers-reduced-motion:reduce){.pg-dev,.pg-dev::after,.pg-dev .hb,.pg-nest :is(svg,img){animation:none!important}}
 .pg-checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .pg-check{display:grid;gap:6px;align-content:start;padding:12px 14px;border-radius:14px;border:1px solid var(--pg-line);background:color-mix(in srgb,currentColor 3%,transparent);min-width:0}
 .pg-check header{display:flex;align-items:center;justify-content:space-between;gap:8px}.pg-check header b{font-size:.92rem}
@@ -157,11 +157,11 @@ function css() {
 .pg-view .tabs button[aria-pressed=true]{background:linear-gradient(135deg,#7c3aed,#ec4899);color:#fff;border-color:transparent}
 @media(max-width:560px){.pg-checks,.pg-cform{grid-template-columns:1fr}.pg-card{width:104px;margin:0 -12px;padding:6px 6px 24px}.pg-deck{min-height:170px}.pg-card .cap{font-size:.62rem}}
 @media(prefers-reduced-motion:reduce){.pg-card{transition:none}}
-.pg-tipart{float:left;margin:0 10px 4px 0;width:104px;height:104px;border-radius:50%;background:#fff;box-shadow:0 4px 12px rgba(0,0,0,.25)}.pg-tipart svg{display:block}
+.pg-tipart{float:left;margin:0 10px 4px 0;width:104px;height:104px;border-radius:50%;background:#fff;box-shadow:0 4px 12px rgba(0,0,0,.25)}.pg-tipart :is(svg,img){display:block;width:100%;height:100%;border-radius:50%;object-fit:contain}
 .pg-tip{width:min(380px,calc(100% - 16px))!important}.pg-tip::after{content:"";display:block;clear:both}
-.pg-today svg{width:96px!important;height:96px!important;border-radius:50%;background:#fff;box-shadow:0 6px 16px rgba(124,58,237,.18)}
-.pg-dev svg{border-radius:50%;background:#fff}
-@media(max-width:560px){.pg-tipart{width:78px;height:78px}.pg-tipart svg{width:78px;height:78px}.pg-today svg{width:72px!important;height:72px!important}}
+.pg-today :is(svg,img){width:96px!important;height:96px!important;border-radius:50%;background:#fff;box-shadow:0 6px 16px rgba(124,58,237,.18)}
+.pg-dev :is(svg,img){border-radius:50%;background:#fff}
+@media(max-width:560px){.pg-tipart{width:78px;height:78px}.pg-tipart :is(svg,img){width:78px;height:78px}.pg-today :is(svg,img){width:72px!important;height:72px!important}}
 @media(prefers-reduced-motion:reduce){.pg-fill,.pg-fill svg,.pg-fill i,.pg-btn,.pg-btn::after,.pg-baby,.pg-wig,.pg-fx i{animation:none}.pg-fill{transition:none}}`;
   document.head.append(s);
 }
@@ -194,33 +194,9 @@ const DEV_TEXT = [
   ["Doğuma hazır", "Akciğerler olgunlaşır, yavrular doğum kanalına döner. Doğumdan 12–24 saat önce vücut ısısı yaklaşık 1 °C düşer; huzursuzluk ve iştahsızlık olur."],
 ];
 const devStage = (species, d) => { const L = DEV_DAYS[species] || DEV_DAYS["Köpek"]; let i = L.findIndex(([a, b]) => d >= a && d <= b); return i < 0 ? (d < 0 ? 0 : L.length - 1) : i; };
-// Aşama çizimleri (32×32): zigottan yavruya büyüyen biçimler. Son aşama türe göre (köpekte sarkık, kedide sivri kulak).
-function devSvg(i, species) {
-  const W = 'fill="#fff" stroke="#7c3aed" stroke-width="1.6"', P = 'fill="#ec4899"';
-  const cat = species === "Kedi";
-  const body = [
-    `<circle cx="16" cy="16" r="8.5" ${W}/><circle cx="16" cy="16" r="2.6" ${P}/>`,
-    `<g ${W}><circle cx="12.5" cy="13" r="4.6"/><circle cx="19.5" cy="13" r="4.6"/><circle cx="12.5" cy="19.5" r="4.6"/><circle cx="19.5" cy="19.5" r="4.6"/><circle cx="16" cy="16.2" r="4.2"/></g>`,
-    `<circle cx="16" cy="16" r="10" ${W}/><path d="M9 12a8 8 0 0 1 8-4.5c-1 3-4 5-8 4.5z" ${P}/>`,
-    `<path d="M3 26q13-6 26 0" fill="none" stroke="#ec4899" stroke-width="2.2" stroke-linecap="round"/><ellipse cx="16" cy="18.5" rx="7" ry="5.5" ${W}/><circle cx="15" cy="17.5" r="2" ${P}/>`,
-    `<path d="M21 8c-8-2-13 4-12 10 1 6 7 8 11 5 2.5-2 1.5-5-1-5" fill="none" stroke="#7c3aed" stroke-width="5.4" stroke-linecap="round"/><path d="M21 8c-8-2-13 4-12 10 1 6 7 8 11 5 2.5-2 1.5-5-1-5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/>`,
-    `<path d="M22 7c-9-2-15 5-14 11 1 7 8 9 12 6 3-2 2-6-1-6" fill="none" stroke="#7c3aed" stroke-width="6.4" stroke-linecap="round"/><path d="M22 7c-9-2-15 5-14 11 1 7 8 9 12 6 3-2 2-6-1-6" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/><circle class="hb" cx="15" cy="16" r="2.1" fill="#ef4444"/>`,
-    `<g ${W}><ellipse cx="14" cy="19" rx="7.5" ry="6"/><circle cx="20" cy="11" r="5.5"/></g><path d="M10 24l-1 3M16 24.5l0 2.5" stroke="#7c3aed" stroke-width="1.6" stroke-linecap="round"/><circle cx="21.5" cy="10.5" r="1" fill="#7c3aed"/>`,
-    `<g ${W}><ellipse cx="13.5" cy="19.5" rx="8.5" ry="6.5"/><circle cx="21" cy="11" r="6.3"/></g><path d="M19.5 11q1.6 1 3 0" fill="none" stroke="#7c3aed" stroke-width="1.2"/><path d="M8 25l-1.5 3M14 26l0 3M19 24l1 3" stroke="#7c3aed" stroke-width="1.6" stroke-linecap="round"/><path d="M5.5 18q-3 1-2 4" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-linecap="round"/>`,
-    `<g ${W}><ellipse cx="13.5" cy="19.5" rx="9" ry="6.8"/><circle cx="21.5" cy="11" r="6.5"/></g><path d="M7 19h13" stroke="#ec4899" stroke-width="1.4" stroke-dasharray="1.6 1.4"/><path d="M9 22l-1 3M13 22.5l0 3M17 22l1 3" stroke="#ec4899" stroke-width="1.3"/><path d="M20 11q1.6 1 3 0" fill="none" stroke="#7c3aed" stroke-width="1.2"/>`,
-    `<g ${W}><ellipse cx="13.5" cy="19.5" rx="9.5" ry="7"/><circle cx="21.5" cy="11" r="6.8"/></g><path d="M8 15l-1-2M11 14l0-2.2M15 14l1-2M6 21l-2 .5M7 24l-2 1.5M23 6l1-2M19 5.5l-.5-2" stroke="#7c3aed" stroke-width="1.2" stroke-linecap="round"/><path d="M20 11q1.6 1 3 0" fill="none" stroke="#7c3aed" stroke-width="1.2"/>`,
-  ];
-  if (i < body.length) return `<svg viewBox="0 0 32 32" aria-hidden="true">${body[i]}</svg>`;
-  return baby(species, 0);
-}
 // Yavru başı (son aşama ve yuva): kapalı gözler, burun; köpekte sarkık, kedide sivri kulaklar.
 function baby(species, k = 0) {
-  const tone = ["#f3d2a8", "#e8b67a", "#c9a27e", "#f1e3cf", "#b88a64", "#d9c2a6"][k % 6];
-  const ears = species === "Kedi"
-    ? `<path d="M7 12L8 3l7 6zM25 12L24 3l-7 6z" fill="${tone}" stroke="#7c3aed" stroke-width="1.4" stroke-linejoin="round"/><path d="M9 9l.5-3.5 2.8 2.4zM23 9l-.5-3.5-2.8 2.4z" fill="#f9a8d4"/>`
-    : `<ellipse cx="6.5" cy="15" rx="4" ry="7.5" transform="rotate(18 6.5 15)" fill="#8b5e3c" stroke="#7c3aed" stroke-width="1.2"/><ellipse cx="25.5" cy="15" rx="4" ry="7.5" transform="rotate(-18 25.5 15)" fill="#8b5e3c" stroke="#7c3aed" stroke-width="1.2"/>`;
-  const head = `<circle cx="16" cy="17" r="10" fill="${tone}" stroke="#7c3aed" stroke-width="1.6"/>`;
-  return `<svg viewBox="0 0 32 32" aria-hidden="true">${species === "Kedi" ? ears + head : head + ears}<path d="M11 16q1.6 1.5 3.2 0M17.8 16q1.6 1.5 3.2 0" fill="none" stroke="#3b2a20" stroke-width="1.3" stroke-linecap="round"/><path d="M14.6 20.2h2.8l-1.4 1.6z" fill="#3b2a20"/><path d="M16 21.8q-1.5 1.7-3 .8M16 21.8q1.5 1.7 3 .8" fill="none" stroke="#3b2a20" stroke-width="1"/>${species === "Kedi" ? '<path d="M7 20h4M7 22.5l4-1M25 20h-4M25 22.5l-4-1" stroke="#3b2a20" stroke-width=".8"/>' : ""}</svg>`;
+  return newbornArt(species, k);
 }
 
 export function mountPregnancy(root, opts) {
@@ -615,7 +591,7 @@ export function mountPregnancy(root, opts) {
     const track = el("div", "", {className: "pg-track"}); track.append(tank, nest);
     // Bugünkü aşama özeti (mobilde dokunmadan da okunur)
     const st0 = DEV_TEXT[nowStage], todayBox = el("div", "", {className: "pg-today"});
-    todayBox.innerHTML = devArt(nowStage, patient.species, 96);
+    todayBox.innerHTML = devArt(passed > total ? 11 : nowStage, patient.species, 96);
     todayBox.append(el("b", (passed > total ? tr("Doğum zamanı geldi") : Math.min(passed, total) + ". " + tr("gün") + " · " + tr(st0[0])) + " · " + sizeText(stages[nowStage][2])), el("p", tr(st0[1])));
     const devNote = el("p", tr("Gelişim bilgileri ortalamadır; ırka, yavru sayısına ve bireye göre birkaç gün değişebilir. Aşamaların üzerine gelin veya dokunun."), {className: "pg-note"});
 

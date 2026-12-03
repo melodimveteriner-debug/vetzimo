@@ -16,6 +16,7 @@ final class ClinicAccess
     ];
     /** Paketle açılıp kapatılan ve bayi yöneticisinin rol bazında verebildiği özellikler (anahtar => etiket). */
     public const FEATURES = [
+        'petClinic'=>'Kedi-köpek (pet) kliniği','livestock'=>'Büyükbaş, koyun, keçi (sürü sağlığı, arınma, üreme, süt)',
         'inbox'=>'Sohbet (WhatsApp, Instagram, Facebook, Telegram, SMS, e-posta)','phoneGateway'=>'Telefon bağlantısı (kendi hattından SMS ve WhatsApp)',
         'reminders'=>'Otomatik hatırlatmalar','bulkMessages'=>'Toplu mesaj','permits'=>'Müşteri onay formu (KVKK ve ileti izni)',
         'consents'=>'Dijital onam ve imza','edocs'=>'e-Fatura / e-Arşiv / e-SMM','bridge'=>'ATS (aşı takip) ve İTS (ilaç takip) · Bakanlık kayıtları',
@@ -52,7 +53,11 @@ final class ClinicAccess
     /** Özellik erişimi: paket kapatmışsa kimse kullanamaz; bayi yöneticisi pakete kadar, şube/personel kendi izni kadar (izin yoksa açık). */
     public static function feature(array $actor,string $key,bool $write=false): bool
     {
+        // Pet kliniği kapalı bir paket yalnız büyükbaş paketinde anlamlıdır; ikisi birden kapanırsa pet açık kalır (yanlışlıkla boş panel olmaz).
+        if ($key==='petClinic') return ($actor['packageFeatures']['petClinic'] ?? true)!==false || ($actor['packageFeatures']['livestock'] ?? false)!==true;
         if (!isset(self::FEATURES[$key]) || ($actor['packageFeatures'][$key] ?? true)===false) return false;
+        // Büyükbaş alanı yalnız paketinde açıkça satın alınmışsa açılır; paket ayarı olmayan (geliştirme/eski) kurulumlarda açıktır.
+        if ($key==='livestock' && isset($actor['packageFeatures']) && is_array($actor['packageFeatures']) && ($actor['packageFeatures']['livestock'] ?? false)!==true) return false;
         if (($actor['role'] ?? '')==='dealer') return true;
         if (!in_array($actor['role'] ?? '',['branch','staff'],true)) return false;
         $grants=json_decode($actor['modules'] ?? '{}',true) ?: [];

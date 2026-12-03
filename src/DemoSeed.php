@@ -142,6 +142,8 @@ final class DemoSeed
     public function clear(WorkspaceRepository $repo, string $partner): int
     {
         if (!preg_match('/\A[a-f0-9]{32}\z/', $partner)) return 0;
+        // Büyükbaş örnek işletmeleri çalışma alanından bağımsız tablolarda: her durumda temizlenir.
+        try { (new Livestock($this->db))->clearDemo($partner); } catch (\Throwable) {}
         for ($try = 0; $try < 3; $try++) {
             $loaded = $repo->load('partner:'.$partner);
             $state = $loaded['state'];
@@ -272,5 +274,7 @@ final class DemoSeed
                     $c['status'], 'Örnek veri', $at - 3600, $c['status'] === 'signed' ? $at : null, $c['signer'], $c['channel'], 'Örnek kayıt']);
             }
         } catch (\Throwable) { /* onam tablosu yoksa örnek atlanır */ }
+        // Büyükbaş, koyun, keçi örnek sürüsü (demo her iki alanı da açık tutar).
+        try { if (!$this->db->inTransaction()) (new Livestock($this->db))->seedDemo($partner, $branch, $now); } catch (\Throwable) { /* büyükbaş örneği atlanır */ }
     }
 }

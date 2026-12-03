@@ -1,0 +1,794 @@
+// Büyükbaş, koyun, keçi paneli: aynı VetZimo oturumu, müşteri, ürün/stok ve satış altyapısı.
+// Sunucu iş kurallarını uygular (arınma, stok, yetki); bu modül yalnız ekran ve bağlantısız kayıt kuyruğudur.
+// Bağlantı koptuğunda yalnız işlem anahtarlı (tekrar gönderimde çift kayıt oluşturmayan) kayıtlar kuyruğa alınır.
+
+const SPECIES = {sigir: "Sığır", manda: "Manda", koyun: "Koyun", keci: "Keçi"};
+const KINDS = {heat: "Kızgınlık", insemination: "Tohumlama", pregcheck: "Gebelik muayenesi", calving: "Doğum", abort: "Abort", dryoff: "Kuruya çıkış",
+  milk: "Süt kaydı", weight: "Tartım", mastitis: "Meme muayenesi", hoof: "Ayak / topallık", vaccine: "Aşı", note: "Not", move: "Taşıma", bcs: "Vücut kondisyonu",
+  colostrum: "Kolostrum ve göbek bakımı", weaning: "Sütten kesme", sync_in: "Sünger / CIDR takıldı", sync_out: "Sünger / CIDR çıkarıldı"};
+const DEVICES = {sunger: "Vajinal sünger", cidr: "CIDR", diger: "Diğer progesteron aygıtı"};
+const QUARTERS = {SO: "Sol ön", SA: "Sol arka", RO: "Sağ ön", RA: "Sağ arka"};
+const TABS = [["", "Pano"], ["hayvanlar", "Hayvanlar"], ["isletmeler", "İşletmeler"], ["toplu", "Toplu uygulama"], ["ureme", "Üreme"], ["lab", "Laboratuvar"], ["ziyaret", "Saha ziyaretleri"], ["rapor", "Raporlar"], ["ayarlar", "Ayarlar"]];
+const ROUTES = ["IM", "IV", "SC", "PO", "IMM", "Intrauterin", "Topikal", "Pour-on"];
+
+/* Gebelik görsel cetveli: döllenmeden bugüne geçen gün, türün gebelik süresine göre 11 gelişim evresine (0–10) ve doğuma (11) yansıtılır. */
+const GEST_IMG = {sigir: "sigir", manda: "sigir", koyun: "koyun", keci: "keci"};
+function gestStrip(r, species, T) {
+  if (!r.pregnant || !r.conceived || !r.gestation) return "";
+  const total = r.gestation, day = Math.max(0, Math.round((Date.parse(today()) - Date.parse(r.conceived)) / 864e5));
+  const now = day > total ? 11 : Math.min(10, Math.floor(day / total * 11)), pct = Math.min(100, day / total * 100);
+  const img = i => `<img src="/pregnancy/${GEST_IMG[species] || "sigir"}-${i}.webp?v=1" width="56" height="56" alt="" loading="lazy" decoding="async" draggable="false">`;
+  const left = total - day;
+  return `<section class="lv-gest" aria-label="${T("Gebelik cetveli")}"><div class="lv-gest-head"><b>${T("Gebelik cetveli")}</b><span>${T("Gün")} ${day} / ${total} · ${left > 0 ? `${left} ${T("gün kaldı")}` : T("Doğum zamanı geldi")}</span></div>
+    <div class="lv-gest-bar"><i style="width:${pct.toFixed(1)}%"></i></div>
+    <ol class="lv-gest-steps">${Array.from({length: 12}, (_, i) => `<li class="${i < now ? "done" : i === now ? "now" : ""}" title="${i === 11 ? T("Doğum") : `${T("Gün")} ${Math.round(i * total / 11)}`}">${img(i)}<small>${i === 11 ? T("Doğum") : Math.round(i * total / 11)}</small></li>`).join("")}</ol></section>`;
+}
+
+const pad = n => String(n).padStart(2, "0");
+const nowLocal = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const today = () => nowLocal().slice(0, 10);
+const opKey = () => (crypto.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 48);
+const num = v => { const n = Number(String(v ?? "").replace(",", ".")); return v === "" || v == null || !Number.isFinite(n) ? null : n; };
+const deviceId = (() => { try { let d = localStorage.getItem("vz-lv-device"); if (!d) { d = "web-" + opKey().slice(0, 12); localStorage.setItem("vz-lv-device", d); } return d; } catch { return "web"; } })();
+
+export function mountLivestock(root, ctx) {
+  const {api, tr, esc, scope} = ctx;
+  const T = s => tr(s);
+  const canWrite = ctx.canWrite !== false;
+  const sub = ctx.sub || "", id = ctx.id || "";
+  const branch = ctx.branch || "";
+  const qs = o => new URLSearchParams(Object.fromEntries(Object.entries({...o, ...(branch ? {branch} : {})}).filter(([, v]) => v !== "" && v != null))).toString();
+  const go = h => { location.hash = "#buyukbas" + (h ? "/" + h : ""); };
+  const fmtDT = s => s ? `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}${s.length > 10 && s.slice(11, 16) !== "00:00" ? " " + s.slice(11, 16) : ""}` : "—";
+  const fmtD = s => s ? `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}` : "—";
+  const toast = (m, bad) => ctx.toast ? ctx.toast(m, bad) : alert(m);
+
+  /* ---------------- bağlantısız kuyruk ---------------- */
+  const QKEY = "vz-lv-outbox:" + (scope || "x");
+  const qRead = () => { try { return JSON.parse(localStorage.getItem(QKEY) || "[]"); } catch { return []; } };
+  const qWrite = q => { try { localStorage.setItem(QKEY, JSON.stringify(q.slice(-500))); } catch {} };
+  const setSync = () => { try { localStorage.setItem(QKEY + ":last", new Date().toISOString()); } catch {} paintSync(); };
+  const lastSync = () => { try { return localStorage.getItem(QKEY + ":last") || ""; } catch { return ""; } };
+  async function raw(method, body, query) {
+    const r = await api("/api/livestock" + (query ? "?" + query : ""), method === "GET" ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    let data = {};
+    try { data = await r.json(); } catch {}
+    if (!r.ok) { const e = new Error(data.error || data.message || T("İşlem tamamlanamadı.")); e.status = r.status; throw e; }
+    return data;
+  }
+  const get = async q => { const d = await raw("GET", null, qs(q)); setSync(); return d; };
+  async function post(body, {queue = false} = {}) {
+    if (queue && !body.opKey) body.opKey = opKey();
+    body.device = deviceId;
+    try { const d = await raw("POST", body); setSync(); return d; }
+    catch (e) {
+      if (queue && !e.status) {
+        const q = qRead(); q.push({body, at: new Date().toISOString(), tries: 0}); qWrite(q); paintSync();
+        return {queued: true};
+      }
+      throw e;
+    }
+  }
+  let flushing = false;
+  async function flush() {
+    if (flushing || !navigator.onLine) return;
+    const q = qRead(); if (!q.length) return;
+    flushing = true;
+    const keep = [], conflicts = [];
+    for (const item of q) {
+      try { await raw("POST", item.body); }
+      catch (e) {
+        if (!e.status) { keep.push(item); continue; }
+        // Sunucu reddetti (ör. arınma, çıkış yapılmış hayvan): sessizce silinmez, gözden geçirme listesine düşer.
+        conflicts.push({...item, error: e.message});
+      }
+    }
+    qWrite(keep);
+    if (conflicts.length) { try { const c = JSON.parse(localStorage.getItem(QKEY + ":conflicts") || "[]"); localStorage.setItem(QKEY + ":conflicts", JSON.stringify([...c, ...conflicts].slice(-200))); } catch {} }
+    if (q.length !== keep.length) setSync();
+    flushing = false; paintSync();
+  }
+  const conflicts = () => { try { return JSON.parse(localStorage.getItem(QKEY + ":conflicts") || "[]"); } catch { return []; } };
+  function paintSync() {
+    const el = root.querySelector("[data-lv-sync]"); if (!el) return;
+    const n = qRead().length, c = conflicts().length, l = lastSync();
+    el.className = "lv-sync" + (n ? " pending" : "") + (c ? " conflict" : "") + (!navigator.onLine ? " offline" : "");
+    el.innerHTML = `<i></i><span>${!navigator.onLine ? T("Bağlantı yok") : n ? T("Gönderilmeyi bekleyen") + ": " + n : T("Eşitlendi")}</span>` +
+      `<small>${T("Son eşitleme")}: ${l ? esc(new Date(l).toLocaleString()) : "—"}</small>` + (c ? `<button type="button" class="lv-link" data-lv-conflicts>${T("Çakışma")}: ${c}</button>` : "");
+  }
+  if (!window.__vzLvSync) { window.__vzLvSync = 1; addEventListener("online", () => window.__vzLvFlush?.()); setInterval(() => window.__vzLvFlush?.(), 30000); }
+  window.__vzLvFlush = flush;
+
+  /* ---------------- iskelet ---------------- */
+  const tab = ["hayvan"].includes(sub) ? "hayvanlar" : sub === "isletme" ? "isletmeler" : sub === "parti" ? "toplu" : sub;
+  root.innerHTML = `<div class="lv">
+    <header class="lv-head"><div><span class="lv-kicker">${T("Büyükbaş, koyun, keçi")}</span><h1>${T(TABS.find(t => t[0] === tab)?.[1] || "Pano")}</h1></div><div data-lv-sync class="lv-sync"></div></header>
+    <nav class="lv-tabs" aria-label="${T("Büyükbaş bölümleri")}">${TABS.map(([k, l]) => `<a href="#buyukbas${k ? "/" + k : ""}" ${k === tab ? 'aria-current="page"' : ""}>${T(l)}</a>`).join("")}</nav>
+    <div class="lv-body" data-lv-body><p class="lv-muted">${T("Yükleniyor…")}</p></div></div>
+    <dialog class="lv-dialog" data-lv-dialog><form method="dialog" data-lv-form></form></dialog>`;
+  const body = root.querySelector("[data-lv-body]");
+  const dlg = root.querySelector("[data-lv-dialog]"), form = root.querySelector("[data-lv-form]");
+  paintSync(); flush();
+  root.addEventListener("click", e => {
+    const b = e.target.closest("[data-lv-conflicts]");
+    if (b) {
+      const c = conflicts();
+      modal(T("Sunucunun kabul etmediği bağlantısız kayıtlar"), `<div class="lv-list">${c.map(x => `<div class="lv-row"><b>${esc(KINDS[x.body.kind] || x.body.productName || x.body.op)}</b><span>${esc(fmtDT((x.body.at || "").replace("T", " ")))}</span><span class="lv-bad">${esc(x.error)}</span></div>`).join("")}</div><p class="lv-muted">${T("Bu kayıtlar sunucuya işlenmedi. Bilgileri kontrol edip yeniden girin.")}</p>`,
+        [], {extra: `<button type="button" class="button" data-lv-clearc>${T("Listeyi temizle")}</button>`});
+      form.querySelector("[data-lv-clearc]")?.addEventListener("click", () => { try { localStorage.removeItem(QKEY + ":conflicts"); } catch {} dlg.close(); paintSync(); });
+    }
+  });
+
+  /* ---------------- form penceresi ---------------- */
+  // Alan: [ad, etiket, tür, seçenekler]
+  function field([name, label, type = "text", opt = {}]) {
+    const req = opt.required ? " required" : "", val = opt.value ?? "", ph = opt.placeholder ? ` placeholder="${esc(opt.placeholder)}"` : "";
+    const hint = opt.hint ? `<small>${opt.hint}</small>` : "";
+    if (type === "select") return `<label class="lv-f ${opt.wide ? "wide" : ""}"><span>${T(label)}</span><select name="${name}"${req}>${opt.items.map(([v, l, dis]) => `<option value="${esc(v)}" ${String(v) === String(val) ? "selected" : ""} ${dis ? "disabled" : ""}>${esc(l)}</option>`).join("")}</select>${hint}</label>`;
+    if (type === "textarea") return `<label class="lv-f wide"><span>${T(label)}</span><textarea name="${name}" rows="${opt.rows || 3}"${req}${ph}>${esc(val)}</textarea>${hint}</label>`;
+    if (type === "check") return `<label class="lv-check ${opt.wide ? "wide" : ""}"><input type="checkbox" name="${name}" ${val ? "checked" : ""}><span>${T(label)}</span></label>`;
+    if (type === "html") return `<div class="lv-f wide">${opt.html}</div>`;
+    return `<label class="lv-f ${opt.wide ? "wide" : ""}"><span>${T(label)}</span><input name="${name}" type="${type}" value="${esc(val)}"${req}${ph}${opt.step ? ` step="${opt.step}"` : ""}${opt.min != null ? ` min="${opt.min}"` : ""}${opt.max != null ? ` max="${opt.max}"` : ""} ${type === "number" ? 'inputmode="decimal"' : ""}>${hint}</label>`;
+  }
+  function modal(title, inner, actions = [], {extra = ""} = {}) {
+    form.innerHTML = `<header><h2>${esc(title)}</h2><button type="button" class="lv-x" aria-label="${T("Kapat")}" data-lv-close>×</button></header><div class="lv-grid">${inner}</div><p class="lv-err" data-lv-err hidden></p>
+      <footer>${extra}<button type="button" class="button" data-lv-close>${T("Vazgeç")}</button>${actions.map(([l, k]) => `<button type="submit" class="button primary" value="${k}">${T(l)}</button>`).join("")}</footer>`;
+    form.querySelectorAll("[data-lv-close]").forEach(b => b.onclick = () => dlg.close());
+    if (!dlg.open) dlg.showModal();
+    return form;
+  }
+  function ask(title, fields, onSubmit, {label = "Kaydet", extra = "", after} = {}) {
+    modal(title, fields.map(field).join(""), [[label, "ok"]], {extra});
+    after?.(form);
+    form.onsubmit = async ev => {
+      ev.preventDefault();
+      const fd = new FormData(form), data = {};
+      for (const [k, v] of fd.entries()) data[k] = typeof v === "string" ? v.trim() : v;
+      form.querySelectorAll('input[type=checkbox]').forEach(c => data[c.name] = c.checked);
+      const err = form.querySelector("[data-lv-err]"), btn = form.querySelector('button[type=submit]');
+      err.hidden = true; btn.disabled = true;
+      try { const r = await onSubmit(data, form); dlg.close(); if (r?.queued) toast(T("Bağlantı yok: kayıt bu cihazda bekliyor, bağlantı gelince gönderilecek.")); else if (r !== false) toast(T("Kaydedildi.")); render(); }
+      catch (e) { err.textContent = e.message; err.hidden = false; }
+      finally { btn.disabled = false; }
+    };
+  }
+  const when = v => (v || nowLocal()).replace("T", " ");
+  const fail = e => { body.innerHTML = `<div class="lv-empty"><b>${T("Bu bölüm açılamadı.")}</b><p>${esc(e.message)}</p><button type="button" class="button" data-lv-retry>${T("Tekrar dene")}</button></div>`; body.querySelector("[data-lv-retry]").onclick = render; };
+  const chip = (t, cls = "") => `<span class="lv-chip ${cls}">${t}</span>`;
+  const wdText = w => w.until ? `${T("bitiş")} ${fmtDT(w.until)}` : T("süre bilinmiyor – doğrulama bekliyor");
+  const empty = t => `<p class="lv-muted lv-pad">${T(t)}</p>`;
+  const card = (title, inner, tools = "") => `<section class="lv-card"><header><h2>${T(title)}</h2>${tools}</header>${inner}</section>`;
+
+  let farmsCache = null, productsCache = null;
+  const farms = async () => farmsCache ??= (await get({view: "farms"})).farms;
+  const products = async () => productsCache ??= (await get({view: "products"})).products;
+  const farmItems = list => list.map(f => [f.id, f.name]);
+
+  /* ---------------- ortak formlar ---------------- */
+  async function farmForm(f = {}) {
+    const kinds = {sut: "Süt sığırcılığı", besi: "Besi", damizlik: "Damızlık", karma: "Karma işletme", manda: "Manda", koyun: "Koyunculuk", keci: "Keçicilik"};
+    const branches = ctx.branches || [];
+    ask(f.id ? T("İşletmeyi düzenle") : T("Yeni işletme"), [
+      ["name", "İşletme adı", "text", {required: true, value: f.name, wide: true}],
+      ["kind", "İşletme türü", "select", {items: Object.entries(kinds).map(([k, v]) => [k, T(v)]), value: f.kind || "sut"}],
+      ["regNo", "İşletme tescil no", "text", {value: f.reg_no}],
+      ...(ctx.role === "dealer" && !f.id && branches.length > 1 ? [["branch", "Şube", "select", {items: branches.map(b => [b.id, b.name]), value: branch}]] : []),
+      ["ownerName", "Yetiştirici / sorumlu", "text", {value: f.owner_name}], ["phone", "Telefon", "tel", {value: f.phone}],
+      ["address", "Adres / konum tarifi", "text", {value: f.address, wide: true}],
+      ["lat", "Enlem", "text", {value: f.lat ?? ""}], ["lng", "Boylam", "text", {value: f.lng ?? ""}],
+      ["notes", "Notlar", "textarea", {value: f.notes}]],
+      d => post({op: "farm.save", id: f.id || "", branch: d.branch || branch, ...d}).then(r => { farmsCache = null; return r; }));
+  }
+  async function animalForm(a = {}, farmId = "") {
+    const fl = await farms();
+    if (!fl.length) { toast(T("Önce bir işletme ekleyin."), true); return farmForm(); }
+    ask(a.id ? T("Hayvanı düzenle") : T("Yeni hayvan"), [
+      ["farm", "İşletme", "select", {items: farmItems(fl), value: a.farm_id || farmId || fl[0].id, required: true}],
+      ["species", "Tür", "select", {items: Object.entries(SPECIES).map(([k, v]) => [k, T(v)]), value: a.species || "sigir"}],
+      ...(a.id ? [] : [["tag", "Resmî küpe numarası", "text", {placeholder: "TR…"}], ["rfid", "RFID / elektronik küpe", "text"]]),
+      ["name", "Adı (isteğe bağlı)", "text", {value: a.name}], ["breed", "Irk", "text", {value: a.breed}],
+      ["sex", "Cinsiyet", "select", {items: [["D", T("Dişi")], ["E", T("Erkek")]], value: a.sex || "D"}],
+      ["birth", "Doğum tarihi", "date", {value: a.birth || "", max: today()}], ["birthEstimated", "Doğum tarihi tahmini", "check", {value: +a.birth_estimated}],
+      ["group", "Grup / padok", "text", {value: a.grp}], ["sire", "Baba (boğa / koç / teke)", "text", {value: a.sire}],
+      ["source", "Kaynak", "select", {items: [["kayit", T("Mevcut kayıt")], ["satinalma", T("Satın alma")], ["dogum", T("İşletmede doğum")]], value: a.source || "kayit"}],
+      ["sourceFarm", "Geldiği işletme", "text", {value: a.source_farm}], ["arrived", "Geliş tarihi", "date", {value: a.arrived || "", max: today()}],
+      ["color", "Renk / belirgin işaret", "text", {value: a.color}], ...(a.id ? [] : [["allowNoTag", "Küpe sonra takılacak (yeni doğan)", "check", {wide: true}]]),
+      ["notes", "Notlar", "textarea", {value: a.notes}]],
+      d => post({op: "animal.save", id: a.id || "", dam: a.dam_id || "", ...d}).then(r => { if (!a.id && r.id) setTimeout(() => go("hayvan/" + r.id)); return r; }));
+  }
+
+  /** Doz hesabı: mg/kg × kg = mg; mg ÷ (mg/mL) = mL. Ağırlığın kaynağı ve tarihi gösterilir, eski ağırlık uyarılır. Birim dönüşümü yapılmaz. */
+  function doseHelper(weight) {
+    const old = weight && (Date.now() - new Date(weight.at.replace(" ", "T")).getTime()) / 864e5 > 30;
+    return `<div class="lv-dose"><b>${T("Doz hesabı")}</b><div class="lv-dose-row">
+      <label>${T("Canlı ağırlık (kg)")}<input data-d-kg inputmode="decimal" value="${weight ? weight.kg : ""}"></label>
+      <label>${T("Doz (mg/kg)")}<input data-d-mgkg inputmode="decimal"></label>
+      <label>${T("Konsantrasyon (mg/mL)")}<input data-d-conc inputmode="decimal"></label><output data-d-out>—</output></div>
+      <small class="${old || !weight ? "lv-warn" : ""}">${weight ? `${T("Ağırlık kaynağı")}: ${weight.estimated ? T("tahmini") : T("kayıt")} · ${fmtDT(weight.at)}${old ? " · " + T("30 günden eski, yeniden tartın") : ""}` : T("Kayıtlı ağırlık yok; tartım veya şerit ölçümü girin.")}</small>
+      <small class="lv-muted">${T("Hesap yalnız yardımcıdır; birimler otomatik çevrilmez, doz kararı hekimindir.")}</small></div>`;
+  }
+  function wireDose(f) {
+    const kg = f.querySelector("[data-d-kg]"); if (!kg) return;
+    const calc = () => { const k = num(kg.value), m = num(f.querySelector("[data-d-mgkg]").value), c = num(f.querySelector("[data-d-conc]").value);
+      f.querySelector("[data-d-out]").textContent = k && m ? `${(k * m).toLocaleString()} mg` + (c ? ` = ${(k * m / c).toLocaleString(undefined, {maximumFractionDigits: 2})} mL` : "") : "—"; };
+    f.querySelectorAll("[data-d-kg],[data-d-mgkg],[data-d-conc]").forEach(i => i.oninput = calc);
+  }
+  async function productPicker(f, {productField = "product", lotField = "lot", nameField = "productName", species, route} = {}) {
+    const sel = f.querySelector(`[name=${productField}]`), lot = f.querySelector(`[name=${lotField}]`), info = f.querySelector("[data-wd-info]");
+    const list = await products();
+    sel.innerHTML = `<option value="">${T("Stok dışı / elle yaz")}</option>` + list.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${p.tracked ? ` · ${p.stock} ${esc(p.unit)}` : ""}</option>`).join("");
+    const paint = () => {
+      const p = list.find(x => x.id === sel.value);
+      const nm = f.querySelector(`[name=${nameField}]`); if (p && nm) nm.value = p.name;
+      lot.innerHTML = !p || !p.tracked ? `<option value="">${T("Parti gerekmez")}</option>` : p.lots.length ? p.lots.map((l, i) => `<option value="${esc(l.id)}" ${l.expired || l.recalled ? "disabled" : ""} ${i === p.lots.findIndex(x => !x.expired && !x.recalled) ? "selected" : ""}>${esc(l.serial || l.id)} · SKT ${fmtD(l.expiry)} · ${l.remaining}${l.expired ? " · " + T("SKT geçti") : ""}${l.recalled ? " · " + T("geri çağrıldı") : ""}</option>`).join("") : `<option value="">${T("Stokta parti yok")}</option>`;
+      if (info) {
+        const sp = species || f.querySelector("[name=species]")?.value, rt = route || f.querySelector("[name=route]")?.value || "";
+        const rule = p?.rules.find(r => r.species === sp && (r.route === rt || r.route === "")) || null;
+        info.innerHTML = !p ? T("Stok dışı ürün: arınma süresini ve kaynağını aşağıya yazın; boş bırakılırsa süre bilinmiyor sayılır ve kısıt doğrulanana kadar sürer.")
+          : rule ? `${T("Kayıtlı arınma")}: ${T("süt")} ${rule.milk_h ?? "?"} ${T("saat")} · ${T("et")} ${rule.meat_h ?? "?"} ${T("saat")} <small>(${esc(rule.source)})</small>`
+          : `<span class="lv-warn">${T("Bu ürün ve tür için arınma kuralı yok. Süreyi kaynağıyla yazın veya Ayarlar'dan kural ekleyin; boş bırakılırsa kısıt doğrulanana kadar sürer.")}</span>`;
+      }
+    };
+    sel.onchange = paint; f.querySelector("[name=route]")?.addEventListener("change", paint); paint();
+  }
+  function adminForm(card, {plan = null, caseId = ""} = {}) {
+    const a = card.animal;
+    ask(plan ? `${T("Planlanan doz")} · ${plan.product}` : T("Fiili uygulama kaydı"), [
+      ["at", "Uygulama zamanı", "datetime-local", {value: nowLocal(), required: true, max: nowLocal()}],
+      ...(plan ? [] : [["product", "Ürün (stoktan)", "select", {items: []}], ["productName", "Ürün adı", "text", {required: true}],
+        ["route", "Uygulama yolu", "select", {items: ROUTES.map(r => [r, r])}], ["dose", "Doz", "text", {placeholder: "örn. 20 mg/kg"}]]),
+      ["lot", "Parti (SKT'ye göre ilk çıkacak seçili)", "select", {items: []}], ["qty", "Stoktan düşülecek miktar", "number", {value: plan ? plan.qty ?? 1 : 1, min: 0, step: "1"}],
+      ["site", "Uygulama yeri", "text", {placeholder: T("örn. sol boyun, sağ arka lob")}],
+      ["html", "", "html", {html: `<p class="lv-info" data-wd-info></p>`}],
+      ["milkH", "Süt arınması (saat) – kural yoksa", "number", {min: 0, step: "1"}], ["meatH", "Et arınması (saat) – kural yoksa", "number", {min: 0, step: "1"}],
+      ["wdSource", "Arınma bilgisinin kaynağı", "text", {placeholder: T("prospektüs, onaylı ürün bilgisi"), wide: true}],
+      ["override", "Uygun görünmeyen durum için hekim gerekçesi", "text", {wide: true}],
+      ["html", "", "html", {html: doseHelper(card.lastWeight)}],
+      ["skipped", "Bu doz uygulanmadı / ertelendi", "check", {wide: true}], ["skipReason", "Atlama / erteleme gerekçesi", "text", {wide: true}]],
+      d => {
+        const b = {op: "admin.record", animal: a.id, at: when(d.at), lot: d.lot, qty: Number(d.qty || 0), site: d.site, milkH: d.milkH, meatH: d.meatH, wdSource: d.wdSource, override: d.override, skipped: d.skipped, skipReason: d.skipReason};
+        if (plan) b.plan = plan.plan; else Object.assign(b, {product: d.product, productName: d.productName, route: d.route, dose: d.dose, case: caseId});
+        return post(b, {queue: true}).then(r => { productsCache = null; if (r.review) toast(T("Olası mükerrer uygulama: inceleme listesine eklendi.")); return r; });
+      }, {label: "Uygulandı olarak kaydet", after: f => {
+        wireDose(f);
+        if (plan) { const pl = card.plans.find(x => x.id === plan.plan); f.insertAdjacentHTML("afterbegin", `<input type="hidden" name="product" value="${esc(pl?.product_id || "")}"><input type="hidden" name="productName" value="${esc(pl?.product_name || "")}"><input type="hidden" name="route" value="${esc(pl?.route || "")}">`); }
+        productPicker(f, {species: a.species, route: plan ? card.plans.find(x => x.id === plan.plan)?.route : undefined}).then(() => { if (plan) { const pl = card.plans.find(x => x.id === plan.plan); const s = f.querySelector("[name=product]"); s.value = pl?.product_id || ""; s.dispatchEvent(new Event("change")); } });
+      }});
+  }
+
+  /* ---------------- olay formları ---------------- */
+  function eventForm(card, kind) {
+    const a = card.animal, base = [["at", "Tarih ve saat", "datetime-local", {value: nowLocal(), required: true, max: nowLocal()}]];
+    const F = {
+      heat: [["source", "Kaynak", "select", {items: [["gozlem", T("Gözlem")], ["sensor", T("Sensör")], ["pedometre", T("Pedometre")]]}], ["signs", "Belirtiler", "text", {wide: true}]],
+      insemination: [["method", "Yöntem", "select", {items: [["suni", T("Suni tohumlama")], ["dogal", T("Doğal aşım")], ["et", T("Embriyo transferi")]]}], ["bull", "Boğa / koç / teke veya sperma", "text", {required: true}],
+        ["straw", "Payet / sperma partisi", "text"], ["tech", "Uygulayan", "text"], ["protocol", "Senkronizasyon protokolü", "text"]],
+      pregcheck: [["result", "Sonuç", "select", {items: [["gebe", T("Gebe")], ["bos", T("Boş")], ["supheli", T("Şüpheli – tekrar bakılacak")]], required: true}],
+        ["method", "Yöntem", "select", {items: [["rektal", T("Rektal palpasyon")], ["ultrason", T("Ultrason")], ["kan", T("Kan testi")], ["sut", T("Süt testi")]]}],
+        ["days", "Gebelik günü", "number", {min: 0, max: 320}], ["conception", "Tahmini döllenme tarihi", "date", {max: today()}], ["fetuses", "Fetüs sayısı", "number", {min: 0, max: 6}]],
+      calving: [["ease", "Doğum güçlüğü (1 kolay – 5 sezaryen)", "select", {items: [1, 2, 3, 4, 5].map(n => [n, String(n)])}], ["count", "Yavru sayısı", "select", {items: [1, 2, 3, 4].map(n => [n, String(n)])}],
+        ["html", "", "html", {html: `<div data-calves class="lv-calves"></div>`}], ["retained", "Son atılmadı (retensiyo)", "check"], ["notes", "Notlar", "textarea"]],
+      abort: [["confirmed", "Abort doğrulandı (değilse şüpheli kaydedilir)", "check", {wide: true}], ["fetusDays", "Fetüs yaşı (gün)", "number"], ["sample", "Numune alındı", "check"], ["notes", "Notlar", "textarea"]],
+      dryoff: [["product", "Kuruya çıkış ürünü", "text"], ["selective", "Seçici kuruya çıkış", "check"], ["notes", "Notlar", "textarea"]],
+      milk: [["liters", "Süt (litre)", "number", {required: true, step: "0.1", min: 0}], ["session", "Sağım", "select", {items: [["gun", T("Günlük toplam")], ["sabah", T("Sabah")], ["oglen", T("Öğlen")], ["aksam", T("Akşam")]]}],
+        ["source", "Veri kaynağı", "select", {items: [["manuel", T("Elle")], ["cihaz", T("Cihaz")], ["tahmini", T("Tahmini")]]}], ["discard", "İmha / ayrı sağıldı (tanka gitmedi)", "check", {value: card.withdrawal.milk.active, wide: true}],
+        ["fat", "Yağ %", "number", {step: "0.01"}], ["protein", "Protein %", "number", {step: "0.01"}], ["scc", "Somatik hücre (/mL)", "number"], ["cond", "İletkenlik", "number", {step: "0.1"}]],
+      weight: [["kg", "Canlı ağırlık (kg)", "number", {required: true, step: "0.1", min: 0.5}], ["source", "Yöntem", "select", {items: [["tarti", T("Kantar")], ["serit", T("Şerit metre")], ["tahmini", T("Göz kararı tahmin")]]}],
+        ["scale", "Kantar / cihaz", "text"], ["condition", "Tartım koşulu (aç/tok, sağım öncesi)", "text"]],
+      mastitis: [["html", "", "html", {html: `<div class="lv-udder">${Object.entries(QUARTERS).map(([k, l]) => `<fieldset><legend>${T(l)}</legend>
+          <label>CMT<select name="q_${k}_cmt"><option value="">—</option>${["N", "T", "1", "2", "3"].map(x => `<option>${x}</option>`).join("")}</select></label>
+          <label>${T("Süt görünümü")}<select name="q_${k}_milk"><option value="">—</option>${[["normal", "Normal"], ["pihti", "Pıhtılı"], ["sulu", "Sulu"], ["kanli", "Kanlı"], ["irin", "İrinli"]].map(([v, l]) => `<option value="${v}">${T(l)}</option>`).join("")}</select></label>
+          <label>${T("Klinik derece")}<select name="q_${k}_grade"><option value="">—</option><option value="1">1 ${T("hafif")}</option><option value="2">2 ${T("orta")}</option><option value="3">3 ${T("ağır")}</option></select></label>
+          <label class="lv-check"><input type="checkbox" name="q_${k}_blind"><span>${T("Kör meme")}</span></label></fieldset>`).join("")}</div>`}],
+        ["scc", "Somatik hücre (/mL)", "number"], ["culture", "Kültür / antibiyogram notu", "text"], ["notes", "Notlar", "textarea"]],
+      hoof: [["score", "Lokomosyon skoru (1–5)", "select", {items: [["", "—"], ...[1, 2, 3, 4, 5].map(n => [n, String(n)])]}],
+        ["html", "", "html", {html: `<div class="lv-udder">${Object.entries(QUARTERS).map(([k, l]) => `<fieldset><legend>${T(l)}</legend>
+          <label>${T("Tırnak")}<select name="h_${k}_claw"><option value="">—</option><option value="ic">${T("İç")}</option><option value="dis">${T("Dış")}</option><option value="ikisi">${T("İkisi")}</option></select></label>
+          <label>${T("Lezyon")}<input name="h_${k}_lesion" list="lv-lesions"></label><label>${T("Bölge")}<input name="h_${k}_zone" maxlength="20"></label>
+          <label>${T("Uygulama")}<input name="h_${k}_treatment"></label><label class="lv-check"><input type="checkbox" name="h_${k}_block"><span>${T("Blok")}</span></label>
+          <label class="lv-check"><input type="checkbox" name="h_${k}_bandage"><span>${T("Bandaj")}</span></label></fieldset>`).join("")}</div>
+          <datalist id="lv-lesions">${["Taban ülseri", "Beyaz çizgi hastalığı", "Dijital dermatit", "İnterdijital flegmon", "Sole hemorajisi", "Tırnak çatlağı", "Topuk erozyonu"].map(x => `<option>${T(x)}</option>`).join("")}</datalist>`}],
+        ["trimmer", "Tırnak bakımı yapan", "text"], ["recheck", "Kontrol tarihi", "date"]],
+      bcs: [["score", "BCS (1–5)", "number", {required: true, step: "0.25", min: 1, max: 5}]],
+      colostrum: [["liters", "Kolostrum (litre)", "number", {step: "0.1"}], ["hours", "Doğumdan sonra kaçıncı saat", "number", {step: "0.5"}], ["brix", "Brix %", "number", {step: "0.1"}],
+        ["method", "Veriliş şekli", "text"], ["navel", "Göbek bakımı yapıldı", "check"]],
+      weaning: [["kg", "Sütten kesim ağırlığı (kg)", "number", {step: "0.1"}], ["notes", "Notlar", "textarea"]],
+      vaccine: [["product", "Aşı", "text", {required: true}], ["notes", "Not (stoktan düşmek için Uygulama kaydını kullanın)", "textarea"]],
+      note: [["text", "Not", "textarea", {required: true}]],
+      sync_in: [["device", "Aygıt", "select", {items: Object.entries(DEVICES).map(([k, l]) => [k, T(l)]), value: ["sigir", "manda"].includes(a.species) ? "cidr" : "sunger"}],
+        ["days", "Kalış süresi (gün)", "number", {min: 5, max: 21, value: card.syncDays || "", hint: T("Boş bırakılırsa Ayarlar'daki tür süresi kullanılır.")}], ["product", "Ürün", "text"], ["lot", "Parti / seri", "text"],
+        ["ecg", "Çıkarırken eCG (PMSG) planlandı", "check", {wide: true}], ["notes", "Notlar", "textarea"]],
+      sync_out: [["outcome", "Sonuç", "select", {items: [["cikarildi", T("Çıkarıldı")], ["dustu", T("Düşmüş / kayıp bulundu")]]}], ["ecgIu", "eCG (PMSG) dozu (IU)", "number", {min: 0, max: 2000}],
+        ["discharge", "Akıntı", "select", {items: [["", "—"], ["temiz", T("Temiz")], ["bulanik", T("Bulanık")], ["irinli", T("İrinli")]]}], ["notes", "Notlar", "textarea"]],
+    }[kind];
+    ask(`${T(KINDS[kind])} · ${a.tag || a.name || ""}`, [...base, ...F], d => {
+      const b = {op: "event.add", animal: a.id, kind, at: when(d.at)};
+      for (const [k, v] of Object.entries(d)) if (!/^(q|h)_/.test(k) && k !== "at" && k !== "html" && k !== "count") b[k] = v;
+      if (kind === "mastitis") { b.quarters = {}; for (const k of Object.keys(QUARTERS)) b.quarters[k] = {cmt: d[`q_${k}_cmt`], milk: d[`q_${k}_milk`], grade: d[`q_${k}_grade`], blind: d[`q_${k}_blind`]}; }
+      if (kind === "hoof") { b.feet = {}; for (const k of Object.keys(QUARTERS)) if (d[`h_${k}_lesion`] || d[`h_${k}_claw`] || d[`h_${k}_treatment`]) b.feet[k] = {claw: d[`h_${k}_claw`], lesion: d[`h_${k}_lesion`], zone: d[`h_${k}_zone`], treatment: d[`h_${k}_treatment`], block: d[`h_${k}_block`], bandage: d[`h_${k}_bandage`]}; }
+      if (kind === "calving") { b.calves = []; for (let i = 0; i < Number(d.count || 1); i++) b.calves.push({sex: d[`c${i}_sex`], alive: d[`c${i}_alive`] !== false, tag: d[`c${i}_tag`], weight: d[`c${i}_weight`], name: d[`c${i}_name`]});
+        for (const k of Object.keys(b)) if (/^c\d_/.test(k)) delete b[k]; }
+      return post(b, {queue: kind !== "calving"});
+    }, {after: f => {
+      if (kind !== "calving") return;
+      const box = f.querySelector("[data-calves]"), cnt = f.querySelector("[name=count]");
+      const paint = () => { box.innerHTML = Array.from({length: Number(cnt.value)}, (_, i) => `<fieldset><legend>${T("Yavru")} ${i + 1}</legend>
+        <label>${T("Cinsiyet")}<select name="c${i}_sex"><option value="D">${T("Dişi")}</option><option value="E">${T("Erkek")}</option></select></label>
+        <label class="lv-check"><input type="checkbox" name="c${i}_alive" checked><span>${T("Canlı")}</span></label>
+        <label>${T("Küpe (sonra da takılabilir)")}<input name="c${i}_tag"></label><label>${T("Doğum ağırlığı (kg)")}<input name="c${i}_weight" inputmode="decimal"></label></fieldset>`).join(""); };
+      cnt.onchange = paint; paint();
+    }});
+  }
+
+  /* ---------------- görünümler ---------------- */
+  async function viewSummary() {
+    const s = await get({view: "summary"});
+    const sp = Object.fromEntries((s.animals || []).map(x => [x.species, +x.n]));
+    const total = Object.values(sp).reduce((a, b) => a + b, 0);
+    const late = s.doses.filter(d => d.late).length;
+    body.innerHTML = `
+      ${s.alerts.length ? `<div class="lv-alerts">${s.alerts.map(a => `<div class="lv-alert ${a.level}"><b>${a.level === "danger" ? "!" : "i"}</b><span>${esc(a.text)}<small>${T("Kaynak")}: ${esc(a.source)}</small></span></div>`).join("")}</div>` : ""}
+      <div class="lv-kpis">
+        <div class="lv-kpi"><span>${T("İşletme")}</span><b>${s.farms}</b></div>
+        <div class="lv-kpi"><span>${T("Aktif hayvan")}</span><b>${total}</b><small>${Object.entries(SPECIES).map(([k, l]) => sp[k] ? `${T(l)} ${sp[k]}` : "").filter(Boolean).join(" · ") || "—"}</small></div>
+        <div class="lv-kpi"><span>${T("Açık vaka")}</span><b>${s.openCases.length}</b></div>
+        <div class="lv-kpi ${s.withdrawals.length ? "warn" : ""}"><span>${T("Arınmadaki hayvan")}</span><b>${s.withdrawals.length}</b></div>
+        <div class="lv-kpi ${late ? "danger" : ""}"><span>${T("Bugünkü / geciken doz")}</span><b>${s.doses.length}${late ? ` <small>(${late} ${T("gecikti")})</small>` : ""}</b></div>
+        <div class="lv-kpi"><span>${T("Bekleyen laboratuvar")}</span><b>${s.labs.length}</b></div>
+      </div>
+      ${!s.farms ? `<div class="lv-empty"><b>${T("Henüz işletme yok")}</b><p>${T("İlk işletmeyi ekleyin, ardından hayvanları küpe numarasıyla kaydedin.")}</p>${canWrite ? `<button type="button" class="button primary" data-new-farm>${T("İşletme ekle")}</button>` : ""}</div>` : ""}
+      <div class="lv-cols">
+        ${card("Bugünkü saha ziyaretleri", s.visits.length ? `<div class="lv-list">${s.visits.map(v => `<a class="lv-row" href="#buyukbas/isletme/${esc(v.farm_id)}"><b>${esc(v.tm || "—")}</b><span>${esc(v.farm)}</span><span class="lv-muted">${esc(v.purpose)}</span>${chip(T({planli: "Planlı", yolda: "Yolda", tamam: "Tamamlandı", iptal: "İptal"}[v.status] || v.status))}</a>`).join("")}</div>` : empty("Bugün planlı ziyaret yok."), `<a class="lv-link" href="#buyukbas/ziyaret">${T("Tümü")}</a>`)}
+        ${card("Zamanı gelen dozlar", s.doses.length ? `<div class="lv-list">${s.doses.map(d => `<div class="lv-row ${d.late ? "late" : ""}"><a href="#buyukbas/hayvan/${esc(d.animal)}"><b>${esc(d.tag || d.name || "—")}</b></a><span>${esc(d.product)} · ${esc(d.dose)} <small>(${d.n}/${d.of})</small></span><span>${fmtDT(d.at)}</span>${canWrite ? `<button type="button" class="button small" data-dose="${esc(d.animal)}|${esc(d.plan)}">${T("Uygula")}</button>` : ""}</div>`).join("")}</div>` : empty("Zamanı gelen doz yok."))}
+      </div>
+      ${card("Süt ve et arınmasındaki hayvanlar", s.withdrawals.length ? `<div class="lv-table-wrap"><table class="lv-table"><thead><tr><th>${T("Küpe")}</th><th>${T("İşletme")}</th><th>${T("Süt")}</th><th>${T("Et")}</th></tr></thead><tbody>${s.withdrawals.map(w => `<tr><td><a href="#buyukbas/hayvan/${esc(w.id)}">${esc(w.tag || w.name || "—")}</a></td><td>${esc(w.farm)}</td>
+        <td>${w.wd.milk.active ? chip(wdText(w.wd.milk), w.wd.milk.until ? "warn" : "danger") : chip(T("serbest"), "ok")}</td><td>${w.wd.meat.active ? chip(wdText(w.wd.meat), w.wd.meat.until ? "warn" : "danger") : chip(T("serbest"), "ok")}</td></tr>`).join("")}</tbody></table></div>` : empty("Arınmada hayvan yok."))}
+      <div class="lv-cols">
+        ${card("Açık vakalar", s.openCases.length ? `<div class="lv-list">${s.openCases.slice(0, 20).map(c => `<a class="lv-row" href="#buyukbas/hayvan/${esc(c.animal_id)}"><b>${esc(c.tag || c.name || "—")}</b><span>${esc(c.dx_final || c.dx_pre || c.complaint)}</span><span class="lv-muted">${esc(c.farm)} · ${fmtDT(c.opened)}</span>${c.triage === "acil" ? chip(T("Acil"), "danger") : c.status === "kontrol" ? chip(T("Kontrol bekliyor"), "warn") : ""}</a>`).join("")}</div>` : empty("Açık vaka yok."))}
+        ${card("Laboratuvar bekleyen / karantina", s.labs.length ? `<div class="lv-list">${s.labs.map(l => `<a class="lv-row" href="#buyukbas/hayvan/${esc(l.animal_id)}"><b>${esc(l.tag || "—")}</b><span>${esc(l.test)} · ${esc(l.sample)}</span><span>${fmtDT(l.taken)}</span>${chip(l.status === "karantina" ? T("Karantina") : T("Bekliyor"), l.status === "karantina" ? "danger" : "")}</a>`).join("")}</div>` : empty("Bekleyen sonuç yok."))}
+      </div>
+      <div class="lv-cols three">
+        ${(s.sync || []).length ? card("Sünger / CIDR takibi", `<div class="lv-list">${s.sync.slice(0, 12).map(r => `<a class="lv-row ${r.syncLate ? "late" : ""}" href="#buyukbas/hayvan/${esc(r.id)}"><b>${esc(r.tag || r.name || "—")}</b><span>${r.syncDue ? `${T("çıkarma")} ${fmtD(r.syncDue)}` : `${T("Kızgınlık bekleniyor")} ${fmtDT(r.heatWindow?.from)}`}</span>${r.syncLate ? chip(T("gecikti"), "danger") : ""}</a>`).join("")}</div>`, `<a class="lv-link" href="#buyukbas/ureme">${T("Tümü")}</a>`) : ""}
+        ${card("Doğumu yaklaşanlar (21 gün)", s.calvingSoon.length ? `<div class="lv-list">${s.calvingSoon.map(r => `<a class="lv-row" href="#buyukbas/hayvan/${esc(r.id)}"><b>${esc(r.tag || r.name || "—")}</b><span>${fmtD(r.expected)}</span><span class="lv-muted">${esc(r.farm)}</span></a>`).join("")}</div>` : empty("Yaklaşan doğum yok."))}
+        ${card("Gebelik muayenesi zamanı", s.pregCheck.length ? `<div class="lv-list">${s.pregCheck.map(r => `<a class="lv-row" href="#buyukbas/hayvan/${esc(r.id)}"><b>${esc(r.tag || r.name || "—")}</b><span>${fmtD(r.pregCheckDue)}</span><span class="lv-muted">${esc(r.farm)}</span></a>`).join("")}</div>` : empty("Bekleyen gebelik muayenesi yok."))}
+        ${card("Doğum sonrası kontrol (ilk 21 gün)", s.postpartum.length ? `<div class="lv-list">${s.postpartum.map(r => `<a class="lv-row" href="#buyukbas/hayvan/${esc(r.id)}"><b>${esc(r.tag || r.name || "—")}</b><span>${T("Laktasyon günü")} ${r.dim}</span><span class="lv-muted">${esc(r.farm)}</span></a>`).join("")}</div>` : empty("Doğum sonrası takipte hayvan yok."))}
+      </div>
+      ${s.reviews ? card("İnceleme bekleyen uygulamalar", `<p class="lv-pad">${s.reviews} ${T("olası mükerrer uygulama kontrol bekliyor.")} <a class="lv-link" href="#buyukbas/ayarlar">${T("İncele")}</a></p>`) : ""}
+      <p class="lv-muted lv-foot">${T("Uyarılar kural tabanlıdır ve kaynağıyla gösterilir; tanı, doz ve arınma kararı hekimindir.")}</p>`;
+    body.querySelector("[data-new-farm]")?.addEventListener("click", () => farmForm());
+    body.querySelectorAll("[data-dose]").forEach(b => b.onclick = async () => {
+      const [aid, plan] = b.dataset.dose.split("|"); const c = await get({view: "animal", id: aid});
+      const due = c.due.find(x => x.plan === plan && (x.state === "gecikti" || x.state === "bekliyor"));
+      adminForm(c, {plan: {plan, product: due?.product || "", qty: c.plans.find(p => p.id === plan)?.qty_each}});
+    });
+  }
+
+  async function viewAnimals() {
+    const state = viewAnimals.state ||= {q: "", farm: "", species: "", group: "", status: "aktif", offset: 0};
+    const fl = await farms();
+    const d = await get({view: "animals", limit: 50, ...state});
+    body.innerHTML = `<div class="lv-toolbar">
+        <input type="search" data-f="q" value="${esc(state.q)}" placeholder="${T("Küpe, eski küpe, RFID veya ad")}" aria-label="${T("Hayvan ara")}">
+        <select data-f="farm"><option value="">${T("Tüm işletmeler")}</option>${fl.map(f => `<option value="${esc(f.id)}" ${f.id === state.farm ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select>
+        <select data-f="species"><option value="">${T("Tüm türler")}</option>${Object.entries(SPECIES).map(([k, l]) => `<option value="${k}" ${k === state.species ? "selected" : ""}>${T(l)}</option>`).join("")}</select>
+        <select data-f="group"><option value="">${T("Tüm gruplar")}</option>${d.groups.map(g => `<option ${g === state.group ? "selected" : ""}>${esc(g)}</option>`).join("")}</select>
+        <select data-f="status">${[["aktif", "Aktif"], ["satildi", "Satıldı"], ["oldu", "Öldü"], ["kesim", "Kesime gitti"], ["tum", "Tümü"]].map(([k, l]) => `<option value="${k}" ${k === state.status ? "selected" : ""}>${T(l)}</option>`).join("")}</select>
+        ${canWrite ? `<button type="button" class="button primary" data-new>${T("Yeni hayvan")}</button>` : ""}</div>
+      <p class="lv-muted">${d.total} ${T("kayıt")}</p>
+      ${d.animals.length ? `<div class="lv-table-wrap"><table class="lv-table"><thead><tr><th>${T("Küpe")}</th><th>${T("Ad")}</th><th>${T("Tür / ırk")}</th><th>${T("İşletme / grup")}</th><th>${T("Durum")}</th></tr></thead><tbody>
+        ${d.animals.map(a => `<tr data-open="${esc(a.id)}"><td><a href="#buyukbas/hayvan/${esc(a.id)}"><b>${esc(a.tag || T("Küpesiz"))}</b></a>${a.rfid ? `<small class="lv-muted"> ${esc(a.rfid)}</small>` : ""}</td><td>${esc(a.name || "—")}</td>
+          <td>${T(SPECIES[a.species] || a.species)} · ${esc(a.breed || "—")} · ${a.sex === "D" ? T("Dişi") : T("Erkek")}</td><td>${esc(a.farm_name)}${a.grp ? ` · ${esc(a.grp)}` : ""}</td>
+          <td class="lv-chips">${a.flags.cases ? chip(T("Tedavide"), "warn") : ""}${a.flags.milk ? chip(T("Süt arınması"), "danger") : ""}${a.flags.meat ? chip(T("Et arınması"), "danger") : ""}${a.flags.repro ? chip(T(a.flags.repro.split(" · ")[0])) : ""}${a.status !== "aktif" ? chip(T({satildi: "Satıldı", oldu: "Öldü", kesim: "Kesime gitti"}[a.status])) : ""}</td></tr>`).join("")}
+      </tbody></table></div>
+      <div class="lv-pager">${state.offset > 0 ? `<button type="button" class="button" data-page="-1">${T("Önceki")}</button>` : ""}<span>${state.offset + 1}–${state.offset + d.animals.length} / ${d.total}</span>${state.offset + 50 < d.total ? `<button type="button" class="button" data-page="1">${T("Sonraki")}</button>` : ""}</div>`
+      : `<div class="lv-empty"><b>${T("Hayvan bulunamadı")}</b><p>${T("Aramayı değiştirin veya yeni hayvan ekleyin.")}</p></div>`}`;
+    let t;
+    body.querySelectorAll("[data-f]").forEach(el => el.addEventListener(el.tagName === "INPUT" ? "input" : "change", () => { clearTimeout(t); t = setTimeout(() => { state[el.dataset.f] = el.value; state.offset = 0; viewAnimals().then(() => { const i = body.querySelector('[data-f="q"]'); if (el.tagName === "INPUT") { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }); }, el.tagName === "INPUT" ? 300 : 0); }));
+    body.querySelector("[data-new]")?.addEventListener("click", () => animalForm({}, state.farm));
+    body.querySelectorAll("[data-page]").forEach(b => b.onclick = () => { state.offset = Math.max(0, state.offset + 50 * Number(b.dataset.page)); viewAnimals(); });
+    body.querySelectorAll("tr[data-open]").forEach(r => r.onclick = e => { if (!e.target.closest("a")) go("hayvan/" + r.dataset.open); });
+  }
+
+  async function viewAnimal() {
+    const c = await get({view: "animal", id});
+    const a = c.animal, r = c.repro, w = c.withdrawal;
+    const age = a.ageDays == null ? "—" : a.ageDays > 730 ? `${Math.floor(a.ageDays / 365)} ${T("yaş")}` : `${Math.floor(a.ageDays / 30)} ${T("ay")}`;
+    const lact = a.sex === "D" && r.lastCalving && !r.dry;
+    const active = a.status === "aktif" && canWrite;
+    const sub2 = viewAnimal.tab ||= "zaman";
+    const timeline = [
+      ...c.events.map(e => ({at: e.at, t: KINDS[e.kind] || e.kind, d: evText(e), v: e.voided, id: e.id, k: "event"})),
+      ...c.admins.map(x => ({at: x.at, t: x.skipped ? T("Atlanan doz") : T("Uygulama"), d: `${esc(x.product_name)} ${esc(x.dose)} ${esc(x.route)}${x.lot_serial ? ` · ${T("parti")} ${esc(x.lot_serial)}` : ""}${x.skipped ? ` · ${esc(x.skip_reason)}` : ""}${x.review ? ` · <span class="lv-warn">${esc(x.review_note)}</span>` : ""}`, v: +x.voided, id: x.id, k: "admin"})),
+      ...c.cases.map(x => ({at: x.opened, t: T("Vaka"), d: `${esc(x.complaint)}${x.dx_pre ? ` · ${T("ön tanı")}: ${esc(x.dx_pre)}` : ""}${x.outcome ? ` · ${T(c.outcomes[x.outcome] || x.outcome)}` : ""}`, k: "case"})),
+      ...c.exams.map(x => ({at: x.at, t: T("Muayene"), d: [x.temp && `${x.temp} °C`, x.pulse && `${T("nabız")} ${x.pulse}`, x.resp && `${T("solunum")} ${x.resp}`, x.rumen && `${T("rumen")} ${x.rumen}/2 dk`, x.bcs && `BCS ${x.bcs}`, x.weight && `${x.weight} kg`].filter(Boolean).join(" · "), k: "exam"})),
+      ...c.labs.map(x => ({at: x.taken, t: T("Numune"), d: `${esc(x.test)} · ${esc(x.sample)} · ${T({bekliyor: "Bekliyor", karantina: "Karantina", dogrulandi: "Doğrulandı"}[x.status])}`, k: "lab"})),
+    ].sort((x, y) => y.at.localeCompare(x.at));
+    function evText(e) {
+      const d = e.data || {};
+      switch (e.kind) {
+        case "milk": return `${e.num} L${d.discard ? " · " + T("imha / ayrı") : ""} · ${T({manuel: "Elle", cihaz: "Cihaz", tahmini: "Tahmini"}[d.source] || "")}`;
+        case "weight": return `${e.num} kg${d.adg != null ? ` · ${T("GCAA")} ${d.adg} kg/${T("gün")} (${d.adgDays} ${T("gün")})` : d.adgDays === 0 ? " · " + T("aynı gün: artış hesaplanmaz") : ""}`;
+        case "insemination": return `${esc(d.bull || "")}${d.straw ? " · " + esc(d.straw) : ""}${d.tech ? " · " + esc(d.tech) : ""}`;
+        case "pregcheck": return `${T({gebe: "Gebe", bos: "Boş", supheli: "Şüpheli"}[d.result])} · ${T({rektal: "Rektal palpasyon", ultrason: "Ultrason", kan: "Kan testi", sut: "Süt testi"}[d.method] || "")}${d.days ? ` · ${d.days} ${T("gün")}` : ""}`;
+        case "calving": return `${T("Güçlük")} ${d.ease} · ${(d.calves || []).length} ${T("yavru")} (${d.alive} ${T("canlı")})${d.retained ? " · " + T("Son atılmadı (retensiyo)") : ""}`;
+        case "mastitis": return Object.entries(d.quarters || {}).map(([k, q]) => `${T(QUARTERS[k])}: ${[q.cmt && "CMT " + q.cmt, q.milk && T({normal: "Normal", pihti: "Pıhtılı", sulu: "Sulu", kanli: "Kanlı", irin: "İrinli"}[q.milk]), q.grade && T("derece") + " " + q.grade].filter(Boolean).join(", ") || "—"}`).join(" · ");
+        case "hoof": return `${e.num ? T("Lokomosyon") + " " + e.num + " · " : ""}${Object.entries(d.feet || {}).map(([k, f]) => `${T(QUARTERS[k])}: ${esc(f.lesion || "—")}${f.claw ? ` (${T({ic: "İç", dis: "Dış", ikisi: "İkisi"}[f.claw])})` : ""}${f.block ? " · " + T("Blok") : ""}`).join(" · ")}`;
+        case "move": return `${esc(d.fromFarm || "")} → ${esc(d.toFarm || "")}${d.toGroup ? " · " + esc(d.toGroup) : ""}`;
+        case "abort": return `${d.suspected ? T("Şüpheli") : T("Doğrulandı")}${d.fetusDays ? ` · ${d.fetusDays} ${T("gün")}` : ""}`;
+        case "bcs": return `BCS ${e.num}`;
+        case "sync_in": return `${T(DEVICES[d.device] || "")}${d.product ? " · " + esc(d.product) : ""} · ${T("çıkarma")} ${fmtD(d.due)}${d.ecg ? " · eCG" : ""}`;
+        case "sync_out": return `${T({cikarildi: "Çıkarıldı", dustu: "Düşmüş / kayıp bulundu"}[d.outcome] || "")}${d.lateDays ? ` · ${d.lateDays} ${T("gün gecikmeli")}` : ""}${d.ecgIu ? ` · eCG ${d.ecgIu} IU` : ""}${d.discharge ? " · " + T({temiz: "Temiz", bulanik: "Bulanık", irinli: "İrinli"}[d.discharge]) : ""}`;
+        default: return esc(d.text || d.product || d.signs || d.notes || "");
+      }
+    }
+    const weights = c.events.filter(e => e.kind === "weight" && !e.voided).sort((x, y) => x.at.localeCompare(y.at));
+    const milks = c.events.filter(e => e.kind === "milk" && !e.voided).sort((x, y) => x.at.localeCompare(y.at)).slice(-30);
+    const spark = (pts, unit) => { if (pts.length < 2) return ""; const max = Math.max(...pts.map(p => p.v)), min = Math.min(...pts.map(p => p.v)), W = 320, H = 70;
+      const xy = pts.map((p, i) => [i * W / (pts.length - 1), H - 6 - (max === min ? 0.5 : (p.v - min) / (max - min)) * (H - 12)]);
+      return `<svg class="lv-spark" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(unit)}"><polyline points="${xy.map(p => p.join(",")).join(" ")}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>${xy.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="3"><title>${fmtDT(pts[i].at)} · ${pts[i].v} ${esc(unit)}</title></circle>`).join("")}</svg>`; };
+    const subTabs = [["zaman", "Zaman çizelgesi"], ["tedavi", "Tedavi ve arınma"], ["vaka", "Vakalar ve muayene"], ["ureme", "Üreme"], ["sut", "Süt ve meme"], ["ayak", "Ayak"], ["tarti", "Tartım ve gelişim"], ["lab", "Laboratuvar"], ["kimlik", "Kimlik ve belgeler"]];
+    const panel = {
+      zaman: timeline.length ? `<ol class="lv-timeline">${timeline.map(x => `<li class="${x.v ? "void" : ""}"><time>${fmtDT(x.at)}</time><b>${T(x.t)}</b><span>${x.d}</span>${x.v ? chip(T("İptal")) : active && (x.k === "event" || x.k === "admin") ? `<button type="button" class="lv-link" data-void="${x.k}|${esc(x.id)}">${T("İptal et")}</button>` : ""}</li>`).join("")}</ol>` : empty("Henüz kayıt yok."),
+      tedavi: `${c.due.length ? `<h3>${T("Doz takvimi")}</h3><div class="lv-table-wrap"><table class="lv-table"><thead><tr><th>${T("Ürün")}</th><th>${T("Doz")}</th><th>${T("Zaman")}</th><th>${T("Durum")}</th><th></th></tr></thead><tbody>${c.due.map(x => `<tr><td>${esc(x.product)}</td><td>${esc(x.dose)} ${esc(x.route)} <small>(${x.n}/${x.of})</small></td><td>${fmtDT(x.at)}</td><td>${chip(T({yapildi: "Uygulandı", atlandi: "Atlandı", gecikti: "Gecikti", bekliyor: "Bekliyor"}[x.state]), {yapildi: "ok", gecikti: "danger", atlandi: "warn"}[x.state] || "")}</td><td>${active && (x.state === "gecikti" || x.state === "bekliyor") && c.due.find(y => y.plan === x.plan && (y.state === "gecikti" || y.state === "bekliyor")) === x ? `<button type="button" class="button small" data-due="${esc(x.plan)}">${T("Uygula")}</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : ""}
+        <h3>${T("Tedavi planları")}</h3>${c.plans.length ? `<div class="lv-list">${c.plans.map(p => `<div class="lv-row"><b>${esc(p.product_name)}</b><span>${esc(p.dose)} · ${esc(p.route)} · ${p.doses} ${T("doz")} / ${p.every_h} ${T("saat")}</span><span class="lv-muted">${T("sürüm")} ${p.version} · ${esc(p.approved_by)}</span>${chip(T({onayli: "Onaylı", iptal: "İptal", durdu: "Durduruldu"}[p.status] || p.status))}${active && p.status === "onayli" ? `<button type="button" class="lv-link" data-plan-cancel="${esc(p.id)}">${T("Durdur")}</button>` : ""}</div>`).join("")}</div>` : empty("Plan yok.")}
+        <h3>${T("Uygulamalar")}</h3>${c.admins.length ? `<div class="lv-table-wrap"><table class="lv-table"><thead><tr><th>${T("Zaman")}</th><th>${T("Ürün / parti")}</th><th>${T("Süt arınma bitişi")}</th><th>${T("Et arınma bitişi")}</th><th>${T("Uygulayan")}</th></tr></thead><tbody>${c.admins.map(x => `<tr class="${+x.voided ? "void" : ""}"><td>${fmtDT(x.at)}</td><td>${esc(x.product_name)}${x.lot_serial ? `<small> · ${esc(x.lot_serial)}</small>` : ""}${x.skipped == 1 ? " · " + chip(T("Atlandı"), "warn") : ""}</td><td>${x.skipped == 1 ? "—" : x.milk_h === null ? chip(T("bilinmiyor"), "danger") : fmtDT(x.milk_until)}</td><td>${x.skipped == 1 ? "—" : x.meat_h === null ? chip(T("bilinmiyor"), "danger") : fmtDT(x.meat_until)}</td><td>${esc(x.author)}${+x.voided ? `<small> · ${T("İptal")}: ${esc(x.void_reason)}</small>` : ""}</td></tr>`).join("")}</tbody></table></div>` : empty("Uygulama yok.")}
+        ${c.releases.length ? `<h3>${T("Serbest bırakmalar")}</h3><div class="lv-list">${c.releases.map(x => `<div class="lv-row"><b>${T(x.kind === "milk" ? "Süt" : "Et")}</b><span>${fmtDT(x.at)}</span><span>${esc(x.reason)} ${esc(x.test)}</span><span class="lv-muted">${esc(x.author)}</span></div>`).join("")}</div>` : ""}`,
+      vaka: c.cases.length ? c.cases.map(x => `<article class="lv-case"><header><b>${esc(x.dx_final || x.dx_pre || x.complaint)}</b>${chip(T(c.systems[x.sys] || x.sys))}${chip(x.status === "kapandi" ? T(c.outcomes[x.outcome] || "Kapandı") : x.status === "kontrol" ? T("Kontrol bekliyor") : T("Açık"), x.status === "kapandi" ? "ok" : "warn")}</header>
+          <p>${esc(x.complaint)}</p><p class="lv-muted">${T("Açılış")} ${fmtDT(x.opened)} · ${esc(x.author)}${x.relapse_of ? " · " + T("Nüks") : ""}${x.outcome_at ? ` · ${T("Sonuç")} ${fmtDT(x.outcome_at)} ${esc(x.outcome_note)}` : ""}</p>
+          ${c.exams.filter(e => e.case_id === x.id).map(e => `<div class="lv-exam"><time>${fmtDT(e.at)}</time> ${[e.temp && `${e.temp} °C`, e.pulse && `${T("nabız")} ${e.pulse}/dk`, e.resp && `${T("solunum")} ${e.resp}/dk`, e.rumen && `${T("rumen")} ${e.rumen}`, e.bcs && `BCS ${e.bcs}`, e.weight && `${e.weight} kg (${T(e.weight_src || "kayıt")})`, e.appetite && `${T("iştah")}: ${esc(e.appetite)}`, e.hydration && `${T("hidrasyon")}: ${esc(e.hydration)}`, e.mucosa && `${T("mukoza")}: ${esc(e.mucosa)}`].filter(Boolean).join(" · ")}
+            ${Object.entries(JSON.parse(e.findings || "{}")).map(([k, v]) => `<div><small>${esc(k)}</small> ${esc(v)}</div>`).join("")}<small class="lv-muted">${esc(e.author)}</small></div>`).join("")}
+          ${active && x.status !== "kapandi" ? `<div class="lv-actions"><button type="button" class="button small" data-exam="${esc(x.id)}">${T("Muayene ekle")}</button><button type="button" class="button small" data-plan="${esc(x.id)}">${T("Tedavi planı")}</button><button type="button" class="button small" data-case-edit="${esc(x.id)}">${T("Tanı / durum")}</button><button type="button" class="button small" data-case-close="${esc(x.id)}">${T("Sonuçlandır")}</button></div>` : ""}
+          ${active && x.status === "kapandi" ? `<div class="lv-actions"><button type="button" class="lv-link" data-relapse="${esc(x.id)}">${T("Nüks olarak yeni vaka aç")}</button></div>` : ""}</article>`).join("") : empty("Vaka yok."),
+      ureme: a.sex !== "D" ? empty("Üreme kayıtları dişi hayvanlar içindir.") : `${gestStrip(r, a.species, T)}<div class="lv-kv">
+          <div><span>${T("Durum")}</span><b>${esc(T(r.label || "—"))}</b></div><div><span>${T("Son doğum")}</span><b>${fmtD(r.lastCalving)}</b></div><div><span>${T("Laktasyon günü")}</span><b>${r.dim ?? "—"}</b></div>
+          <div><span>${T("Son tohumlama")}</span><b>${fmtD(r.lastInsem)}</b></div><div><span>${T("Bu dönem tohumlama sayısı")}</span><b>${r.insemCount}</b></div><div><span>${T("Beklenen doğum")}</span><b>${fmtD(r.expected)}</b></div>
+          <div><span>${T("Gebelik muayenesi")}</span><b>${fmtD(r.pregCheckDue)}</b></div><div><span>${T("Beklenen kızgınlık")}</span><b>${fmtD(r.nextHeat)}</b></div><div><span>${T("Kuruya çıkış")}</span><b>${fmtD(r.dryOffDue)}</b></div>
+          <div><span>${T("Sünger / CIDR")}</span><b>${r.sync ? `${esc(T(DEVICES[r.sync.device] || ""))} · ${T("çıkarma")} ${fmtD(r.sync.due)}${r.sync.due && r.sync.due < today() ? " · " + T("gecikti") : ""}` : "—"}</b></div>
+          <div><span>${T("Kızgınlık penceresi")}</span><b>${r.heatWindow ? `${fmtDT(r.heatWindow.from)} – ${fmtDT(r.heatWindow.to)}` : "—"}</b></div></div>
+          ${c.calves.length ? `<h3>${T("Yavruları")}</h3><div class="lv-list">${c.calves.map(x => `<a class="lv-row" href="#buyukbas/hayvan/${esc(x.id)}"><b>${esc(x.tag || T("Küpesiz"))}</b><span>${x.sex === "D" ? T("Dişi") : T("Erkek")}</span><span>${fmtD(x.birth)}</span></a>`).join("")}</div>` : ""}
+          <p class="lv-muted">${T("Tarihler tür ayarlarındaki sürelerle hesaplanır (Ayarlar). Tahmin, muayenenin yerine geçmez.")}</p>`,
+      sut: `${milks.length ? `<div class="lv-chart">${spark(milks.map(m => ({at: m.at, v: Number(m.num)})), "L")}<small>${T("Son süt kayıtları (litre). Tank toplamı hayvanlara bölünmez.")}</small></div>` : ""}
+          ${c.events.filter(e => e.kind === "mastitis").map(e => `<div class="lv-quarter-row"><time>${fmtDT(e.at)}</time>${Object.entries(QUARTERS).map(([k, l]) => { const q = e.data.quarters?.[k]; const bad = q && (q.grade || ["pihti", "sulu", "kanli", "irin"].includes(q.milk)); return `<span class="lv-q ${bad ? "bad" : q?.cmt && q.cmt !== "N" ? "warn" : q ? "ok" : ""}" title="${T(l)}">${k}<small>${q ? esc([q.cmt && "CMT " + q.cmt, q.grade && "D" + q.grade].filter(Boolean).join(" ")) || "—" : "·"}</small></span>`; }).join("")}</div>`).join("") || empty("Meme muayenesi yok.")}`,
+      ayak: c.events.filter(e => e.kind === "hoof").map(e => `<div class="lv-row"><time>${fmtDT(e.at)}</time><span>${evText(e)}</span>${e.data.recheck ? chip(T("Kontrol") + " " + fmtD(e.data.recheck), "warn") : ""}</div>`).join("") || empty("Ayak kaydı yok."),
+      tarti: `${weights.length ? `<div class="lv-chart">${spark(weights.map(x => ({at: x.at, v: Number(x.num)})), "kg")}</div>` : ""}<div class="lv-list">${weights.slice().reverse().map(x => `<div class="lv-row"><time>${fmtDT(x.at)}</time><b>${x.num} kg</b><span>${x.data.adg != null ? `${T("GCAA")} ${x.data.adg} kg/${T("gün")}` : x.data.adgDays === 0 ? T("aynı gün: artış hesaplanmaz") : "—"}</span><span class="lv-muted">${T({tarti: "Kantar", serit: "Şerit metre", tahmini: "Tahmin"}[x.data.source] || "")}</span></div>`).join("") || empty("Tartım yok.")}</div>`,
+      lab: c.labs.length ? c.labs.map(l => `<article class="lv-case"><header><b>${esc(l.test)}</b>${chip(esc(l.sample))}${chip(T({bekliyor: "Bekliyor", karantina: "Karantina", dogrulandi: "Doğrulandı"}[l.status]), {karantina: "danger", dogrulandi: "ok"}[l.status] || "")}</header>
+          <p class="lv-muted">${T("Numune")} ${fmtDT(l.taken)} · ID ${esc(l.id.slice(0, 10).toUpperCase())}${l.lab ? " · " + esc(l.lab) : ""}</p>${l.quarantine_reason ? `<p class="lv-bad">${esc(l.quarantine_reason)}</p>` : ""}
+          ${(l.result.items || []).length ? `<table class="lv-table"><tbody>${l.result.items.map(i => `<tr><td>${esc(i.name)}</td><td><b>${esc(i.value)}</b> ${esc(i.unit)}</td><td class="lv-muted">${esc(i.ref)}</td><td>${esc(i.flag)}</td></tr>`).join("")}</tbody></table>` : ""}
+          ${active && l.status !== "dogrulandi" ? `<button type="button" class="button small" data-lab-result="${esc(l.id)}">${T("Sonuç gir")}</button>` : ""}</article>`).join("") : empty("Numune yok."),
+      kimlik: `<div class="lv-kv"><div><span>${T("Kurum içi kimlik (değişmez)")}</span><b class="lv-mono">${esc(a.id)}</b></div><div><span>${T("Resmî küpe")}</span><b>${esc(a.tag || "—")}</b></div><div><span>RFID</span><b>${esc(a.rfid || "—")}</b></div>
+          <div><span>${T("Anne")}</span><b>${c.dam ? `<a href="#buyukbas/hayvan/${esc(c.dam.id)}">${esc(c.dam.tag || c.dam.name)}</a>` : "—"}</b></div><div><span>${T("Baba")}</span><b>${esc(a.sire || "—")}</b></div><div><span>${T("Kaynak")}</span><b>${esc(T({kayit: "Mevcut kayıt", satinalma: "Satın alma", dogum: "İşletmede doğum"}[a.source] || a.source))}${a.source_farm ? " · " + esc(a.source_farm) : ""}</b></div>
+          <div><span>${T("Geliş tarihi")}</span><b>${fmtD(a.arrived)}</b></div><div><span>${T("Renk / işaret")}</span><b>${esc(a.color || "—")}</b></div><div><span>${T("Yetiştirici")}</span><b>${esc(c.farm.owner || "—")} ${esc(c.farm.phone || "")}</b></div></div>
+          <h3>${T("Küpe / RFID geçmişi")}</h3>${c.tags.length ? `<div class="lv-list">${c.tags.map(t => `<div class="lv-row"><time>${fmtDT(t.at)}</time><b>${esc(t.kind.toUpperCase())}</b><span>${esc(t.old_value || "—")} → ${esc(t.new_value)}</span><span class="lv-muted">${esc(t.reason)} · ${esc(t.author)}</span></div>`).join("")}</div>` : empty("Değişiklik yok.")}
+          ${a.notes ? `<h3>${T("Notlar")}</h3><p>${esc(a.notes)}</p>` : ""}`,
+    };
+    body.innerHTML = `<a class="lv-back" href="#buyukbas/hayvanlar">← ${T("Hayvanlar")}</a>
+      <header class="lv-animal-head"><div class="lv-avatar" data-sp="${esc(a.species)}">${esc(T(SPECIES[a.species] || "").slice(0, 2))}</div>
+        <div><h2>${esc(a.tag || T("Küpesiz"))}${a.name ? ` <small>${esc(a.name)}</small>` : ""}</h2><p class="lv-muted">${T(SPECIES[a.species])} · ${esc(a.breed || "—")} · ${a.sex === "D" ? T("Dişi") : T("Erkek")} · ${age}${a.birth_estimated == 1 ? " (" + T("tahmini") + ")" : ""} · <a href="#buyukbas/isletme/${esc(c.farm.id)}">${esc(c.farm.name)}</a>${a.grp ? " · " + esc(a.grp) : ""}${a.lactation ? ` · ${a.lactation}. ${T("laktasyon")}` : ""}</p></div>
+        ${a.status !== "aktif" ? chip(T({satildi: "Satıldı", oldu: "Öldü", kesim: "Kesime gitti"}[a.status]) + " " + fmtD(a.status_at), "danger") : ""}</header>
+      <div class="lv-dims">
+        <div class="lv-dim ${c.health.openCases ? "warn" : "ok"}"><span>${T("Sağlık")}</span><b>${c.health.openCases ? `${c.health.openCases} ${T("açık vaka")}` : T("Açık vaka yok")}</b></div>
+        <div class="lv-dim"><span>${T("Üreme")}</span><b>${esc(T((r.label || "—").split(" · ")[0]))}${r.expected ? ` · ${T("doğum")} ${fmtD(r.expected)}` : ""}</b></div>
+        <div class="lv-dim"><span>${T("Üretim")}</span><b>${a.sex !== "D" ? T("Besi / damızlık") : r.dry ? T("Kuru") : lact ? `${T("Sağmal")} · ${r.dim} ${T("gün")}` : T("Sağılmıyor")}</b></div>
+        <div class="lv-dim ${w.milk.active ? (w.milk.until ? "warn" : "danger") : "ok"}"><span>${T("Süt arınması")}</span><b>${w.milk.active ? wdText(w.milk) : T("serbest")}</b>${w.milk.unknown.length ? `<small>${T("Süresi bilinmeyen")}: ${esc(w.milk.unknown.join(", "))}</small>` : ""}</div>
+        <div class="lv-dim ${w.meat.active ? (w.meat.until ? "warn" : "danger") : "ok"}"><span>${T("Et arınması")}</span><b>${w.meat.active ? wdText(w.meat) : T("serbest")}</b>${w.meat.unknown.length ? `<small>${T("Süresi bilinmeyen")}: ${esc(w.meat.unknown.join(", "))}</small>` : ""}</div>
+        <div class="lv-dim"><span>${T("Son ağırlık")}</span><b>${c.lastWeight ? `${c.lastWeight.kg} kg · ${fmtD(c.lastWeight.at)}` : "—"}</b></div>
+      </div>
+      ${active ? `<div class="lv-actions main">
+        <button type="button" class="button primary" data-act="case">${T("Vaka aç")}</button><button type="button" class="button" data-act="exam">${T("Muayene")}</button>
+        <button type="button" class="button" data-act="plan">${T("Tedavi planı")}</button><button type="button" class="button" data-act="admin">${T("Uygulama kaydet")}</button>
+        <div class="lv-menu"><button type="button" class="button" data-act="events" aria-haspopup="true">${T("Kayıt ekle")} ▾</button><div class="lv-menu-list" hidden>${Object.entries(KINDS).filter(([k]) => k !== "move" && (a.sex === "D" || !["heat", "insemination", "pregcheck", "calving", "abort", "dryoff", "milk", "mastitis", "sync_in", "sync_out"].includes(k))).map(([k, l]) => `<button type="button" data-ev="${k}">${T(l)}</button>`).join("")}</div></div>
+        <div class="lv-menu"><button type="button" class="button" data-act="more" aria-haspopup="true">${T("Diğer")} ▾</button><div class="lv-menu-list" hidden>
+          <button type="button" data-more="lab">${T("Numune / tetkik")}</button><button type="button" data-more="tag">${T("Küpe / RFID değiştir")}</button><button type="button" data-more="move">${T("İşletme / grup değiştir")}</button>
+          <button type="button" data-more="edit">${T("Bilgileri düzenle")}</button>${w.milk.active || w.meat.active ? `<button type="button" data-more="release">${T("Arınmayı serbest bırak")}</button>` : ""}<button type="button" data-more="exit">${T("Çıkış (satış, ölüm, kesim)")}</button></div></div>
+      </div>` : ""}
+      <nav class="lv-subtabs">${subTabs.map(([k, l]) => `<button type="button" data-sub="${k}" ${k === sub2 ? 'aria-current="true"' : ""}>${T(l)}</button>`).join("")}</nav>
+      <div class="lv-panel">${panel[sub2]}</div>`;
+    body.querySelectorAll("[data-sub]").forEach(b => b.onclick = () => { viewAnimal.tab = b.dataset.sub; viewAnimal(); });
+    body.querySelectorAll(".lv-menu > button").forEach(b => b.onclick = e => { e.stopPropagation(); const l = b.nextElementSibling; const open = l.hidden; body.querySelectorAll(".lv-menu-list").forEach(x => x.hidden = true); l.hidden = !open; });
+    document.addEventListener("click", () => body.querySelectorAll(".lv-menu-list").forEach(x => x.hidden = true), {once: true});
+    body.querySelectorAll("[data-ev]").forEach(b => b.onclick = () => eventForm(c, b.dataset.ev));
+    const openCases = c.cases.filter(x => x.status !== "kapandi");
+    const caseField = () => ["case", "Vaka", "select", {items: [["", T("Vakasız")], ...openCases.map(x => [x.id, `${fmtD(x.opened)} · ${x.dx_pre || x.complaint}`])], value: openCases[0]?.id || ""}];
+    const caseOpen = (relapse = "") => ask(relapse ? T("Nüks vakası") : T("Yeni vaka"), [
+      ["opened", "Bildirim zamanı", "datetime-local", {value: nowLocal(), max: nowLocal()}], ["onset", "Belirtilerin başlangıcı", "datetime-local", {max: nowLocal()}],
+      ["source", "Bildiren", "select", {items: [["hekim", T("Hekim")], ["yetistirici", T("Yetiştirici")], ["personel", T("Personel")], ["sensor", T("Sensör")]]}],
+      ["triage", "Öncelik", "select", {items: [["normal", T("Normal")], ["oncelikli", T("Öncelikli")], ["acil", T("Acil")]]}],
+      ["sys", "Sistem", "select", {items: Object.entries(c.systems).map(([k, l]) => [k, T(l)])}], ["quarter", "Meme lobu (mastitis için)", "select", {items: [["", "—"], ...Object.entries(QUARTERS).map(([k, l]) => [k, T(l)])]}],
+      ["complaint", "Şikâyet ve anamnez", "textarea", {required: true}], ["dxPre", "Ön tanı", "text", {wide: true}]],
+      d => post({op: "case.open", animal: a.id, relapseOf: relapse, ...d, opened: when(d.opened), onset: d.onset ? when(d.onset) : ""}));
+    const examForm = (caseId = "") => ask(T("Muayene"), [
+      ["at", "Zaman", "datetime-local", {value: nowLocal(), max: nowLocal()}], ...(caseId ? [] : [caseField()]),
+      ["temp", "Vücut sıcaklığı (°C)", "number", {step: "0.1"}], ["pulse", "Nabız (/dk)", "number"], ["resp", "Solunum (/dk)", "number"], ["rumen", "Rumen hareketi (/2 dk)", "number", {step: "0.5"}],
+      ["bcs", "BCS (1–5)", "number", {step: "0.25", min: 1, max: 5}], ["weight", "Canlı ağırlık (kg)", "number", {step: "0.1"}],
+      ["weightSrc", "Ağırlık yöntemi", "select", {items: [["", "—"], ["tarti", T("Kantar")], ["serit", T("Şerit metre")], ["tahmini", T("Tahmin")]]}],
+      ["appetite", "İştah", "select", {items: [["", "—"], ["normal", T("Normal")], ["azalmış", T("Azalmış")], ["yok", T("Yok")]]}],
+      ["hydration", "Hidrasyon", "select", {items: [["", "—"], ["normal", T("Normal")], ["hafif", T("Hafif dehidrasyon")], ["orta", T("Orta dehidrasyon")], ["agir", T("Ağır dehidrasyon")]]}],
+      ["mucosa", "Mukoza", "select", {items: [["", "—"], ["pembe", T("Pembe")], ["soluk", T("Soluk")], ["hiperemik", T("Hiperemik")], ["ikterik", T("İkterik")], ["siyanotik", T("Siyanotik")]]}],
+      ["anamnez", "Anamnez", "textarea"], ["feces", "Dışkı / su tüketimi", "text", {wide: true}], ["sindirim", "Sindirim sistemi", "text", {wide: true}], ["solunum", "Solunum sistemi", "text", {wide: true}],
+      ["meme", "Meme", "text", {wide: true}], ["hareket", "Hareket / ayak", "text", {wide: true}], ["ureme", "Üreme", "text", {wide: true}], ["diger", "Diğer bulgular", "textarea"], ["plan", "Plan / öneri", "textarea"]],
+      d => { const f = {}; for (const k of ["anamnez", "feces", "sindirim", "solunum", "meme", "hareket", "ureme", "diger", "plan"]) if (d[k]) f[k] = d[k];
+        return post({op: "exam.save", animal: a.id, case: caseId || d.case, at: when(d.at), temp: d.temp, pulse: d.pulse, resp: d.resp, rumen: d.rumen, bcs: d.bcs, weight: d.weight, weightSrc: d.weightSrc, appetite: d.appetite, hydration: d.hydration, mucosa: d.mucosa, findings: f}); });
+    const planForm = (caseId = "") => ask(T("Tedavi planı (stok düşmez)"), [
+      ...(caseId ? [] : [caseField()]), ["product", "Ürün (stoktan)", "select", {items: []}], ["productName", "Ürün adı", "text", {required: true}],
+      ["route", "Uygulama yolu", "select", {items: ROUTES.map(r => [r, r])}], ["dose", "Doz", "text", {required: true, placeholder: "örn. 10 mg/kg"}], ["qtyEach", "Her dozda stoktan düşecek miktar", "number", {value: 1, min: 0}],
+      ["doses", "Doz sayısı", "number", {value: 1, min: 1, max: 60}], ["everyH", "Doz aralığı (saat)", "number", {value: 24, min: 1}], ["starts", "İlk doz", "datetime-local", {value: nowLocal(), required: true}],
+      ["html", "", "html", {html: `<p class="lv-info" data-wd-info></p>`}], ["html", "", "html", {html: doseHelper(c.lastWeight)}], ["note", "Not", "text", {wide: true}]],
+      d => post({op: "plan.save", animal: a.id, case: caseId || d.case, ...d, starts: when(d.starts)}), {after: f => { wireDose(f); f.querySelector("[name=lot]") || f.insertAdjacentHTML("beforeend", '<select name="lot" hidden></select>'); productPicker(f, {species: a.species}); }});
+    const acts = {case: () => caseOpen(), exam: () => examForm(), plan: () => planForm(), admin: () => adminForm(c, {caseId: openCases[0]?.id || ""})};
+    body.querySelectorAll("[data-act]").forEach(b => acts[b.dataset.act] && (b.onclick = acts[b.dataset.act]));
+    body.querySelectorAll("[data-exam]").forEach(b => b.onclick = () => examForm(b.dataset.exam));
+    body.querySelectorAll("[data-plan]").forEach(b => b.onclick = () => planForm(b.dataset.plan));
+    body.querySelectorAll("[data-relapse]").forEach(b => b.onclick = () => caseOpen(b.dataset.relapse));
+    body.querySelectorAll("[data-due]").forEach(b => b.onclick = () => { const x = c.due.find(y => y.plan === b.dataset.due && (y.state === "gecikti" || y.state === "bekliyor")); adminForm(c, {plan: {plan: x.plan, product: x.product, qty: c.plans.find(p => p.id === x.plan)?.qty_each}}); });
+    body.querySelectorAll("[data-plan-cancel]").forEach(b => b.onclick = () => ask(T("Planı durdur"), [["reason", "Gerekçe", "text", {required: true, wide: true}]], d => post({op: "plan.cancel", id: b.dataset.planCancel, reason: d.reason})));
+    body.querySelectorAll("[data-case-edit]").forEach(b => { const x = c.cases.find(y => y.id === b.dataset.caseEdit); b.onclick = () => ask(T("Tanı ve durum"), [
+      ["dxPre", "Ön tanı", "text", {value: x.dx_pre, wide: true}], ["dxFinal", "Kesin tanı", "text", {value: x.dx_final, wide: true}],
+      ["dxKind", "Tanı dayanağı", "select", {items: [["on", T("Klinik ön tanı")], ["kesin", T("Laboratuvarla doğrulandı")], ["sensor", T("Sensör uyarısı")]], value: x.dx_kind}],
+      ["status", "Durum", "select", {items: [["acik", T("Açık")], ["kontrol", T("Kontrol bekliyor")]], value: x.status}], ["sys", "Sistem", "select", {items: Object.entries(c.systems).map(([k, l]) => [k, T(l)]), value: x.sys}]],
+      d => post({op: "case.update", id: x.id, ...d})); });
+    body.querySelectorAll("[data-case-close]").forEach(b => b.onclick = () => ask(T("Vakayı sonuçlandır"), [
+      ["outcome", "Sonuç", "select", {items: Object.entries(c.outcomes).map(([k, l]) => [k, T(l)]), required: true}], ["at", "Sonuç tarihi", "datetime-local", {value: nowLocal(), max: nowLocal()}],
+      ["note", "Gerekçe / açıklama (iyileşti dışında zorunlu)", "textarea"],
+      ["html", "", "html", {html: `<p class="lv-info">${T("Vaka kapansa da süt ve et arınması kendi süresi dolana kadar sürer.")}</p>`}]],
+      d => post({op: "case.close", id: b.dataset.caseClose, outcome: d.outcome, at: when(d.at), note: d.note})));
+    body.querySelectorAll("[data-void]").forEach(b => b.onclick = () => { const [k, vid] = b.dataset.void.split("|"); ask(T("Kaydı iptal et"), [["reason", "İptal gerekçesi (kayıt silinmez, iptal olarak kalır)", "text", {required: true, wide: true}]], d => post({op: k === "admin" ? "admin.void" : "event.void", id: vid, reason: d.reason}).then(r => { productsCache = null; if (r.withdrawalChanged) toast(T("Arınma süresi değişti; denetim kaydı oluşturuldu.")); return r; })); });
+    body.querySelectorAll("[data-lab-result]").forEach(b => b.onclick = () => labResultForm(c.labs.find(l => l.id === b.dataset.labResult), a));
+    const more = {
+      lab: () => ask(T("Numune / tetkik"), [["taken", "Numune zamanı", "datetime-local", {value: nowLocal(), max: nowLocal(), required: true}], caseField(),
+        ["sample", "Numune", "select", {items: ["Kan", "Serum", "Süt", "Dışkı", "İdrar", "Doku / nekropsi", "Svap", "Diğer"].map(x => [x, T(x)])}],
+        ["test", "Tetkik", "text", {required: true, wide: true, placeholder: T("hemogram, biyokimya, BHBA, Ca, kültür-antibiyogram, parazit…")}], ["lab", "Laboratuvar", "text"], ["method", "Yöntem", "text"]],
+        d => post({op: "lab.save", animal: a.id, ...d, taken: when(d.taken)}).then(r => { toast(T("Numune etiketi") + ": " + r.sampleId); return false; })),
+      tag: () => ask(T("Küpe / RFID değiştir"), [["kind", "Kimlik", "select", {items: [["tag", T("Resmî küpe")], ["rfid", "RFID"]]}], ["value", "Yeni değer", "text", {required: true}], ["reason", "Neden", "text", {required: true, wide: true, placeholder: T("küpe düştü, okunmuyor, resmî değişiklik")}],
+        ["html", "", "html", {html: `<p class="lv-info">${T("Hayvanın kurum içi kimliği ve tüm geçmişi aynı kalır; eski numara aramada bulunur.")}</p>`}]], d => post({op: "animal.tag", id: a.id, ...d})),
+      move: async () => { const fl = await farms(); ask(T("İşletme / grup değiştir"), [["farm", "İşletme", "select", {items: farmItems(fl), value: a.farm_id}], ["group", "Grup / padok", "text", {value: a.grp}], ["at", "Tarih", "datetime-local", {value: nowLocal(), max: nowLocal()}]], d => post({op: "animal.move", id: a.id, ...d, at: when(d.at)}, {queue: true})); },
+      edit: () => animalForm(a),
+      release: () => ask(T("Arınmayı serbest bırak"), [["kind", "Kısıt", "select", {items: [...(w.milk.active ? [["milk", T("Süt")]] : []), ...(w.meat.active ? [["meat", T("Et")]] : [])]}],
+        ["test", "Kalıntı testi sonucu (süre dolmadıysa zorunlu)", "text", {wide: true}], ["reason", "Gerekçe", "text", {required: true, wide: true}], ["verifiedZero", "Süresi bilinmeyen ürün için onaylı kaynakla sıfır doğrulandı", "check", {wide: true}]],
+        d => post({op: "release", animal: a.id, ...d})),
+      exit: () => ask(T("Çıkış kaydı"), [["status", "Çıkış türü", "select", {items: [["satildi", T("Satıldı")], ["oldu", T("Öldü")], ["kesim", T("Kesime gitti")]]}], ["at", "Tarih", "datetime-local", {value: nowLocal(), max: nowLocal(), required: true}],
+        ["note", "Açıklama (alıcı, ölüm nedeni, nekropsi)", "textarea"], ...(ctx.role === "dealer" && w.meat.active ? [["override", "Arınma sürerken canlı (damızlık) satış gerekçesi", "text", {wide: true}]] : []),
+        ["html", "", "html", {html: w.meat.active ? `<p class="lv-bad">${T("Et arınması sürüyor: kesime sevk engellenir.")}</p>` : ""}]], d => post({op: "animal.status", id: a.id, ...d, at: when(d.at)})),
+    };
+    body.querySelectorAll("[data-more]").forEach(b => b.onclick = () => more[b.dataset.more]());
+  }
+
+  function labResultForm(l, a) {
+    ask(`${T("Sonuç")} · ${l.test}`, [
+      ["reportedTag", "Rapordaki küpe / kimlik", "text", {value: a?.tag || "", hint: T("Rapordaki numarayı aynen yazın; uyuşmazlık sonucu karantinaya alır.")}], ["reportedTaken", "Rapordaki numune tarihi", "date", {value: l.taken.slice(0, 10)}],
+      ["html", "", "html", {html: `<div class="lv-lab-rows" data-rows>${[0, 1, 2].map(i => `<div class="lv-lab-row"><input name="n${i}" placeholder="${T("Parametre")}"><input name="v${i}" placeholder="${T("Değer")}"><input name="u${i}" placeholder="${T("Birim")}"><input name="r${i}" placeholder="${T("Referans")}"><input name="f${i}" placeholder="H/L" maxlength="10"></div>`).join("")}</div><button type="button" class="lv-link" data-addrow>+ ${T("Satır ekle")}</button>`}],
+      ["file", "Rapor dosya adı / not", "text", {wide: true}], ...(l.status === "karantina" ? [["confirm", "Uyuşmazlığı kontrol ettim, bu hayvana işlensin (yetkili onayı)", "check", {wide: true}]] : [])],
+      d => { const items = []; for (let i = 0; d["n" + i] !== undefined; i++) if (d["n" + i]) items.push({name: d["n" + i], value: d["v" + i], unit: d["u" + i], ref: d["r" + i], flag: d["f" + i]});
+        return post({op: "lab.result", id: l.id, items, reportedTag: d.reportedTag, reportedTaken: d.reportedTaken, file: d.file, confirm: d.confirm}).then(r => { if (r.status === "karantina") toast(T("Sonuç karantinaya alındı") + ": " + r.problems.join("; "), true); return r.status === "karantina" ? false : r; }); },
+      {after: f => f.querySelector("[data-addrow]").onclick = () => { const box = f.querySelector("[data-rows]"), i = box.children.length; box.insertAdjacentHTML("beforeend", `<div class="lv-lab-row"><input name="n${i}" placeholder="${T("Parametre")}"><input name="v${i}" placeholder="${T("Değer")}"><input name="u${i}" placeholder="${T("Birim")}"><input name="r${i}" placeholder="${T("Referans")}"><input name="f${i}" placeholder="H/L" maxlength="10"></div>`); }});
+  }
+
+  async function viewFarms() {
+    const fl = await farms();
+    body.innerHTML = `<div class="lv-toolbar">${canWrite ? `<button type="button" class="button primary" data-new>${T("Yeni işletme")}</button>` : ""}</div>
+      ${fl.length ? `<div class="lv-farm-grid">${fl.map(f => `<a class="lv-farm" href="#buyukbas/isletme/${esc(f.id)}"><b>${esc(f.name)}</b><span>${esc(T(f.kindLabel))}</span><span class="lv-muted">${esc(f.owner_name || "")} ${esc(f.phone || "")}</span>
+        <div class="lv-farm-stats"><span><b>${f.animals}</b> ${T("hayvan")}</span><span class="${f.open_cases ? "lv-warn" : ""}"><b>${f.open_cases}</b> ${T("açık vaka")}</span></div></a>`).join("")}</div>` : `<div class="lv-empty"><b>${T("Henüz işletme yok")}</b></div>`}`;
+    body.querySelector("[data-new]")?.addEventListener("click", () => farmForm());
+  }
+
+  async function viewFarm() {
+    const d = await get({view: "farm", id}), f = d.farm;
+    const sp = {}; d.counts.forEach(x => { sp[x.species] = (sp[x.species] || 0) + +x.n; });
+    body.innerHTML = `<a class="lv-back" href="#buyukbas/isletmeler">← ${T("İşletmeler")}</a>
+      <header class="lv-animal-head"><div><h2>${esc(f.name)}</h2><p class="lv-muted">${esc(T(f.kindLabel))}${f.reg_no ? " · " + esc(f.reg_no) : ""} · ${esc(f.owner_name || "")} ${esc(f.phone || "")}</p><p class="lv-muted">${esc(f.address || "")}${f.lat ? ` · <a href="https://www.openstreetmap.org/?mlat=${encodeURIComponent(f.lat)}&mlon=${encodeURIComponent(f.lng)}#map=15/${encodeURIComponent(f.lat)}/${encodeURIComponent(f.lng)}" target="_blank" rel="noopener">${T("Haritada aç")}</a>` : ""}</p></div></header>
+      ${canWrite ? `<div class="lv-actions main"><button type="button" class="button primary" data-a="animal">${T("Hayvan ekle")}</button><button type="button" class="button" data-a="tank">${T("Tank sütü")}</button><button type="button" class="button" data-a="visit">${T("Ziyaret planla")}</button><button type="button" class="button" data-a="batch">${T("Toplu uygulama")}</button><button type="button" class="button" data-a="edit">${T("Düzenle")}</button><button type="button" class="button" data-a="export">${T("Dışa aktar")}</button><button type="button" class="button" data-a="archive">${T("Arşivle")}</button></div>` : ""}
+      <div class="lv-kpis">${Object.entries(SPECIES).map(([k, l]) => sp[k] ? `<div class="lv-kpi"><span>${T(l)}</span><b>${sp[k]}</b></div>` : "").join("")}<div class="lv-kpi"><span>${T("Açık vaka")}</span><b>${d.cases.length}</b></div></div>
+      <div class="lv-cols">
+        ${card("Gruplar / padoklar", d.groups.length ? `<div class="lv-list">${d.groups.map(g => `<div class="lv-row"><b>${esc(g.grp || T("Grupsuz"))}</b><span>${g.n} ${T("hayvan")}</span></div>`).join("")}</div>` : empty("Grup yok."))}
+        ${card("Açık vakalar", d.cases.length ? `<div class="lv-list">${d.cases.map(c => `<a class="lv-row" href="#buyukbas/hayvan/${esc(c.animal_id)}"><b>${esc(c.tag || "—")}</b><span>${esc(c.dx_pre || c.complaint)}</span><span>${fmtDT(c.opened)}</span></a>`).join("")}</div>` : empty("Açık vaka yok."))}
+      </div>
+      ${card("Tank sütü (çiftlik toplamı)", d.tank.length ? `<div class="lv-table-wrap"><table class="lv-table"><thead><tr><th>${T("Gün")}</th><th>${T("Sağım")}</th><th>${T("Litre")}</th><th>${T("Yağ / protein")}</th><th>${T("Somatik hücre")}</th><th>${T("Kaynak")}</th></tr></thead><tbody>${d.tank.map(t => `<tr><td>${fmtD(t.day)}</td><td>${T({gun: "Günlük toplam", sabah: "Sabah", oglen: "Öğlen", aksam: "Akşam"}[t.session])}</td><td><b>${Number(t.liters).toLocaleString()}</b></td><td>${t.fat ?? "—"} / ${t.protein ?? "—"}</td><td>${t.scc ? Number(t.scc).toLocaleString() : "—"}</td><td>${T({manuel: "Elle", cihaz: "Cihaz", mandira: "Mandıra"}[t.source])}</td></tr>`).join("")}</tbody></table></div><p class="lv-muted lv-pad">${T("Tank toplamı hayvanlara bölünmez; bireysel verim yalnız hayvan süt kayıtlarından gelir.")}</p>` : empty("Tank kaydı yok."))}
+      ${card("Ziyaretler", d.visits.length ? `<div class="lv-list">${d.visits.map(v => `<div class="lv-row"><b>${fmtD(v.day)} ${esc(v.tm)}</b><span>${esc(v.purpose)}</span>${chip(T({planli: "Planlı", yolda: "Yolda", tamam: "Tamamlandı", iptal: "İptal"}[v.status]))}</div>`).join("")}</div>` : empty("Ziyaret yok."))}`;
+    const A = {
+      animal: () => animalForm({}, f.id), edit: () => farmForm(f), batch: () => batchForm(f.id),
+      tank: () => ask(T("Tank sütü"), [["day", "Gün", "date", {value: today(), max: today(), required: true}], ["session", "Sağım", "select", {items: [["gun", T("Günlük toplam")], ["sabah", T("Sabah")], ["oglen", T("Öğlen")], ["aksam", T("Akşam")]]}],
+        ["liters", "Litre", "number", {required: true, step: "0.1"}], ["fat", "Yağ %", "number", {step: "0.01"}], ["protein", "Protein %", "number", {step: "0.01"}], ["scc", "Somatik hücre (/mL)", "number"],
+        ["source", "Kaynak", "select", {items: [["manuel", T("Elle")], ["cihaz", T("Cihaz")], ["mandira", T("Mandıra")]]}]], dd => post({op: "tank.save", farm: f.id, ...dd})),
+      visit: () => visitForm({farm_id: f.id}),
+      export: async () => { const x = await get({view: "export", farm: f.id}); const blob = new Blob([JSON.stringify(x, null, 1)], {type: "application/json"}); const u = URL.createObjectURL(blob); const l = Object.assign(document.createElement("a"), {href: u, download: `vetzimo-buyukbas-${f.name.replace(/[^\p{L}\p{N}]+/gu, "-")}-${today()}.json`}); document.body.append(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); },
+      archive: () => ask(T("İşletmeyi arşivle"), [["html", "", "html", {html: `<p>${T("Aktif hayvanı olan işletme arşivlenemez. Kayıtlar silinmez.")}</p>`}]], () => post({op: "farm.archive", id: f.id}).then(r => { farmsCache = null; setTimeout(() => go("isletmeler")); return r; }), {label: "Arşivle"}),
+    };
+    body.querySelectorAll("[data-a]").forEach(b => b.onclick = A[b.dataset.a]);
+  }
+
+  async function visitForm(v = {}) {
+    const fl = await farms();
+    ask(v.id ? T("Ziyaret") : T("Ziyaret planla"), [["farm", "İşletme", "select", {items: farmItems(fl), value: v.farm_id}], ["day", "Gün", "date", {value: v.day || today(), required: true}], ["time", "Saat", "time", {value: v.tm || ""}],
+      ["vet", "Hekim", "text", {value: v.vet || ""}], ["purpose", "Amaç", "text", {value: v.purpose || "", wide: true}],
+      ["status", "Durum", "select", {items: [["planli", T("Planlı")], ["yolda", T("Yolda")], ["tamam", T("Tamamlandı")], ["iptal", T("İptal")]], value: v.status || "planli"}], ["summary", "Ziyaret özeti", "textarea", {value: v.summary || ""}]],
+      d => post({op: "visit.save", id: v.id || "", ...d}));
+  }
+
+  async function batchForm(farmId = "") {
+    const fl = await farms();
+    ask(T("Toplu uygulama oluştur"), [["farm", "İşletme", "select", {items: farmItems(fl), value: farmId}], ["title", "Başlık", "text", {required: true, wide: true, placeholder: T("örn. Şap aşısı – sağmal grup")}],
+      ["product", "Ürün (stoktan)", "select", {items: []}], ["productName", "Ürün adı", "text", {required: true}], ["lot", "Parti", "select", {items: []}],
+      ["route", "Uygulama yolu", "select", {items: ROUTES.map(r => [r, r])}], ["dose", "Doz", "text", {required: true}], ["qtyEach", "Hayvan başına stoktan düşecek", "number", {value: 1, min: 0}],
+      ["species", "Tür", "select", {items: [["", T("Tümü")], ...Object.entries(SPECIES).map(([k, l]) => [k, T(l)])]}], ["group", "Grup / padok", "text"], ["sex", "Cinsiyet", "select", {items: [["", T("Tümü")], ["D", T("Dişi")], ["E", T("Erkek")]]}],
+      ["minAgeDays", "En küçük yaş (gün)", "number"], ["maxAgeDays", "En büyük yaş (gün)", "number"], ["excludePregnant", "Gebeleri ayır", "check"], ["needsWeight", "Güncel ağırlık gerektir (30 gün)", "check"],
+      ["boosterDays", "Rapel (gün sonra, boş = yok)", "number"],
+      ["html", "", "html", {html: `<p class="lv-info">${T("Aday listesi oluşturulduğu anki hâliyle saklanır; sonradan gruba giren hayvan bu uygulamaya girmez. Hasta, gebe, yaş dışı, arınmada veya ağırlığı bilinmeyen hayvanlar ayrı işaretlenir.")}</p>`}]],
+      d => post({op: "batch.create", farm: d.farm, title: d.title, product: d.product, productName: d.productName, lot: d.lot, route: d.route, dose: d.dose, qtyEach: Number(d.qtyEach || 0), boosterDays: d.boosterDays,
+        criteria: {species: d.species, group: d.group, sex: d.sex, minAgeDays: d.minAgeDays, maxAgeDays: d.maxAgeDays, excludePregnant: d.excludePregnant, needsWeight: d.needsWeight}}).then(r => { setTimeout(() => go("parti/" + r.id)); return false; }),
+      {label: "Aday listesini oluştur", after: f => productPicker(f)});
+  }
+
+  async function viewBatches() {
+    const d = await get({view: "batches"});
+    body.innerHTML = `<div class="lv-toolbar">${canWrite ? `<button type="button" class="button primary" data-new>${T("Toplu uygulama oluştur")}</button>` : ""}</div>
+      ${d.batches.length ? `<div class="lv-table-wrap"><table class="lv-table"><thead><tr><th>${T("Başlık")}</th><th>${T("İşletme")}</th><th>${T("Ürün")}</th><th>${T("Uygulanan / aday")}</th><th>${T("Durum")}</th></tr></thead><tbody>${d.batches.map(b => `<tr><td><a href="#buyukbas/parti/${esc(b.id)}">${esc(b.title)}</a><small class="lv-muted"> ${fmtDT(b.created_at)}</small></td><td>${esc(b.farm)}</td><td>${esc(b.product_name)} · ${esc(b.dose)}</td><td>${b.applied} / ${b.candidates}</td><td>${chip(b.status === "acik" ? T("Açık") : T("Kapandı"), b.status === "acik" ? "warn" : "ok")}</td></tr>`).join("")}</tbody></table></div>` : `<div class="lv-empty"><b>${T("Toplu uygulama yok")}</b><p>${T("Aşı, parazit veya kuruya çıkış gibi sürü uygulamalarını buradan planlayın.")}</p></div>`}`;
+    body.querySelector("[data-new]")?.addEventListener("click", () => batchForm());
+  }
+
+  async function viewBatch() {
+    const {batch: b} = await get({view: "batch", id});
+    const open = b.status === "acik" && canWrite;
+    body.innerHTML = `<a class="lv-back" href="#buyukbas/toplu">← ${T("Toplu uygulama")}</a>
+      <header class="lv-animal-head"><div><h2>${esc(b.title)}</h2><p class="lv-muted">${esc(b.product_name)} · ${esc(b.dose)} · ${esc(b.route)} · ${T("oluşturan")} ${esc(b.approved_by)} · ${fmtDT(b.created_at)}</p></div>${chip(b.status === "acik" ? T("Açık") : T("Kapandı"))}</header>
+      <p class="lv-info">${T("Liste oluşturulduğu anki hâliyle saklandı. İşaretli hayvanlar ayrıca onay ister; uygulanmayan hayvana stok düşülmez.")}</p>
+      <div class="lv-table-wrap"><table class="lv-table"><thead><tr><th>${open ? `<input type="checkbox" data-all aria-label="${T("Tümünü seç")}">` : ""}</th><th>${T("Küpe")}</th><th>${T("Grup")}</th><th>${T("Yaş")}</th><th>${T("Uyarı")}</th><th>${T("Uygulama")}</th></tr></thead><tbody>
+      ${b.snapshot.map(s => `<tr class="${s.admin ? "done" : ""}"><td>${open && !s.admin ? `<input type="checkbox" data-pick="${esc(s.id)}" ${s.include ? "checked" : ""}>` : ""}</td><td><a href="#buyukbas/hayvan/${esc(s.id)}">${esc(s.tag || s.name || "—")}</a></td><td>${esc(s.group || "—")}</td><td>${s.ageDays == null ? "—" : Math.floor(s.ageDays / 30) + " " + T("ay")}</td>
+        <td>${s.flags.map(f => chip(T(f), "warn")).join("")}${open && !s.admin && s.flags.length ? `<label class="lv-check"><input type="checkbox" data-confirm="${esc(s.id)}"><span>${T("Onaylıyorum")}</span></label>` : ""}</td>
+        <td>${s.admin ? (+s.admin.skipped ? chip(T("Atlandı") + ": " + esc(s.admin.skip_reason), "warn") : chip(T("Uygulandı") + " " + fmtDT(s.admin.at), "ok")) : "—"}</td></tr>`).join("")}</tbody></table></div>
+      ${open ? `<div class="lv-actions main"><label class="lv-f"><span>${T("Uygulama zamanı")}</span><input type="datetime-local" data-at value="${nowLocal()}" max="${nowLocal()}"></label>
+        <button type="button" class="button primary" data-apply>${T("Seçilenlere uygulandı olarak kaydet")}</button><button type="button" class="button" data-close>${T("Toplu uygulamayı kapat")}</button></div><div data-result></div>` : ""}`;
+    body.querySelector("[data-all]")?.addEventListener("change", e => body.querySelectorAll("[data-pick]").forEach(c => c.checked = e.target.checked));
+    body.querySelector("[data-apply]")?.addEventListener("click", async ev => {
+      const at = when(body.querySelector("[data-at]").value), items = [];
+      body.querySelectorAll("[data-pick]:checked").forEach(c => items.push({animal: c.dataset.pick, at, opKey: `${b.id.slice(0, 12)}-${c.dataset.pick.slice(0, 12)}-${at.replace(/\D/g, "").slice(0, 12)}`, confirmFlags: !!body.querySelector(`[data-confirm="${c.dataset.pick}"]`)?.checked}));
+      if (!items.length) return toast(T("Hayvan seçin."), true);
+      ev.target.disabled = true;
+      try {
+        const out = [];
+        for (let i = 0; i < items.length; i += 100) { const r = await post({op: "batch.apply", id: b.id, items: items.slice(i, i + 100)}, {queue: true}); if (r.queued) { toast(T("Bağlantı yok: kayıt bu cihazda bekliyor, bağlantı gelince gönderilecek.")); return; } out.push(r); }
+        const done = out.flatMap(r => r.done), errs = out.flatMap(r => r.errors);
+        productsCache = null; toast(`${done.length} ${T("hayvana uygulandı")}${errs.length ? ` · ${errs.length} ${T("hayvan atlandı")}` : ""}`, !!errs.length);
+        await viewBatch();
+        if (errs.length) body.querySelector("[data-result]").innerHTML = `<div class="lv-alerts">${errs.map(e => `<div class="lv-alert warn"><b>!</b><span>${esc(e.tag || e.animal)}: ${esc(e.error)}</span></div>`).join("")}</div>`;
+      } catch (e) { toast(e.message, true); ev.target.disabled = false; }
+    });
+    body.querySelector("[data-close]")?.addEventListener("click", () => ask(T("Toplu uygulamayı kapat"), [["html", "", "html", {html: `<p>${T("Kapatıldıktan sonra bu listeye uygulama eklenemez. Rapel tanımlıysa yalnız uygulanan hayvanlara plan açılır.")}</p>`}]], () => post({op: "batch.close", id: b.id}), {label: "Kapat"}));
+  }
+
+  async function viewRepro() {
+    const d = await get({view: "repro"});
+    const rows = d.rows.slice().sort((x, y) => String(x.expected || x.pregCheckDue || "9").localeCompare(String(y.expected || y.pregCheckDue || "9")));
+    body.innerHTML = `<div class="lv-cols three">
+      ${card("Doğumu yaklaşanlar (21 gün)", d.calvingSoon.length ? `<div class="lv-list">${d.calvingSoon.map(r => `<a class="lv-row" href="#buyukbas/hayvan/${esc(r.id)}"><b>${esc(r.tag || r.name || "—")}</b><span>${fmtD(r.expected)}</span></a>`).join("")}</div>` : empty("Yok."))}
+      ${card("Gebelik muayenesi zamanı", d.pregCheck.length ? `<div class="lv-list">${d.pregCheck.map(r => `<a class="lv-row" href="#buyukbas/hayvan/${esc(r.id)}"><b>${esc(r.tag || r.name || "—")}</b><span>${fmtD(r.pregCheckDue)}</span></a>`).join("")}</div>` : empty("Yok."))}
+      ${card("Kuruya çıkış zamanı", d.dryOff.length ? `<div class="lv-list">${d.dryOff.map(r => `<a class="lv-row" href="#buyukbas/hayvan/${esc(r.id)}"><b>${esc(r.tag || r.name || "—")}</b><span>${fmtD(r.dryOffDue)}</span></a>`).join("")}</div>` : empty("Yok."))}</div>
+      ${card("Sünger / CIDR takibi", (d.sync || []).length ? `<div class="lv-list">${d.sync.map(r => `<a class="lv-row ${r.syncLate ? "late" : ""}" href="#buyukbas/hayvan/${esc(r.id)}"><b>${esc(r.tag || r.name || "—")}</b><span>${r.syncDue ? `${T("çıkarma")} ${fmtD(r.syncDue)}` : `${T("Kızgınlık bekleniyor")} ${fmtDT(r.heatWindow?.from)}`}</span>${r.syncLate ? chip(T("gecikti"), "danger") : r.sync ? chip(T(r.label)) : chip(T("Kızgınlık bekleniyor"), "warn")}</a>`).join("")}</div>` : empty("Takılı sünger / CIDR yok."),
+        canWrite ? `<span class="lv-actions"><button type="button" class="button small" data-sync="sync_in">${T("Toplu sünger tak")}</button><button type="button" class="button small" data-sync="sync_out">${T("Toplu çıkar")}</button></span>` : "")}
+      ${card("Üreme takibi", rows.length ? `<div class="lv-table-wrap"><table class="lv-table"><thead><tr><th>${T("Küpe")}</th><th>${T("Tür")}</th><th>${T("Durum")}</th><th>${T("Son doğum")}</th><th>${T("Laktasyon günü")}</th><th>${T("Son tohumlama")}</th><th>${T("Tohumlama sayısı")}</th><th>${T("Beklenen doğum")}</th></tr></thead><tbody>${rows.map(r => `<tr><td><a href="#buyukbas/hayvan/${esc(r.id)}">${esc(r.tag || r.name || "—")}</a></td><td>${T(SPECIES[r.species])}</td><td>${esc(T((r.label || "—").split(" · ")[0]))}${r.dry ? " · " + T("Kuru") : ""}</td><td>${fmtD(r.lastCalving)}</td><td>${r.dim ?? "—"}</td><td>${fmtD(r.lastInsem)}</td><td>${r.insemCount || "—"}</td><td>${fmtD(r.expected)}</td></tr>`).join("")}</tbody></table></div>` : empty("Üreme kaydı olan hayvan yok."))}`;
+    body.querySelectorAll("[data-sync]").forEach(btn => btn.onclick = () => syncBulk(btn.dataset.sync, d));
+  }
+
+  /* Toplu sünger / CIDR: takma için işletme + tür seçilir, dişiler listelenir; çıkarma için takılı olanlar gelir. */
+  async function syncBulk(kind, d) {
+    const fl = await farms();
+    const active = (d.sync || []).filter(r => r.sync);
+    const fields = kind === "sync_in" ? [
+      ["farm", "İşletme", "select", {items: fl.map(f => [f.id, f.name]), required: true}],
+      ["species", "Tür", "select", {items: [["koyun", T("Koyun")], ["keci", T("Keçi")], ["sigir", T("Sığır")], ["manda", T("Manda")]]}],
+      ["at", "Tarih ve saat", "datetime-local", {value: nowLocal(), required: true, max: nowLocal()}],
+      ["device", "Aygıt", "select", {items: Object.entries(DEVICES).map(([k, l]) => [k, T(l)])}], ["days", "Kalış süresi (gün)", "number", {min: 5, max: 21}],
+      ["product", "Ürün", "text"], ["lot", "Parti / seri", "text"], ["group", "Grup / koç katımı adı", "text"], ["ecg", "Çıkarırken eCG (PMSG) planlandı", "check", {wide: true}],
+      ["html", "", "html", {html: `<div data-pick class="lv-pick"></div>`}]]
+      : [["at", "Tarih ve saat", "datetime-local", {value: nowLocal(), required: true, max: nowLocal()}],
+      ["outcome", "Sonuç", "select", {items: [["cikarildi", T("Çıkarıldı")], ["dustu", T("Düşmüş / kayıp bulundu")]]}], ["ecgIu", "eCG (PMSG) dozu (IU)", "number", {min: 0, max: 2000}],
+      ["html", "", "html", {html: `<div data-pick class="lv-pick"></div>`}]];
+    const paint = (box, rows) => { box.innerHTML = rows.length ? `<label class="lv-check"><input type="checkbox" data-all checked><span>${T("Tümünü seç")} (${rows.length})</span></label>
+      <div class="lv-pick-list">${rows.map(r => `<label class="lv-check"><input type="checkbox" data-id="${esc(r.id)}" checked><span>${esc(r.tag || r.name || "—")}${r.sub ? ` <small class="lv-muted">${esc(r.sub)}</small>` : ""}</span></label>`).join("")}</div>`
+      : empty(kind === "sync_in" ? "Bu işletmede seçilen türde uygun dişi yok." : "Takılı sünger / CIDR yok.");
+      box.querySelector("[data-all]")?.addEventListener("change", e => box.querySelectorAll("[data-id]").forEach(c => c.checked = e.target.checked)); };
+    ask(T(kind === "sync_in" ? "Toplu sünger tak" : "Toplu çıkar"), fields, async (v, f) => {
+      const ids = [...f.querySelectorAll("[data-id]:checked")].map(c => c.dataset.id);
+      if (!ids.length) throw new Error(T("En az bir hayvan seçin."));
+      const b = {op: "sync.bulk", kind, animals: ids, at: when(v.at)};
+      for (const k of ["device", "days", "product", "lot", "group", "ecg", "outcome", "ecgIu"]) if (v[k] !== undefined && v[k] !== "") b[k] = v[k];
+      const r = await post(b, {queue: true});
+      if (r?.queued) return r;
+      toast(`${r.done} ${T("hayvana kaydedildi")}${r.skipped.length ? ` · ${r.skipped.length} ${T("hayvan atlandı")}: ${r.skipped.slice(0, 5).map(x => `${x.tag} (${x.reason})`).join(", ")}` : ""}`, !!r.skipped.length);
+      return false;
+    }, {after: async f => {
+      const box = f.querySelector("[data-pick]");
+      if (kind === "sync_out") return paint(box, active.map(r => ({id: r.id, tag: r.tag, name: r.name, sub: `${T("çıkarma")} ${fmtD(r.syncDue)}`})));
+      const load = async () => {
+        box.innerHTML = `<p class="lv-muted">${T("Yükleniyor…")}</p>`;
+        const farm = f.querySelector("[name=farm]").value, species = f.querySelector("[name=species]").value, all = [];
+        for (let off = 0; off < 5000; off += 200) {
+          const r = await get({view: "animals", farm, species, status: "aktif", limit: 200, offset: off});
+          all.push(...r.animals); if (all.length >= r.total || !r.animals.length) break;
+        }
+        f.querySelector("[name=device]").value = ["sigir", "manda"].includes(species) ? "cidr" : "sunger";
+        paint(box, all.filter(x => x.sex === "D" && !/Gebe|Süngerli|CIDR/.test(x.flags?.repro || "")).map(x => ({id: x.id, tag: x.tag, name: x.name, sub: [x.grp, T(x.flags?.repro || "")].filter(Boolean).join(" · ")})));
+      };
+      f.querySelector("[name=farm]").onchange = load; f.querySelector("[name=species]").onchange = load;
+      if (fl.length) load(); else box.innerHTML = empty("Henüz işletme yok");
+    }});
+  }
+
+  async function viewLabs() {
+    const st = viewLabs.status ??= "";
+    const d = await get({view: "labs", status: st});
+    body.innerHTML = `<div class="lv-toolbar"><select data-st>${[["", "Tümü"], ["bekliyor", "Bekliyor"], ["karantina", "Karantina"], ["dogrulandi", "Doğrulandı"]].map(([k, l]) => `<option value="${k}" ${k === st ? "selected" : ""}>${T(l)}</option>`).join("")}</select></div>
+      ${d.labs.length ? `<div class="lv-table-wrap"><table class="lv-table"><thead><tr><th>${T("Numune")}</th><th>${T("Hayvan")}</th><th>${T("Tetkik")}</th><th>${T("Durum")}</th><th></th></tr></thead><tbody>${d.labs.map(l => `<tr><td>${fmtDT(l.taken)}<small class="lv-muted"> ${esc(l.id.slice(0, 10).toUpperCase())}</small></td><td><a href="#buyukbas/hayvan/${esc(l.animal_id)}">${esc(l.tag || l.name || "—")}</a> <small>${esc(l.farm)}</small></td><td>${esc(l.test)} · ${esc(l.sample)}</td>
+        <td>${chip(T({bekliyor: "Bekliyor", karantina: "Karantina", dogrulandi: "Doğrulandı"}[l.status]), {karantina: "danger", dogrulandi: "ok"}[l.status] || "")}${l.quarantine_reason ? `<small class="lv-bad"> ${esc(l.quarantine_reason)}</small>` : ""}</td><td>${canWrite && l.status !== "dogrulandi" ? `<button type="button" class="button small" data-r="${esc(l.id)}">${T("Sonuç gir")}</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : empty("Kayıt yok.")}`;
+    body.querySelector("[data-st]").onchange = e => { viewLabs.status = e.target.value; viewLabs(); };
+    body.querySelectorAll("[data-r]").forEach(b => b.onclick = () => { const l = d.labs.find(x => x.id === b.dataset.r); labResultForm(l, {tag: l.tag}); });
+  }
+
+  async function viewVisits() {
+    const d = await get({view: "visits"});
+    const by = {}; d.visits.forEach(v => (by[v.day] ||= []).push(v));
+    body.innerHTML = `<div class="lv-toolbar">${canWrite ? `<button type="button" class="button primary" data-new>${T("Ziyaret planla")}</button>` : ""}</div>
+      ${Object.keys(by).length ? Object.entries(by).map(([day, vs]) => `<section class="lv-day ${day === today() ? "today" : ""}"><h3>${fmtD(day)}${day === today() ? " · " + T("Bugün") : ""}</h3>${vs.map(v => `<div class="lv-visit"><b>${esc(v.tm || "—")}</b><div><a href="#buyukbas/isletme/${esc(v.farm_id)}">${esc(v.farm)}</a><p class="lv-muted">${esc(v.purpose)} · ${esc(v.vet)}</p>${v.summary ? `<p>${esc(v.summary)}</p>` : ""}</div>
+        ${chip(T({planli: "Planlı", yolda: "Yolda", tamam: "Tamamlandı", iptal: "İptal"}[v.status]), {tamam: "ok", yolda: "warn"}[v.status] || "")}${v.lat ? `<a class="lv-link" target="_blank" rel="noopener" href="https://www.openstreetmap.org/directions?to=${encodeURIComponent(v.lat + "," + v.lng)}">${T("Yol tarifi")}</a>` : ""}${canWrite ? `<button type="button" class="lv-link" data-edit="${esc(v.id)}">${T("Düzenle")}</button>` : ""}</div>`).join("")}</section>`).join("") : empty("Planlı ziyaret yok.")}
+      <p class="lv-muted">${T("Sahada bağlantı koparsa uygulama ve olay kayıtları bu cihazda bekler, bağlantı gelince aynı işlem anahtarıyla bir kez gönderilir.")}</p>`;
+    body.querySelector("[data-new]")?.addEventListener("click", () => visitForm());
+    body.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => visitForm(d.visits.find(v => v.id === b.dataset.edit)));
+  }
+
+  async function viewReports() {
+    const st = viewReports.state ||= {from: today().slice(0, 8) + "01", to: today(), farm: ""};
+    const fl = await farms(), r = await get({view: "reports", ...st});
+    const pct = x => x == null ? "—" : `%${x}`;
+    const bar = (rows, key, label) => { const max = Math.max(1, ...rows.map(x => +x.n)); return rows.length ? `<div class="lv-bars">${rows.map(x => `<div><span>${T(label(x[key]))}</span><i style="--w:${(+x.n / max * 100).toFixed(1)}%"></i><b>${x.n}</b></div>`).join("")}</div>` : empty("Kayıt yok."); };
+    const SYS = {meme: "Meme", ayak: "Ayak / hareket", sindirim: "Sindirim", solunum: "Solunum", ureme: "Üreme", metabolik: "Metabolik / geçiş", buzagi: "Buzağı / genç", deri: "Deri / parazit", diger: "Diğer"};
+    body.innerHTML = `<div class="lv-toolbar"><label>${T("Başlangıç")} <input type="date" data-r="from" value="${st.from}"></label><label>${T("Bitiş")} <input type="date" data-r="to" value="${st.to}"></label>
+      <select data-r="farm"><option value="">${T("Tüm işletmeler")}</option>${fl.map(f => `<option value="${esc(f.id)}" ${f.id === st.farm ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select></div>
+      <p class="lv-muted">${T("Dönem")}: ${fmtD(r.period.from)} – ${fmtD(r.period.to)} (${r.period.days} ${T("gün")}) · ${T("Aktif hayvan")}: ${r.population} · ${T("Risk altındaki hayvan-gün")}: ${Math.round(r.animalDays).toLocaleString()}</p>
+      <div class="lv-kpis">
+        <div class="lv-kpi"><span>${T("Yeni vaka insidansı")}</span><b>${r.incidence.per100AnimalMonths ?? "—"}</b><small>${r.incidence.cases} ${T("yeni vaka")} / ${(r.animalDays / 30.44).toFixed(1)} ${T("hayvan-ay")} ×100</small></div>
+        <div class="lv-kpi"><span>${T("Bugünkü prevalans")}</span><b>${pct(r.prevalence.pct)}</b><small>${r.prevalence.animals} / ${r.prevalence.population}</small></div>
+        <div class="lv-kpi"><span>${T("Nüks oranı")}</span><b>${pct(r.relapse.pct)}</b><small>${r.relapse.n} / ${r.relapse.of}</small></div>
+        <div class="lv-kpi"><span>${T("Tedavi uyumu")}</span><b>${pct(r.adherence.pct)}</b><small>${r.adherence.done} / ${r.adherence.due} ${T("doz")}</small></div>
+        <div class="lv-kpi"><span>${T("Klinik mastitis kaydı")}</span><b>${r.mastitis.clinicalQuarters}</b><small>${T("süt kaydı olan hayvan")}: ${r.mastitis.lactatingAnimals}</small></div>
+        <div class="lv-kpi"><span>${T("Doğum")}</span><b>${r.reproduction.calvings}</b><small>${r.reproduction.calvesBorn} ${T("yavru")}</small></div>
+      </div>
+      <div class="lv-cols">${card("Sisteme göre yeni vakalar", bar(r.incidence.bySystem, "sys", k => SYS[k] || k) + `<p class="lv-muted lv-pad">${T(r.incidence.note)}</p>`)}
+        ${card("Gebelik muayenesi sonuçları", bar(r.reproduction.pregchecks.map(x => ({...x, r: x.r || "—"})), "r", k => ({gebe: "Gebe", bos: "Boş", supheli: "Şüpheli"}[k] || k)))}</div>
+      <div class="lv-cols">${card("Süt", `<div class="lv-kv"><div><span>${T("Hayvan süt kaydı")}</span><b>${r.milk.records}</b></div><div><span>${T("Hayvan kayıtlarında toplam")}</span><b>${r.milk.liters.toLocaleString()} L</b></div><div><span>${T("Arınma nedeniyle ayrılan")}</span><b>${r.milk.discarded.toLocaleString()} L</b></div><div><span>${T("Tahmini kayıt")}</span><b>${r.milk.estimatedRecords}</b></div><div><span>${T("Tank toplamı (ayrı)")}</span><b>${r.milk.tankLiters.toLocaleString()} L</b></div></div><p class="lv-muted lv-pad">${T(r.milk.note)}</p>`)}
+        ${card("Çıkışlar ve eksik veri", `${bar(r.exits, "status", k => ({oldu: "Öldü", kesim: "Kesime gitti", satildi: "Satıldı"}[k] || k))}<div class="lv-kv"><div><span>${T("Doğum tarihi eksik")}</span><b>${r.missing.noBirth} (${pct(r.missing.pctNoBirth)})</b></div><div><span>${T("Küpesiz")}</span><b>${r.missing.noTag}</b></div><div><span>${T("Uygulama")}</span><b>${r.applications.n}</b></div><div><span>${T("Ayak kaydı")}</span><b>${r.hoof.records}</b></div><div><span>${T("Tartım")}</span><b>${r.weights.records}</b></div></div><p class="lv-muted lv-pad">${T(r.missing.note)}</p>`)}</div>
+      <p class="lv-muted lv-foot">${T("Her oran pay, payda ve dönemle gösterilir; ham vaka sayısı hastalık oranı olarak sunulmaz.")}</p>`;
+    body.querySelectorAll("[data-r]").forEach(el => el.onchange = () => { st[el.dataset.r] = el.value; viewReports(); });
+  }
+
+  async function viewSettings() {
+    const [s, pr, rv] = await Promise.all([get({view: "settings"}), products(), get({view: "reviews"})]);
+    const lim = {gestation: "Gebelik süresi", cycle: "Kızgınlık döngüsü", dryOff: "Doğumdan önce kuruya çıkış", pregCheck: "Tohumlamadan sonra gebelik muayenesi", vwp: "Doğum sonrası bekleme", sponge: "Sünger / CIDR kalış süresi"};
+    body.innerHTML = `${rv.reviews.length ? card("İnceleme bekleyen uygulamalar", `<div class="lv-list">${rv.reviews.map(x => `<div class="lv-row"><a href="#buyukbas/hayvan/${esc(x.animal_id)}"><b>${esc(x.tag || "—")}</b></a><span>${esc(x.product_name)} · ${fmtDT(x.at)} · ${esc(x.author)}</span><span class="lv-warn">${esc(x.review_note)}</span>${canWrite ? `<button type="button" class="button small" data-keep="${esc(x.id)}">${T("Ayrı uygulama")}</button><button type="button" class="button small" data-drop="${esc(x.id)}">${T("Mükerrer – iptal et")}</button>` : ""}</div>`).join("")}</div>`) : ""}
+      ${card("Tür ayarları (gün)", `<form data-sp class="lv-table-wrap"><table class="lv-table"><thead><tr><th></th>${Object.values(SPECIES).map(l => `<th>${T(l)}</th>`).join("")}</tr></thead><tbody>${Object.entries(lim).map(([k, l]) => `<tr><td>${T(l)}</td>${Object.keys(SPECIES).map(sp => `<td><input type="number" name="${sp}.${k}" value="${s.settings[sp][k]}" min="0" max="400" ${ctx.role === "staff" ? "disabled" : ""}></td>`).join("")}</tr>`).join("")}</tbody></table>${ctx.role !== "staff" ? `<button type="submit" class="button primary">${T("Kaydet")}</button>` : ""}</form><p class="lv-muted lv-pad">${T("Başlangıç değerleri genel kabul gören ortalamalardır; işletmenize göre düzenleyin.")}</p>`)}
+      ${card("Ürün arınma kuralları", `<p class="lv-muted lv-pad">${T("Kural, ürün + tür + uygulama yolu için süt ve et arınmasını saat olarak tutar. Kaynak (prospektüs / onaylı ürün bilgisi) zorunludur. Kuralı olmayan ürün uygulamasında süre yazılmazsa kısıt doğrulanana kadar sürer.")}</p>
+        ${canWrite ? `<button type="button" class="button primary" data-rule>${T("Kural ekle / değiştir")}</button>` : ""}
+        <div class="lv-table-wrap"><table class="lv-table"><thead><tr><th>${T("Ürün")}</th><th>${T("Tür")}</th><th>${T("Yol")}</th><th>${T("Süt (saat)")}</th><th>${T("Et (saat)")}</th><th>${T("Kaynak")}</th></tr></thead><tbody>${pr.flatMap(p => p.rules.map(r => `<tr><td>${esc(p.name)}</td><td>${T(SPECIES[r.species])}</td><td>${esc(r.route || T("Tümü"))}</td><td>${r.milk_h ?? T("bilinmiyor")}</td><td>${r.meat_h ?? T("bilinmiyor")}</td><td>${esc(r.source)}<small class="lv-muted"> · ${esc(r.author)}</small>${+r.lactating_ok ? "" : " · " + chip(T("Sağmalda kullanılmaz"), "warn")}${+r.pregnant_ok ? "" : " · " + chip(T("Gebede kullanılmaz"), "warn")}</td></tr>`)).join("") || `<tr><td colspan="6">${T("Kural yok.")}</td></tr>`}</tbody></table></div>`)}
+      ${card("Parti geri çağırma", `<p class="lv-muted lv-pad">${T("Geri çağrılan parti rutin uygulamada seçilemez; bu partinin uygulandığı hayvan ve işletmeler listelenir.")}</p>
+        <div class="lv-toolbar"><select data-lot>${pr.flatMap(p => p.lots.map(l => `<option value="${esc(l.id)}">${esc(p.name)} · ${esc(l.serial || l.id)}${l.recalled ? " · " + T("geri çağrıldı") : ""}</option>`)).join("")}</select>${canWrite ? `<button type="button" class="button" data-recall>${T("Geri çağır")}</button>` : ""}<button type="button" class="button" data-recall-list>${T("Hayvan listesi")}</button></div><div data-recall-out></div>`)}
+      ${card("Veri dışa aktarma", `<p class="lv-muted lv-pad">${T("Tüm büyükbaş kayıtları (işletme, hayvan, küpe geçmişi, vaka, muayene, plan, uygulama, olay, laboratuvar, tank, ziyaret) bağlantılarıyla JSON olarak indirilir.")}</p><button type="button" class="button" data-export>${T("Dışa aktar")}</button>`)}`;
+    body.querySelector("[data-sp]").onsubmit = async e => { e.preventDefault(); const o = {}; new FormData(e.target).forEach((v, k) => { const [sp, key] = k.split("."); (o[sp] ||= {})[key] = Number(v); }); try { await post({op: "settings.save", settings: o}); toast(T("Kaydedildi.")); } catch (x) { toast(x.message, true); } };
+    body.querySelectorAll("[data-keep]").forEach(b => b.onclick = () => post({op: "admin.review", id: b.dataset.keep, decision: "keep"}).then(viewSettings).catch(e => toast(e.message, true)));
+    body.querySelectorAll("[data-drop]").forEach(b => b.onclick = () => ask(T("Mükerrer kaydı iptal et"), [["note", "Not", "text", {wide: true}]], d => post({op: "admin.review", id: b.dataset.drop, decision: "void", note: d.note}).then(r => { productsCache = null; return r; })));
+    body.querySelector("[data-rule]")?.addEventListener("click", () => ask(T("Ürün arınma kuralı"), [["product", "Ürün", "select", {items: pr.map(p => [p.id, p.name]), required: true}],
+      ["species", "Tür", "select", {items: Object.entries(SPECIES).map(([k, l]) => [k, T(l)])}], ["route", "Uygulama yolu (boş = tümü)", "select", {items: [["", T("Tümü")], ...ROUTES.map(r => [r, r])]}],
+      ["milkH", "Süt arınması (saat)", "number", {min: 0}], ["meatH", "Et arınması (saat)", "number", {min: 0}], ["active", "Etken madde", "text"], ["conc", "Konsantrasyon", "text"],
+      ["source", "Kaynak (prospektüs / onaylı ürün bilgisi)", "text", {required: true, wide: true}], ["lactatingBlocked", "Sağmal hayvanda kullanılmaz", "check"], ["pregnantBlocked", "Gebe hayvanda kullanılmaz", "check"],
+      ["html", "", "html", {html: `<p class="lv-info">${T("Süre boş bırakılırsa bilinmiyor sayılır ve uygulama sonrası kısıt doğrulanana kadar sürer. Sıfır yazmak, onaylı kaynakta sıfır olduğu anlamına gelir.")}</p>`}]],
+      d => post({op: "rule.save", ...d}).then(r => { productsCache = null; return r; })));
+    const out = body.querySelector("[data-recall-out]");
+    const showRecall = r => out.innerHTML = `<p><b>${r.animals.length}</b> ${T("uygulama")}${r.recall ? ` · ${T("geri çağrıldı")} ${fmtDT(r.recall.at)}: ${esc(r.recall.reason)}` : ""}</p>${r.animals.length ? `<div class="lv-table-wrap"><table class="lv-table"><tbody>${r.animals.map(x => `<tr><td>${esc(x.farm)}</td><td><a href="#buyukbas/hayvan/${esc(x.animal_id)}">${esc(x.tag || x.name || "—")}</a></td><td>${fmtDT(x.at)}</td><td>${esc(x.product_name)}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
+    body.querySelector("[data-recall-list]").onclick = () => get({view: "recall", lot: body.querySelector("[data-lot]").value}).then(showRecall).catch(e => toast(e.message, true));
+    body.querySelector("[data-recall]")?.addEventListener("click", () => ask(T("Parti geri çağırma"), [["reason", "Neden", "text", {required: true, wide: true}]], d => post({op: "lot.recall", lot: body.querySelector("[data-lot]").value, reason: d.reason}).then(r => { productsCache = null; setTimeout(() => showRecall(r)); return r; })));
+    body.querySelector("[data-export]").onclick = async () => { const x = await get({view: "export"}); const u = URL.createObjectURL(new Blob([JSON.stringify(x, null, 1)], {type: "application/json"})); const l = Object.assign(document.createElement("a"), {href: u, download: `vetzimo-buyukbas-${today()}.json`}); document.body.append(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); };
+  }
+
+  const views = {"": viewSummary, hayvanlar: viewAnimals, hayvan: viewAnimal, isletmeler: viewFarms, isletme: viewFarm, toplu: viewBatches, parti: viewBatch, ureme: viewRepro, lab: viewLabs, ziyaret: viewVisits, rapor: viewReports, ayarlar: viewSettings};
+  async function render() {
+    if (!root.isConnected) return;
+    try { await (views[sub] || viewSummary)(); } catch (e) { fail(e); }
+  }
+  render();
+}

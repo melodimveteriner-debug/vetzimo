@@ -27,6 +27,24 @@
     "terms": {}
   },
   {
+    "id": "buyukbas",
+    "name": "Büyükbaş, Koyun, Keçi",
+    "description": "Sığır, manda, koyun ve keçi hekimliği için: işletme ve hayvan kartı, vaka ve tedavi, süt/et arınması, toplu uygulama, üreme, doğum, süt ve tartım.",
+    "monthly": null,
+    "yearly": null,
+    "vat": "excluded",
+    "terms": {}
+  },
+  {
+    "id": "pet-buyukbas",
+    "name": "Kedi-Köpek + Büyükbaş, Koyun, Keçi",
+    "description": "Karma klinikler için tek giriş: pet kliniği ve büyükbaş/küçükbaş paneli aynı sistemde, üst menüden tek tıkla geçiş.",
+    "monthly": null,
+    "yearly": null,
+    "vat": "excluded",
+    "terms": {}
+  },
+  {
     "id": "ozel",
     "name": "Kurumsal",
     "description": "Hastane, zincir ve çok şubeli işletmeler için size özel kapsam ve fiyat.",

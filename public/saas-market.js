@@ -17,6 +17,7 @@ export const saasKinds={demo:"Demo",trial:"Demo",contact:"İletişim"};
 const features=[
   ["hasta-yonetimi","Hasta yönetimi","Klinik","Hayvanın kimliğini, aşılarını, kilosunu ve klinik geçmişini hasta kaydından izleyin."],
   ["hasta-sahibi-yonetimi","Hasta sahibi yönetimi","Klinik","İletişim bilgilerini ve aynı hasta sahibine bağlı hayvanları bir arada tutun."],
+  ["buyukbas-koyun-keci","Büyükbaş, koyun ve keçi hekimliği","Sürü sağlığı","Sığır, manda, koyun ve keçi için işletme ve hayvan kartı, vaka ve tedavi, süt ve et arınması, toplu uygulama, üreme, sünger takibi, meme sağlığı, süt ve tartım kayıtları; kedi-köpek kliniğinizle aynı girişte."],
   ["randevu","Entegre randevu sistemi","Klinik","Web sitenizden gelen randevu talepleri VetZimo ekranınıza düşsün. Uygun saatleri ve gelen talepleri tek takvimde yönetin."],
   ["web-site-tasarlayici","Web Site Tasarlayıcı","Web sitesi","Dört temadan birini seçip kliniğinizin sitesini yayınlayın. Hizmetlerinizi tanıtın ve ziyaretçileri doğrudan randevuya yönlendirin."],
   ["evden-takip","Evden Takip","Klinik","Hasta sahipleri beslenme, ilaç ve günlük gözlemlerini portaldan kaydetsin. Ekibiniz hasta kaydına bağlı bildirimleri değerlendirsin."],
@@ -47,7 +48,7 @@ const solutions=[
   ["hastane","Hayvan hastaneleri","Hasta geçmişi, yatış kayıtları ve laboratuvar ihtiyaçlarını birlikte değerlendirin."],
   ["cok-subeli","Çok şubeli işletmeler","Şube bağlamına göre erişimi ve operasyonel kayıtların paylaşımını yönetin."],
   ["pet-otel","Pet otel ve pansiyon","Konaklama iş akışı ve günlük takip için ihtiyaç değerlendirmesi isteyin.","Planlanıyor"],
-  ["buyuk-hayvan","Çiftlik ve büyük hayvan takibi","Sürü, saha ve çiftlik yönetimi gereksinimlerinizi iletin.","Planlanıyor"],
+  ["buyuk-hayvan","Çiftlik ve büyük hayvan hekimliği","Sığır, manda, koyun ve keçi için sürü sağlığı, arınma, üreme, sünger ve süt takibi.","Çiftlik"],
 ];
 const faqs=[
   ["Mevcut kayıtlarımı aktarabilir miyim?","Demo başvurusunda kullandığınız yazılımı belirtin. Alan eşlemesi ve örnek aktarım doğrulandıktan sonra kapsam belirlenir."],

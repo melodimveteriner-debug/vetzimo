@@ -62,9 +62,77 @@ final class Commerce
         } catch (\PDOException) { /* tablolar henüz yoksa sonraki istekte denenir */ self::$legacyChecked=false; }
     }
 
+    /** Satış kartında görünen maddeler (merkezde düzenlenebilir; boşsa bunlar kullanılır). */
+    private const LIVESTOCK_FEATURES=[
+        'buyukbas'=>['Sığır, manda, koyun ve keçi','Süt ve et arınma takibi','Üreme, doğum ve sünger takibi','Toplu uygulama ve stoktan düşüm'],
+        'pet-buyukbas'=>['Kedi-köpek ve büyükbaş tek girişte','Üst menüden tek tıkla geçiş','Ortak müşteri, stok, satış ve kasa','Plus paketinin tüm kedi-köpek özellikleri'],
+    ];
+    private const DEMO_LIVESTOCK_FEATURE='Büyükbaş, koyun ve keçi paneli dahil';
+
+    /** Bir kez çalışır: önceki kurulumda boş kalan büyükbaş paket maddelerini doldurur, demo paketine büyükbaş maddesini ekler. */
+    private function fillLivestockFeatures(): void
+    {
+        try {
+            $q=$this->db->prepare("SELECT 1 FROM center_management WHERE id=? AND kind='livestock_features'");
+            $q->execute(['0000000000000000000000000000a004']);
+            if ($q->fetchColumn()) return;
+            if ($this->db->inTransaction()) return; // çağıranın işlemine karışma; sonraki istekte çalışır
+            $this->db->beginTransaction();
+            $rows=$this->db->query("SELECT plan_id,settings FROM clinic_package_settings WHERE plan_id IN ('buyukbas','pet-buyukbas','ucretsiz') FOR UPDATE")->fetchAll(PDO::FETCH_KEY_PAIR);
+            foreach ($rows as $id=>$json) {
+                $s=json_decode((string)$json,true);
+                if (!is_array($s)) continue;
+                $f=array_values(array_filter((array)($s['features'] ?? []),'is_string'));
+                if (isset(self::LIVESTOCK_FEATURES[$id]) && !$f) $f=self::LIVESTOCK_FEATURES[$id];
+                elseif ($id==='ucretsiz' && $f && !in_array(self::DEMO_LIVESTOCK_FEATURE,$f,true)) $f[]=self::DEMO_LIVESTOCK_FEATURE;
+                else continue;
+                $s['features']=$f;
+                $this->db->prepare('UPDATE clinic_package_settings SET settings=? WHERE plan_id=?')->execute([json_encode($s,JSON_THROW_ON_ERROR),$id]);
+            }
+            $this->db->prepare("INSERT IGNORE INTO center_management(id,kind,payload) VALUES (?,'livestock_features','{\"done\":true}')")->execute(['0000000000000000000000000000a004']);
+            $this->db->commit();
+        } catch (\PDOException) { if ($this->db->inTransaction()) $this->db->rollBack(); /* tablolar henüz yoksa sonraki istekte denenir */ }
+    }
+
+    /** Bir kez çalışır: büyükbaş paketlerinin kapsamını Plus paketinin modüllerinden kurar (fiyat merkezde girilir, "fiyat sorunuz"). */
+    private function seedLivestockPlans(): void
+    {
+        try {
+            $q=$this->db->prepare("SELECT 1 FROM center_management WHERE id=? AND kind='livestock_plans'");
+            $q->execute(['0000000000000000000000000000a003']);
+            if ($q->fetchColumn()) return;
+            $plus=json_decode((string)$this->db->query("SELECT settings FROM clinic_package_settings WHERE plan_id='plus'")->fetchColumn(),true) ?: [];
+            $modules=$plus['modules'] ?? array_fill_keys(array_keys(ClinicAccess::MODULES),'write');
+            $caps=array_fill_keys(array_keys(ClinicAccess::FEATURES),true);
+            foreach (($plus['capabilities'] ?? []) as $k=>$v) if (isset($caps[$k])) $caps[$k]=$v===true;
+            $plans=self::plans();
+            foreach (['buyukbas'=>false,'pet-buyukbas'=>true] as $id=>$pet) {
+                $c=$caps; $c['livestock']=true; $c['petClinic']=$pet;
+                if (!$pet) foreach (['dental','icu','surgery','homeCare','homeVisit','emergencyCard','careTeam','chronic'] as $k) $c[$k]=false;
+                $settings=['name'=>$plans[$id]['name'],'description'=>$plans[$id]['description'],'published'=>true,'features'=>self::LIVESTOCK_FEATURES[$id],'vat'=>'excluded','monthly'=>null,'yearly'=>null,
+                    'rank'=>(int)($plus['rank'] ?? 2)+($pet?2:1),'terms'=>$plus['terms'] ?? [],'modules'=>$modules,'capabilities'=>$c];
+                $this->db->prepare('INSERT IGNORE INTO clinic_package_settings(plan_id,settings) VALUES (?,?)')->execute([$id,json_encode($settings,JSON_THROW_ON_ERROR)]);
+            }
+            // Sıra: … Plus → Büyükbaş, Koyun, Keçi → Kedi-Köpek + Büyükbaş → Kurumsal.
+            $ozel=json_decode((string)$this->db->query("SELECT settings FROM clinic_package_settings WHERE plan_id='ozel'")->fetchColumn(),true);
+            if (is_array($ozel) && (int)($ozel['rank'] ?? 50)<=(int)($plus['rank'] ?? 2)+2) { $ozel['rank']=(int)($plus['rank'] ?? 2)+3; $this->db->prepare("UPDATE clinic_package_settings SET settings=? WHERE plan_id='ozel'")->execute([json_encode($ozel,JSON_THROW_ON_ERROR)]); }
+            // Mevcut paketlerde büyükbaş kapalı olarak işaretlenir (paket düzenleyicide görünür).
+            foreach ($this->db->query("SELECT plan_id,settings FROM clinic_package_settings WHERE plan_id NOT IN ('buyukbas','pet-buyukbas')")->fetchAll(PDO::FETCH_KEY_PAIR) as $id=>$json) {
+                $s=json_decode((string)$json,true);
+                if (!is_array($s) || !isset($s['capabilities']) || array_key_exists('livestock',$s['capabilities'])) continue;
+                // Ücretsiz paket = demo paketi: kedi-köpek ve büyükbaş birlikte görünür (ajanlar demoda zaten kapalı).
+                $s['capabilities']=['petClinic'=>true,'livestock'=>$id==='ucretsiz']+$s['capabilities'];
+                $this->db->prepare('UPDATE clinic_package_settings SET settings=? WHERE plan_id=?')->execute([json_encode($s,JSON_THROW_ON_ERROR),$id]);
+            }
+            $this->db->prepare("INSERT IGNORE INTO center_management(id,kind,payload) VALUES (?,'livestock_plans','{\"done\":true}')")->execute(['0000000000000000000000000000a003']);
+        } catch (\PDOException) { /* tablolar henüz yoksa sonraki istekte denenir */ }
+    }
+
     public function catalog(): array
     {
         $this->retireLegacyPlans();
+        $this->seedLivestockPlans();
+        $this->fillLivestockFeatures();
         $plans=self::plans();
         foreach ($this->db->query('SELECT plan_id,settings FROM clinic_package_settings') as $row) {
             $id=$row['plan_id'];
