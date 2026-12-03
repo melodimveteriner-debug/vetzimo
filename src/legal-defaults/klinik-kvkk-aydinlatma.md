@@ -44,7 +44,7 @@ Kişisel verileriniz KVKK m.4'teki genel ilkelere (hukuka ve dürüstlük kurall
 
 ## 5. Kişisel verilerin aktarılması
 Kişisel verileriniz yalnızca yukarıdaki amaçlarla, KVKK m.8 ve m.9'a uygun olarak ve gerekli olduğu ölçüde şu alıcı gruplarına aktarılabilir:
-- **Yazılım ve barındırma hizmet sağlayıcısı:** klinik yönetim yazılımını ve web sitesi altyapısını sağlayan **Vetzimo.com** — veri işleyen sıfatıyla, kliniğin talimatıyla ve yalnız hizmetin sunulması ve güvenliği için.
+- **Yazılım ve barındırma hizmet sağlayıcısı:** klinik yönetim yazılımını ve web sitesi altyapısını sağlayan **Vetzimo (Soft Zimo Yazılım Tasarım İthalat İhracat A.Ş.)** — veri işleyen sıfatıyla, kliniğin talimatıyla ve yalnız hizmetin sunulması ve güvenliği için.
 - **İletişim altyapıları:** SMS için mobil operatör, e-posta hizmeti sağlayıcısı; WhatsApp kanalını tercih etmeniz hâlinde WhatsApp altyapısı.
 - **Kamu kurum ve kuruluşları:** Tarım ve Orman Bakanlığı ve bağlı birimleri, vergi idaresi, kolluk ve yargı mercileri — kanuni yükümlülükler ve yetkili makam talepleri kapsamında.
 - **Ödeme kuruluşları ve bankalar:** online ödeme yapmanız hâlinde 6493 sayılı Ödeme ve Menkul Kıymet Mutabakat Sistemleri, Ödeme Hizmetleri ve Elektronik Para Kuruluşları Hakkında Kanun kapsamında lisanslı kuruluşlar.
@@ -95,4 +95,4 @@ Klinik, KVKK m.12 uyarınca verilerinizin hukuka aykırı işlenmesini ve erişi
 
 ## 11. Değişiklikler, sorumluluk ve iletişim
 Bu metin, mevzuattaki veya işleme faaliyetlerindeki değişikliklere göre güncellenebilir; güncel sürüm her zaman bu sayfada yayımlanır ve değişiklik tarihi sayfanın üst kısmında gösterilir.
-> Bu metin **{klinik}** tarafından yayımlanmıştır ve kişisel verileriniz bakımından veri sorumlusu {klinik}'tir. Vetzimo.com, kliniğe yalnızca yazılım ve barındırma altyapısı sağlayan veri işleyendir; kliniğin hizmetleri, size gönderilen iletilerin içeriği, zamanı ve sıklığı ile bu metnin içeriğinden doğan sorumluluk {klinik}'e aittir. Her türlü talep, şikâyet ve itirazınız için lütfen doğrudan {klinik} ile iletişime geçiniz.
+> Bu metin **{klinik}** tarafından yayımlanmıştır ve kişisel verileriniz bakımından veri sorumlusu {klinik}'tir. Vetzimo (Soft Zimo Yazılım Tasarım İthalat İhracat A.Ş.), kliniğe yalnızca yazılım ve barındırma altyapısı sağlayan veri işleyendir; kliniğin hizmetleri, size gönderilen iletilerin içeriği, zamanı ve sıklığı ile bu metnin içeriğinden doğan sorumluluk {klinik}'e aittir. Her türlü talep, şikâyet ve itirazınız için lütfen doğrudan {klinik} ile iletişime geçiniz.

@@ -45,7 +45,7 @@ try {
   ok(count($terms)===2 && $terms[0]['kind']==='trial' && $terms[0]['ends_on']==='2026-11-30' && $terms[1]['kind']==='paid' && $terms[1]['starts_on']==='2026-12-01' && $terms[1]['ends_on']==='2027-11-30','Deneme → paket geçişi yanlış: '.json_encode($terms));
   // Havale: aylık yenileme ücretli dönemin bitiminden başlar
   $pay->saveSettings((object)['enabled'=>true,'merchantId'=>'123456','test'=>true]); // anahtarlar korunur
-  $db->exec("INSERT INTO center_management(id,kind,payload) VALUES ('".str_repeat('b',32)."','shop_bank','".json_encode(['enabled'=>'yes','beneficiary'=>'Zimo Soft','iban'=>'TR000000000000000000000001'])."')");
+  $db->exec("INSERT INTO center_management(id,kind,payload) VALUES ('".str_repeat('b',32)."','shop_bank','".json_encode(['enabled'=>'yes','beneficiary'=>'Soft Zimo','iban'=>'TR000000000000000000000001'])."')");
   $b=$pay->order($actor,(object)['requestId'=>'44444444-4444-4444-4444-444444444444','planId'=>'protest','period'=>'monthly','method'=>'bank'],'192.0.2.1','https://vetzimo.test',$now);
   ok($b['method']==='bank' && str_contains($b['instruction'],'TR000000000000000000000001'),'Havale talimatı yok');
   $pay->reference($actor,(object)['id'=>$b['id'],'reference'=>'DEKONT-1']);

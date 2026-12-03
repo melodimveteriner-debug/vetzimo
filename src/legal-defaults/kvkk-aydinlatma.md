@@ -2,7 +2,7 @@
 > Bu metin, 6698 sayılı Kişisel Verilerin Korunması Kanunu'nun ("KVKK") 10. maddesi ve Aydınlatma Yükümlülüğünün Yerine Getirilmesinde Uyulacak Usul ve Esaslar Hakkında Tebliğ uyarınca, {marka} hizmetleriyle ilişkili kişisel verilerinizin nasıl işlendiğini açık ve anlaşılır biçimde anlatmak için hazırlanmıştır.
 
 ## 1. Veri sorumlusu
-Kişisel verileriniz, veri sorumlusu sıfatıyla **{unvan}** ("Şirket") tarafından işlenmektedir.
+Kişisel verileriniz, veri sorumlusu sıfatıyla **Vetzimo ({unvan})** ("Şirket") tarafından işlenmektedir.
 - Ticaret unvanı: {unvan}
 - Adres: {adres}
 - MERSİS numarası: {mersis}

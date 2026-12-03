@@ -2,7 +2,7 @@
 > {klinik} web sitesi, online randevu ve evde hizmet formları, hasta sahibi portalı ve mobil uygulamasının kullanımına ilişkin koşulları belirler. Bu hizmetleri kullanarak aşağıdaki koşulları okuduğunuzu ve kabul ettiğinizi beyan edersiniz. Koşullar; 6098 sayılı Türk Borçlar Kanunu, 6502 sayılı Tüketicinin Korunması Hakkında Kanun, 6563 sayılı Elektronik Ticaretin Düzenlenmesi Hakkında Kanun ve ilgili mevzuat çerçevesinde hazırlanmıştır.
 
 ## 1. Hizmetin sağlayıcısı
-Web sitesi ve hasta sahibi portalı **{klinik}** tarafından sunulur. Hizmetin teknik altyapısı Vetzimo.com tarafından sağlanır. 6563 sayılı Kanun m.3 uyarınca hizmet sağlayıcı bilgileri:
+Web sitesi ve hasta sahibi portalı **{klinik}** tarafından sunulur. Hizmetin teknik altyapısı Vetzimo (Soft Zimo Yazılım Tasarım İthalat İhracat A.Ş.) tarafından sağlanır. 6563 sayılı Kanun m.3 uyarınca hizmet sağlayıcı bilgileri:
 - İşletme / ticari unvan: {unvan}
 - Adres: {adres}
 - Telefon: {telefon}
@@ -34,7 +34,7 @@ Web sitesi ve hasta sahibi portalı **{klinik}** tarafından sunulur. Hizmetin t
 
 ## 6. Ücretler ve ödemeler
 - Hizmet ücretleri klinik tarafından belirlenir ve talep etmeniz hâlinde önceden bildirilir. Muayene sonrasında ortaya çıkan ek işlemler için, acil ve hayati durumlar dışında, onayınız alınır.
-- Portal veya ödeme bağlantısı üzerinden yapılan ödemeler, 6493 sayılı Kanun kapsamında lisanslı ödeme kuruluşu aracılığıyla alınır. Kart bilgileriniz klinik veya Vetzimo.com tarafından görülmez ve saklanmaz.
+- Portal veya ödeme bağlantısı üzerinden yapılan ödemeler, 6493 sayılı Kanun kapsamında lisanslı ödeme kuruluşu aracılığıyla alınır. Kart bilgileriniz klinik veya Vetzimo (Soft Zimo Yazılım Tasarım İthalat İhracat A.Ş.) tarafından görülmez ve saklanmaz.
 - Mesafeli Sözleşmeler Yönetmeliği uyarınca, onayınızla ifasına başlanan veya ifası tamamlanan veteriner hizmetlerinde cayma hakkı kullanılamaz. İade ve itiraz talepleriniz için klinikle iletişime geçiniz.
 
 ## 7. Kullanıcı yükümlülükleri
@@ -58,4 +58,4 @@ Bu koşullar Türk hukukuna tabidir. Tüketici sıfatıyla, 6502 sayılı Kanun 
 Bu koşullar güncellendiğinde sayfanın üst kısmındaki değişiklik tarihi yenilenir. Değişiklikten sonra hizmetleri kullanmaya devam etmeniz güncel koşulları kabul ettiğiniz anlamına gelir; önemli değişikliklerde size ayrıca bilgi verilebilir.
 
 ## 13. Sorumluluk ve iletişim
-> Bu koşullar **{klinik}** tarafından yayımlanmıştır. Klinik hizmetleri, randevular, ödemeler, size gönderilen iletiler ve bu koşulların uygulanmasından {klinik} sorumludur. Vetzimo.com yalnızca yazılım altyapısı sağlar; kliniğin hizmetlerinden ve iletilerinden sorumlu değildir. Her türlü talep ve şikâyetiniz için doğrudan {klinik} ile iletişime geçiniz.
+> Bu koşullar **{klinik}** tarafından yayımlanmıştır. Klinik hizmetleri, randevular, ödemeler, size gönderilen iletiler ve bu koşulların uygulanmasından {klinik} sorumludur. Vetzimo (Soft Zimo Yazılım Tasarım İthalat İhracat A.Ş.) yalnızca yazılım altyapısı sağlar; kliniğin hizmetlerinden ve iletilerinden sorumlu değildir. Her türlü talep ve şikâyetiniz için doğrudan {klinik} ile iletişime geçiniz.

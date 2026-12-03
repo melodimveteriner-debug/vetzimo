@@ -2,7 +2,7 @@
 > {marka}, veteriner kliniklerinin hasta, randevu, stok ve işletme kayıtlarını yönettiği bir bulut yazılımıdır. Bu politika, verilerinizi hangi ilkelerle koruduğumuzu, kliniklerin verileri üzerindeki rolümüzü ve teknik ve idari güvenlik önlemlerimizi açıklar.
 
 ## 1. Kapsam ve taraflar
-Bu politika; {marka} satış sitesi, klinik uygulaması, hasta sahibi portalı, mobil uygulamalar, klinik web siteleri ve bunlara bağlı yardımcı yazılımlar (ör. Bakanlık Köprüsü ajanı) için geçerlidir. Hizmetin sağlayıcısı **{unvan}** ("Şirket"), {adres} adresinde faaliyet göstermektedir. Kişisel verilerin işlenmesine ilişkin yasal aydınlatma için ayrıca KVKK Aydınlatma Metni'ni inceleyiniz.
+Bu politika; {marka} satış sitesi, klinik uygulaması, hasta sahibi portalı, mobil uygulamalar, klinik web siteleri ve bunlara bağlı yardımcı yazılımlar (ör. Bakanlık Köprüsü ajanı) için geçerlidir. Hizmetin sağlayıcısı **Vetzimo ({unvan})** ("Şirket"), {adres} adresinde faaliyet göstermektedir. Kişisel verilerin işlenmesine ilişkin yasal aydınlatma için ayrıca KVKK Aydınlatma Metni'ni inceleyiniz.
 
 ## 2. Temel gizlilik ilkelerimiz
 - **Veriler kliniğindir.** Klinik kayıtları ilgili kliniğe aittir; Şirket bu kayıtları satmaz, kiralamaz, reklam veya profil çıkarma amacıyla kullanmaz.
@@ -45,7 +45,7 @@ VetZimo'nun Android, iOS, Windows ve macOS uygulamaları web sürümüyle aynı 
 - **Bildirim anahtarı:** Push bildirimi gönderebilmek için cihazın bildirim anahtarı (Google Firebase, Apple APNs veya tarayıcı Web Push) şifreli olarak saklanır. Oturum kapatılınca veya cihaz kaldırılınca kullanılmaz hâle gelir. Kilit ekranında hasta, ödeme ve mesaj ayrıntıları gösterilmez; ayrıntı uygulama açılıp oturum doğrulanınca görünür.
 - **Konum:** Yalnız evde hizmet personelinin "Yola çık" düğmesine basmasıyla, o ziyaret süresince ve uygulama açıkken kullanılır. Hasta sahibine yalnız tahmini varış süresi ve kalan mesafe gösterilir; personelin tam konumu gösterilmez. Adrese varılınca konum kaydı silinir. Arka planda konum toplanmaz.
 - **Kamera, fotoğraflar, mikrofon:** Yalnız kullanıcı ilgili özelliği (hasta fotoğrafı, belge yükleme, Bas Konuş) kullandığında ve izin verdiğinde çalışır.
-- **Biyometrik doğrulama:** Face ID, Touch ID ve parmak izi doğrulaması cihazın işletim sistemi tarafından yapılır; biyometrik veri VetZimo'ya iletilmez ve saklanmaz.
+- **Biyometrik doğrulama:** Face ID, Touch ID ve parmak izi doğrulaması cihazın işletim sistemi tarafından yapılır; biyometrik veri Vetzimo ({unvan})'ya iletilmez ve saklanmaz.
 - **Hata raporları:** Uygulama hatalarını gidermek için hata mesajı, sayfa adı, uygulama sürümü ve platform bilgisi toplanır; hasta veya kişi verisi eklenmez.
 Uygulama içinden Ayarlar › Cihazlarım ve hesabımı sil yolundan ya da web sitemizdeki /hesap-silme sayfasından hesap silme talebi oluşturulabilir. Talep en geç 30 gün içinde tamamlanır; kliniklerin tuttuğu tıbbi kayıtlar yasal saklama yükümlülüğü gereği klinikte kalır.
 

@@ -2,7 +2,7 @@
 > Bu Kullanım Şartları, {marka} hizmetlerinin kullanımına ilişkin sözleşme hükümlerini düzenler. Hesap oluşturarak, deneme sürümünü başlatarak veya hizmeti kullanarak bu şartları okuduğunuzu, anladığınızı ve kabul ettiğinizi beyan edersiniz. Bir işletme adına kabul ediyorsanız, o işletmeyi bağlamaya yetkili olduğunuzu da beyan edersiniz.
 
 ## 1. Taraflar ve tanımlar
-Bu sözleşme, {adres} adresinde faaliyet gösteren **{unvan}** ("Şirket") ile hizmeti kullanan veteriner kliniği, poliklinik, hastane, bayi veya bireysel meslek mensubu ("Kullanıcı") arasında kurulur.
+Bu sözleşme, {adres} adresinde faaliyet gösteren **Vetzimo ({unvan})** ("Şirket") ile hizmeti kullanan veteriner kliniği, poliklinik, hastane, bayi veya bireysel meslek mensubu ("Kullanıcı") arasında kurulur.
 - **Hizmet:** {marka} klinik uygulaması, hasta sahibi portalı, mobil uygulamalar, klinik web sitesi oluşturucu, entegrasyonlar ve yardımcı yazılımların tamamı.
 - **Klinik Verisi:** Kullanıcının veya yetkilendirdiği kişilerin Hizmet'e girdiği, yüklediği ya da bağladığı kanallar üzerinden aldığı her türlü kayıt.
 - **Yetkili Kullanıcı:** Kullanıcının Hizmet'e erişim tanımladığı yönetici, hekim ve personel.
@@ -64,8 +64,8 @@ Hizmet'in yazılımı, kaynak kodu, tasarımı, arayüzü, veri modeli, belgeler
 
 ## 11. Sorumluluğun sınırlandırılması
 Kasıt ve ağır kusur hâlleri ile emredici hükümler saklı kalmak kaydıyla:
-- Şirket; dolaylı zararlardan, kâr kaybından, itibar kaybından ve Kullanıcı'nın girdiği verilerin içeriğinden doğan sonuçlardan sorumlu değildir,
-- Şirket'in bu sözleşmeden doğan toplam sorumluluğu, zarara yol açan olaydan önceki 12 ayda Kullanıcı'nın Şirket'e ödediği hizmet bedeli ile sınırlıdır.
+- Vetzimo ({unvan}) ("Şirket"); dolaylı zararlardan, kâr kaybından, itibar kaybından ve Kullanıcı'nın girdiği verilerin içeriğinden doğan sonuçlardan sorumlu değildir,
+- Vetzimo ({unvan})'nun bu sözleşmeden doğan toplam sorumluluğu, zarara yol açan olaydan önceki 12 ayda Kullanıcı'nın Şirket'e ödediği hizmet bedeli ile sınırlıdır.
 
 ## 12. Askıya alma ve fesih
 - Kullanıcı aboneliğini dilediği zaman, mevcut dönemin sonunda geçerli olmak üzere sona erdirebilir.

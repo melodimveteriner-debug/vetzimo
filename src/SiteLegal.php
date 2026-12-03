@@ -38,23 +38,29 @@ final class SiteLegal
         'telefon' => ['Telefon', 40], 'web' => ['İnternet sitesi', 120],
     ];
     public const COMPANY_DEFAULTS = [
-        'marka' => 'Vetzimo.com', 'unvan' => 'Zimo Soft Yazılım Tasarım İthalat İhracat A.Ş.', 'adres' => 'Odunpazarı / Eskişehir',
+        'marka' => 'Vetzimo.com', 'unvan' => 'Soft Zimo Yazılım Tasarım İthalat İhracat A.Ş.', 'adres' => 'Odunpazarı / Eskişehir',
         'mersis' => '', 'vergi' => '', 'kep' => '', 'kvkk_eposta' => 'kvkk@vetzimo.com', 'destek_eposta' => 'destek@vetzimo.com',
         'telefon' => '', 'web' => 'www.vetzimo.com',
     ];
     public const DEFAULT_DATE = '2026-11-24';
     /** Varsayılan metni sonradan güncellenen belgeler: [tarih, sürüm] (süre bitişi, 30 gün saklama ve yedek maddesi). */
-    private const DEFAULT_REVISIONS = ['kullanim-sozlesmesi' => ['2026-11-26', 2], 'kullanim-sartlari' => ['2026-11-26', 2], 'kvkk-aydinlatma' => ['2026-11-26', 2],
-        // Klinik metinleri mevzuata göre kapsamlı yenilendi (KVKK m.4-14 ve 7499 sayılı değişiklik, 6563, 6502, TBK/TTK/VUK saklama süreleri, çerez rehberi).
-        'klinik-kvkk-aydinlatma' => ['2026-12-02', 2], 'klinik-acik-riza' => ['2026-12-02', 2], 'klinik-gizlilik-politikasi' => ['2026-12-02', 2],
-        'klinik-cerez-politikasi' => ['2026-12-02', 2], 'klinik-kullanim-kosullari' => ['2026-12-02', 2]];
+    private const DEFAULT_REVISIONS = ['kullanim-sozlesmesi' => ['2026-12-03', 3], 'kullanim-sartlari' => ['2026-12-03', 3], 'kvkk-aydinlatma' => ['2026-12-03', 3],
+        'gizlilik-politikasi' => ['2026-12-03', 2],
+        // Klinik metinleri mevzuata göre kapsamlı yenilendi (KVKK m.4-14 ve 7499 sayılı değişiklik, 6563, 6502, TBK/TTK/VUK saklama süreleri, çerez rehberi);
+        // 2026-12-03: hizmet sağlayıcı "Vetzimo (Soft Zimo Yazılım Tasarım İthalat İhracat A.Ş.)" olarak açık unvanla yazıldı.
+        'klinik-kvkk-aydinlatma' => ['2026-12-03', 3], 'klinik-acik-riza' => ['2026-12-03', 3], 'klinik-gizlilik-politikasi' => ['2026-12-03', 3],
+        'klinik-cerez-politikasi' => ['2026-12-02', 2], 'klinik-kullanim-kosullari' => ['2026-12-03', 3]];
     /** Önceki varsayılan metinlerin özetleri: kayıtlı kopya bunlardan biriyle birebir aynıysa (hiç düzenlenmemişse) güncel varsayılan gösterilir. */
     private const SUPERSEDED = [
-        'klinik-kvkk-aydinlatma' => ['5ec4d793267b0793020b33ba4f22a2faf19043774a3047363c156533179fc860'],
-        'klinik-acik-riza' => ['b7ce75a4995abbdd603100082e3726262ce443ba39f9e8b0d8d069ae8c7a9ad8'],
-        'klinik-gizlilik-politikasi' => ['ec584bebc6672aa2cab10c36fdb28ba2b6c0caba909fba9ba8482956991a14d5'],
+        'klinik-kvkk-aydinlatma' => ['a02a5a820e167987f6e4b12d74241d6bb80d52460647ce73f5d3ac9be4a8b2c6', '5ec4d793267b0793020b33ba4f22a2faf19043774a3047363c156533179fc860'],
+        'klinik-acik-riza' => ['fdbb9c519ac949620e93cb93d2153db41a2c8d7ed014d0cc272e810c299e9218', 'b7ce75a4995abbdd603100082e3726262ce443ba39f9e8b0d8d069ae8c7a9ad8'],
+        'klinik-gizlilik-politikasi' => ['a85706e5b612da0e19793fc750717cdbbcb4f575c97e42d4d17c65f7a2f4dfba', 'ec584bebc6672aa2cab10c36fdb28ba2b6c0caba909fba9ba8482956991a14d5'],
         'klinik-cerez-politikasi' => ['96b0881e15871c56b994faffc91760f1c1882c4eccf32900d4fd7df9858d7e7f'],
-        'klinik-kullanim-kosullari' => ['98a66ffb642a0a2731ef22c24c536220ee0e2c1b45a2f73780b87697d4871fff'],
+        'klinik-kullanim-kosullari' => ['0ab79ffdf889cbedcbb75d648222fdae05240f655e39d137756298e38bb466f5', '98a66ffb642a0a2731ef22c24c536220ee0e2c1b45a2f73780b87697d4871fff'],
+        'kullanim-sozlesmesi' => ['2e86ae2668fee6b9f8cca489f4d4d661349bb990e61eefc994277b1e767f460a'],
+        'kullanim-sartlari' => ['63b2ee436803472f2072c8da5f80ef43999717b143c18b590ba788b7f3daba5b'],
+        'kvkk-aydinlatma' => ['558a7ae24971e57b5ce641b7de0e73d9ec44e941f69523b0f58c669e8df49106'],
+        'gizlilik-politikasi' => ['e3e7e7239e468f7771582dca0684623d899ac4f9fa94d62685f7639d41a8b98b'],
     ];
 
     /** Kayıtlı metin, önceki bir varsayılan metnin değiştirilmemiş kopyası mı? */
@@ -88,7 +94,8 @@ final class SiteLegal
             $saved = json_decode($raw, true);
             if (is_array($saved)) foreach (self::COMPANY_FIELDS as $key => $_) if (isset($saved[$key]) && is_string($saved[$key])) $data[$key] = $saved[$key];
         }
-        return $data;
+        // Eski kayıtlarda yanlış yazılmış unvan ("Zimo Soft") okunurken düzeltilir.
+        return array_map(static fn($v) => is_string($v) ? str_replace('Zimo Soft', 'Soft Zimo', $v) : $v, $data);
     }
 
     public function saveCompany(mixed $input, int $now): array

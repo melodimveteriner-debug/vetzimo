@@ -12,8 +12,14 @@ $legal=new SiteLegal($db); $now=strtotime('2026-11-24 12:00:00 UTC');
 foreach (array_keys(SiteLegal::DOCS) as $slug) { $d=$legal->doc($slug); ok($d['version']>=1 && strlen($d['body'])>1500 && $d['title']!=='','Varsayılan metin eksik: '.$slug); }
 $page=$legal->mainHtml('kvkk-aydinlatma')['main'];
 ok(strpos($page,'Düzenlenme tarihi:')!==false && strpos($page,'Düzenlenme tarihi:')<strpos($page,'<h1>'),'Düzenlenme tarihi başlığın üstünde değil');
-ok(str_contains($page,'26 Kasım 2026') && str_contains($page,'Zimo Soft Yazılım Tasarım İthalat İhracat A.Ş.') && str_contains($page,'Odunpazarı / Eskişehir'),'Şirket veya tarih bilgisi yok');
+ok(str_contains($page,'3 Aralık 2026') && str_contains($page,'Vetzimo (Soft Zimo Yazılım Tasarım İthalat İhracat A.Ş.)') && str_contains($page,'Odunpazarı / Eskişehir'),'Şirket veya tarih bilgisi yok');
 ok(!str_contains($page,'MERSİS numarası:'),'Boş MERSİS satırı gösterildi');
+// Eski kayıtta yanlış yazılmış unvan okunurken düzeltilir; önceki varsayılan metnin kayıtlı kopyası güncel varsayılana döner.
+$db->exec("REPLACE INTO site_legal_company(id,data,updated_at) VALUES (1,'".json_encode(['unvan'=>'Zimo Soft Yazılım Tasarım İthalat İhracat A.Ş.'],JSON_UNESCAPED_UNICODE)."',0)");
+ok($legal->company()['unvan']==='Soft Zimo Yazılım Tasarım İthalat İhracat A.Ş.','Eski unvan düzeltilmedi');
+$db->exec('DELETE FROM site_legal_company');
+$ks=SiteLegal::defaults('kullanim-sozlesmesi')['body'];
+ok(!str_contains($ks,'VetZimo') && substr_count($ks,'Vetzimo ({unvan})')>=15,'Sözleşmede şirket unvanı eksik');
 ok(!preg_match('/\{[a-z_]+\}/',$page),'Doldurulmamış alan kaldı');
 $saved=$legal->save((object)['slug'=>'cerez-politikasi','title'=>'Çerez Politikası','summary'=>'Özet','body'=>"## Başlık\n<script>alert(1)</script> **kalın**\n- {unvan}\n- KEP: {kep}",'note'=>'Test','effectiveOn'=>'2026-12-01','version'=>1],'Test Yönetici',$now);
 ok($saved['version']===2 && $saved['effective_on']==='2026-12-01','Sürüm artmadı');
@@ -33,5 +39,5 @@ ok($company['kep']==='zimosoft@hs01.kep.tr','Şirket bilgisi kaydedilmedi');
 ok(str_contains($legal->mainHtml('kvkk-aydinlatma')['main'],'0123456789000015'),'MERSİS gösterilmedi');
 try { $legal->saveCompany((object)array_merge(SiteLegal::COMPANY_DEFAULTS,['unvan'=>'']),$now); $accepted=true; } catch (RuntimeException) { $accepted=false; }
 ok(!$accepted,'Boş unvan kabul edildi');
-ok(str_contains($legal->applyFooter('<p><!-- vz-legal-foot -->eski<!-- /vz-legal-foot --></p>',$now),'Zimo Soft'),'Alt alan satırı güncellenmedi');
+ok(str_contains($legal->applyFooter('<p><!-- vz-legal-foot -->eski<!-- /vz-legal-foot --></p>',$now),'Soft Zimo'),'Alt alan satırı güncellenmedi');
 echo "legal ok\n";

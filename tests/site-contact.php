@@ -25,7 +25,7 @@ ok((int)$db->query('SELECT COUNT(*) FROM site_contact_message')->fetchColumn()==
 for($i=0;$i<4;$i++){ $x=$sc->challenge($now); $sc->submit($form($x,$solve($x)),'192.0.2.1',$now); }
 $x=$sc->challenge($now); fails(fn()=>$sc->submit($form($x,$solve($x)),'192.0.2.1',$now),'Saatlik sınır çalışmıyor');
 $list=$sc->list('new','',$now); ok(count($list['messages'])===5 && $list['counts']['new']===5,'Liste/sayaç yanlış');
-ok(str_contains($list['signature'],'0222 333 44 55') && str_contains($list['signature'],'Zimo Soft'),'İmzada şirket bilgisi/telefon yok');
+ok(str_contains($list['signature'],'0222 333 44 55') && str_contains($list['signature'],'Soft Zimo'),'İmzada şirket bilgisi/telefon yok');
 $id=$list['messages'][0]['id'];
 ok($sc->get($id)['message']['status']==='read','Açılan mesaj okundu olmadı');
 ok(count($sc->list('','ayse@',$now)['messages'])===5,'Arama çalışmıyor');

@@ -24,7 +24,7 @@ Bilgileriniz **satılmaz, kiralanmaz** ve izniniz olmadan reklam amacıyla üç�
 - Personel hesaplarında iki adımlı doğrulama kullanılabilir; işten ayrılan personelin erişimi derhâl kapatılır.
 - Hasta sahibi portalına yalnızca size ait cep telefonu numarası ve sizin belirlediğiniz şifre ile girilir; şifreler geri döndürülemez biçimde (özetlenerek) saklanır.
 - Veriler düzenli olarak yedeklenir; yedekler de aynı güvenlik önlemleriyle korunur.
-- Klinik yazılımı ve barındırma hizmeti, veri işleyen sıfatıyla Vetzimo.com altyapısında ve KVKK m.12 kapsamında alınan tedbirlerle sunulur.
+- Klinik yazılımı ve barındırma hizmeti, veri işleyen sıfatıyla Vetzimo (Soft Zimo Yazılım Tasarım İthalat İhracat A.Ş.) altyapısında ve KVKK m.12 kapsamında alınan tedbirlerle sunulur.
 - Personel, 6698 sayılı Kanun ve 5237 sayılı Türk Ceza Kanunu m.135-140 kapsamındaki yükümlülükler hakkında bilgilendirilir ve gizlilik taahhüdü altındadır.
 
 ## 5. Veri ihlali
@@ -48,7 +48,7 @@ KVKK m.11 kapsamındaki haklarınızı ve başvuru yöntemini KVKK Aydınlatma M
 Bu politika güncellendiğinde sayfanın üst kısmındaki değişiklik tarihi yenilenir. Önemli değişikliklerde size ayrıca bilgi verilebilir.
 
 ## 11. Sorumluluk ve iletişim
-> Bu politika **{klinik}** tarafından yayımlanmıştır ve uygulanmasından {klinik} sorumludur. Vetzimo.com yalnızca yazılım ve barındırma altyapısı sağlayan veri işleyendir. Gizlilikle ilgili soru, talep ve şikâyetleriniz için lütfen doğrudan klinikle iletişime geçiniz.
+> Bu politika **{klinik}** tarafından yayımlanmıştır ve uygulanmasından {klinik} sorumludur. Vetzimo (Soft Zimo Yazılım Tasarım İthalat İhracat A.Ş.) yalnızca yazılım ve barındırma altyapısı sağlayan veri işleyendir. Gizlilikle ilgili soru, talep ve şikâyetleriniz için lütfen doğrudan klinikle iletişime geçiniz.
 - Telefon: {telefon}
 - E-posta: {eposta}
 - KVKK başvuru e-postası: {kvkk_eposta}
