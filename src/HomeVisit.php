@@ -431,7 +431,7 @@ final class HomeVisit
                 $s['services'][$id]=$row;
             } else {
                 foreach (['enabled','public','home_section','prices'] as $flag) $s[$flag]=($post[$flag]??'')==='yes';
-                $s['privacy']=self::settingsText($post,'privacy','Başvuru aydınlatma metni',9000,$s['enabled']);
+                $s['privacy']=self::settingsText($post,'privacy','Başvuru aydınlatma metni',60000,$s['enabled']);
                 $s['outside']=self::settingsText($post,'outside','Hizmet bölgesi açıklaması',300);
                 $s['travel']=self::settingsAmount($post,'travel','Varsayılan ulaşım bedeli');
                 $s['methods']=array_values(array_intersect(array_keys(self::METHODS),is_array($post['methods']??null)?array_filter($post['methods'],'is_string'):[]));

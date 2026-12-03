@@ -110,3 +110,4 @@ html:has(.visit-embedded){background:transparent;color:var(--visit-ink,#20352c)}
 /* Görüşüldü, onaylandı */
 .vis-confirm{border:2px solid color-mix(in srgb,#16a34a 45%,transparent);border-radius:18px;background:color-mix(in srgb,#16a34a 6%,var(--paper,#fff))}
 .vis-confirm button[type=submit]{background:#15803d;border-color:#15803d;color:#fff}
+.visit-privacy{display:grid;gap:6px}.visit-privacy-text{max-height:220px;overflow-y:auto;padding:12px 14px;border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:10px;background:color-mix(in srgb,currentColor 4%,transparent);font-size:.88rem;line-height:1.55;overscroll-behavior:contain}.visit-privacy-edit{max-height:340px;min-height:180px;overflow-y:auto;resize:vertical}

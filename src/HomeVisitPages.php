@@ -77,7 +77,7 @@ final class HomeVisitPages
         http_response_code($code);
         $classes=trim(($notificationSkin?'notification-center ':'').(self::$clinicPanel?'clinic-visit-panel':'').($surface?'visit-surface':''));
         echo '<!doctype html><html lang="tr"'.($palette!==''?' data-theme="'.self::e($palette).'" class="'.$classes.'"':'').'><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'.
-            '<title>'.self::e($title).' · VetZimo</title><link rel="icon" href="/favicon.ico?v=51" type="image/x-icon"><link rel="stylesheet" href="/home-visits.css?v=70"><script src="/visit-live-map.js?v=1" defer></script><script src="/home-visits.js?v=63" defer></script><script src="/select-search.js?v=4" defer></script>'.
+            '<title>'.self::e($title).' · VetZimo</title><link rel="icon" href="/favicon.ico?v=51" type="image/x-icon"><link rel="stylesheet" href="/home-visits.css?v=71"><script src="/visit-live-map.js?v=1" defer></script><script src="/home-visits.js?v=63" defer></script><script src="/select-search.js?v=4" defer></script>'.
             ($palette!==''?'<link rel="stylesheet" href="/themes.css?v=20261126-r9">':'').
             ($surface?'<link rel="stylesheet" href="/surface-themes.css?v=20261126-r5">':'').
             ($notificationSkin?'<link rel="stylesheet" href="/notification-center.css?v=53">':'').
@@ -627,8 +627,8 @@ final class HomeVisitPages
             self::field('date','Tercih edilen gün',$v('date'),'date',true).self::field('from','Başlangıç',$v('from'),'time',true).
             self::field('to','Bitiş',$v('to'),'time',true).self::memo('notes','Açıklama ve özel ihtiyaçlar',$v('notes'),true).
             '</fieldset><fieldset class="wide visit-subgrid"><legend>Onay ve doğrulama</legend>'.
-            '<details class="wide"><summary>KVKK aydınlatma metni</summary><p>'.nl2br(self::e($s['privacy'])).'</p></details>'.
-            self::box('consent','Aydınlatma metnini okudum.',$v('consent')==='yes',true).self::box('address_confirm','Bu adres doğrudur.',$v('address_confirm')==='yes',true).
+            '<div class="wide visit-privacy"><strong>KVKK aydınlatma metni</strong><div class="visit-privacy-text" tabindex="0" role="region" aria-label="KVKK aydınlatma metni">'.nl2br(self::e($s['privacy'])).'</div></div>'.
+            self::box('consent','Aydınlatma metnini okudum, anladım.',$v('consent')==='yes',true).self::box('address_confirm','Bu adres doğrudur.',$v('address_confirm')==='yes',true).
             self::field('security_answer','Güvenlik sorusu · '.$question['label'],'','text',true).
             '</fieldset><div class="trap" aria-hidden="true"><label>Boş bırakın<input name="website" tabindex="-1" autocomplete="off"></label></div>';
         return '<section id="yeni" class="visit-application"><h2>Evde hizmet talep et</h2>'.
@@ -717,7 +717,7 @@ final class HomeVisitPages
         foreach (HomeVisit::METHODS as $id=>$label) $fields.=self::box('methods[]',$label,in_array($id,$choices($baseForm,'methods',$s['methods']),true),false,$id);
         $fields.=self::field('iban','IBAN',$value($baseForm,'iban',$s['iban'])).self::field('bank','Banka',$value($baseForm,'bank',$s['bank'])).self::field('holder','Hesap sahibi',$value($baseForm,'holder',$s['holder'])).
             self::field('travel','Varsayılan ulaşım bedeli (TL)',$value($baseForm,'travel',HomeVisit::decimal($s['travel']))).
-            self::memo('privacy','Başvuru aydınlatma metni',$value($baseForm,'privacy',$s['privacy'])).self::memo('outside','Hizmet bölgesi açıklaması',$value($baseForm,'outside',$s['outside'])).
+            '<label class="wide">Başvuru aydınlatma metni<textarea name="privacy" class="visit-privacy-edit" rows="10" maxlength="30000">'.self::e($value($baseForm,'privacy',$s['privacy'])).'</textarea><small>Uzun metin yazabilirsiniz (yaklaşık 30.000 karaktere kadar). Başvuru formunda küçük, kaydırmalı bir kutuda gösterilir; başvuran “Okudum, anladım” kutusunu işaretlemeden gönderemez.</small></label>'.self::memo('outside','Hizmet bölgesi açıklaması',$value($baseForm,'outside',$s['outside'])).
             self::regionPicker('regions',$value($baseForm,'regions',implode("\n",$s['regions'])),'Liste boşsa tüm ilçelerden başvuru alınır.').
             self::memo('vehicles','Araçlar / plakalar · her satıra bir araç',$value($baseForm,'vehicles',implode("\n",$s['vehicles']))).
             '<fieldset id="saha-personeli" class="wide"><legend>Yetkili saha personeli</legend>'.

@@ -9,7 +9,8 @@ function rejected(string $text,callable $callback): void { try{$callback();}catc
 if (($argv[1] ?? '')==='child') {
     $db=Database::connect(getenv('VETNET_TEST_DSN'),'root','');
     $v=new HomeVisit($db,['rateSecret'=>str_repeat('r',32),'encryptionKey'=>base64_encode(str_repeat('k',32)),'origin'=>'https://example.test']);
-    try { if (($argv[5] ?? '')==='confirm') $v->change(['id'=>$argv[2],'partner_id'=>json_decode($argv[3],true)['partner_id']],json_decode($argv[3],true),json_decode($argv[4],true),false);
+    try { if (($argv[5] ?? '')==='settings') $v->saveSettings(json_decode($argv[3],true),json_decode($argv[4],true));
+        elseif (($argv[5] ?? '')==='confirm') $v->change(['id'=>$argv[2],'partner_id'=>json_decode($argv[3],true)['partner_id']],json_decode($argv[3],true),json_decode($argv[4],true),false);
         else $v->staffRequest($argv[2],json_decode($argv[3],true),json_decode($argv[4],true)); echo 'S'; } catch (RuntimeException $e) { echo 'E'.$e->getCode(); }
     exit(0);
 }
@@ -80,6 +81,16 @@ ok(count(array_filter($outs,fn($o)=>$o==='S'))===1,'Eşzamanlı onay birden fazl
 $st=$db->query("SELECT r.status,p.total,p.method FROM clinic_visit_request r JOIN clinic_visit_payment p ON p.visit_id=r.id WHERE r.id='$reg'")->fetch();
 ok(in_array($st['status'],['planning','payment'],true) && (int)$st['total']===75050,'Onay sonrası durum/tutar yanlış: '.json_encode($st));
 ok((int)$db->query("SELECT COUNT(*) FROM clinic_visit_quote WHERE visit_id='$reg'")->fetchColumn()===1,'Onayda tek teklif kaydı oluşmalı');
+// Uzun başvuru aydınlatma metni (KVKK gibi): ~24.000 Türkçe karakter kaydedilir; 4 eşzamanlı kayıt bozmadan biter.
+$long=str_repeat("Kişisel verileriniz 6698 sayılı KVKK kapsamında işlenir; ğüşıöç İĞÜŞÖÇ.\n",320);
+ok(strlen($long)>20000 && mb_strlen($long)<30000,'Test metni uzunluğu');
+$spost=['action'=>'settings','enabled'=>'yes','public'=>'yes','privacy'=>$long,'outside'=>'','travel'=>'','methods'=>['clinic'],'vehicles'=>'','staff'=>[],'regions'=>''];
+$procs=[];$pp=[];for($k=0;$k<4;$k++)$procs[]=proc_open([PHP_BINARY,__FILE__,'child','-',json_encode($actor),json_encode($spost,JSON_UNESCAPED_UNICODE),'settings'],[1=>['pipe','w'],2=>['pipe','w']],$pp[$k],null,['VETNET_TEST_DSN'=>getenv('VETNET_TEST_DSN')]);
+$outs=[];foreach($procs as $k=>$pr){$outs[]=stream_get_contents($pp[$k][1]);$err=stream_get_contents($pp[$k][2]);proc_close($pr);ok($err==='','Alt süreç: '.$err);}
+ok($outs===['S','S','S','S'],'Uzun aydınlatma metni kaydedilemedi: '.implode(',',$outs));
+ok($visits->settings($partner)['privacy']===trim($long),'Uzun aydınlatma metni eksik kaydedildi');
+rejected('çok uzun',fn()=>$visits->saveSettings($actor,['privacy'=>str_repeat('ş',30001)]+$spost));
+echo "PASS Uzun başvuru aydınlatma metni: 24 bin karakter, eşzamanlı kayıt, üst sınır\n";
 echo "PASS Görüşüldü, onaylandı: planlamaya geçiş, tutar, yetki, eşzamanlı tek onay\n";
 echo "PASS Telefonla gelen evde hizmet talebi: kayıtlı/dış hasta, harita noktası, yetki, eşzamanlı tekil kayıt\n";
 echo "PASS Evde Hizmet başvurusu: hasta sahibinin kendi hayvanı, başka sahibin hayvanı reddi, ziyaretçi başvurusu, hafif doğrulama durumu\n";

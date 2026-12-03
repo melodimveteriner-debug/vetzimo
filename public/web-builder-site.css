@@ -291,3 +291,4 @@ footer>.site-platform-credit{justify-content:flex-end;margin-top:15px;padding-to
 .family-more{text-align:center;margin-top:18px}
 @media (prefers-reduced-motion:reduce){.family-card{transition:none}}
 @media (max-width:560px){.family-fans{grid-template-columns:1fr;gap:30px}.family-deck{width:min(62%,180px)}.family-names{font-size:.66rem}.family-surname{font-size:.64rem}}
+.visit-privacy{display:grid;gap:6px}.visit-privacy-text{max-height:220px;overflow-y:auto;padding:12px 14px;border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:10px;background:color-mix(in srgb,currentColor 4%,transparent);font-size:.88rem;line-height:1.55;overscroll-behavior:contain}.visit-privacy-edit{max-height:340px;min-height:180px;overflow-y:auto;resize:vertical}
