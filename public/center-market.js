@@ -223,7 +223,7 @@ async function pages(body, {call, url, params}) {
       tc.textContent = t.value.length + " karakter · önerilen 30–60"; tc.classList.toggle("warn", t.value.length > 60 || t.value.length < 20);
       dc.textContent = d.value.length + " karakter · önerilen 70–160"; dc.classList.toggle("warn", d.value.length > 160 || d.value.length < 50);
       snippet.replaceChildren(h("small", "", location.host + (pageUrl === "/" ? "" : pageUrl)), h("strong", "", (t.value || title) + " · VetZimo"), h("p", "", d.value.length > 160 ? d.value.slice(0, 157) + "…" : d.value));
-      if (doc) { const h1 = doc.querySelector("main h1"); if (h1) h1.textContent = t.value; }
+      if (doc) { const h1 = doc.querySelector("main h1"); if (h1) { (h1.querySelector("em.grad") || h1).textContent = t.value; h1.classList.toggle("lp-h1-long", t.value.length > 28); } }
       sync();
     };
     const k = h("textarea", "mk-textarea", null, {rows: 2, maxLength: 500, placeholder: "veteriner yazılımı, klinik yönetimi, aşı takibi"}); k.value = meta.keywords;

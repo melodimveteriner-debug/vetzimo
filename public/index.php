@@ -295,7 +295,9 @@ try {
             $html=preg_replace_callback('~<title>.*?</title>~s',static fn()=>'<title>'.$title.' · VetZimo</title>',$html,1);
             $keywords=htmlspecialchars((string)($page['keywords'] ?? ''),ENT_QUOTES,'UTF-8');
             $html=preg_replace_callback('~<meta name="description" content="[^"]*">~',static fn()=>'<meta name="description" content="'.$description.'">'.($keywords!==''?'<meta name="keywords" content="'.$keywords.'">':''),$html,1);
-            $html=preg_replace_callback('~(<h1[^>]*>).*?(</h1>)~s',static fn($m)=>$m[1].$title.$m[2],$html,1);
+            // Başlık sayfadaki renk geçişli stili korur; uzun SEO başlıkları sayfaya sığacak boyutta yazılır.
+            $longTitle=mb_strlen($page['title'],'UTF-8')>28;
+            $html=preg_replace_callback('~(<h1)([^>]*>).*?(</h1>)~s',static fn($m)=>$m[1].(!str_contains($m[2],'class=')?' class="lp-seo-h1'.($longTitle?' lp-h1-long':'').'"':'').$m[2].'<em class="grad">'.$title.'</em>'.$m[3],$html,1);
             if (!empty($page['section_title']) || !empty($page['section_text'])) {
                 $escape=static fn(string $value)=>htmlspecialchars($value,ENT_QUOTES,'UTF-8');
                 $section='<section class="block"><h2>'.$escape($page['section_title'] ?? '').'</h2><p>'.
