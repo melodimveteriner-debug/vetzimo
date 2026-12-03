@@ -214,6 +214,10 @@ final class ClinicConsent
     private function withExtras(array $out, string $partner): array
     {
         $out['letterhead'] = $this->letterhead($partner, (string)$out['branch']);
+        if ($out['decidedAt'] !== null) {
+            $device = (new SignDevice($this->db))->get('consent', (string)$out['id'], $partner);
+            if ($device) $out['device'] = $device;
+        }
         if ($out['customer'] === '') {
             $c = $this->contacts($partner, [$out['id']])[$out['id']] ?? null;
             if ($c) { $out['stray'] = true; $out['contact'] = $c; }
@@ -403,7 +407,12 @@ final class ClinicConsent
             function (bool $lock) use ($token, $now) { return $this->byToken($token, $now, $lock)['row']; });
         // Bağlantılar silinmez: imzadan sonra aynı veya başka kanaldaki bağlantıya tıklayan "zaten yanıtlandı" görür
         // (byToken formun durumuna bakar). Süresi geçenler sonraki gönderimlerde temizlenir.
-        return ['status' => $out['status']];
+        // Hasta sahibine giden bağlantıyla imzalandıysa: hesabı yoksa/şifresizse şifre oluşturma adımı, varsa giriş.
+        $access = [];
+        if ($out['status'] === 'signed' && $first['customer_id'] !== '' && in_array($link['method'], ['sms', 'whatsapp', 'email'], true)) {
+            try { $access = (new ClientPermit($this->db, $this->origin))->ownerAccess($first['partner_id'], $first['customer_id'], $now, $link['method'] !== 'email'); } catch (\Throwable) { $access = []; }
+        }
+        return ['status' => $out['status']] + $access;
     }
 
     /** Hesapsız imza sayfası (permit-sign.js ve permit-sign.css ile aynı imza alanı). */
@@ -413,7 +422,7 @@ final class ClinicConsent
         return '<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">'
             . '<title>' . $e($doc['title']) . '</title><link rel="stylesheet" href="/permit-sign.css?v=4"></head><body><main class="pm">'
             . self::letterheadHtml($doc['letterhead'] ?? [], $doc['clinic'])
-            . '<header class="pm-head"><h1>' . $e($doc['title']) . '</h1>'
+            . '<div id="pmFlow"><header class="pm-head"><h1>' . $e($doc['title']) . '</h1>'
             . '<p>Formu okuyup onaylıyorsanız adınızı yazın ve imza alanına imzanızı atın.</p></header>'
             . '<section class="pm-card"><div class="pm-text" dir="auto" style="white-space:pre-wrap">' . $e($doc['body']) . '</div></section>'
             . '<form class="pm-card pm-form" id="pmForm" data-hash="' . $e($doc['hash']) . '" data-kind="consent" novalidate>'
@@ -423,9 +432,10 @@ final class ClinicConsent
             . '<p class="pm-error" id="pmError" role="alert"></p>'
             . '<div class="pm-actions"><button type="submit" class="pm-primary">Onaylıyorum ve imzalıyorum</button><button type="button" id="pmDecline" class="pm-secondary">Onaylamıyorum</button></div>'
             . '<p class="pm-muted">Belge kimliği: <code>' . $e(substr($doc['hash'], 0, 16)) . '</code> · İmzaladığınızda tarih, saat ve cihaz bilgisi kayıt altına alınır.</p></form>'
-            . '<section class="pm-card pm-done" id="pmDone" hidden><h2>Teşekkürler</h2><p id="pmDoneText"></p></section>'
+            . '<section class="pm-card pm-done" id="pmDone" hidden><h2>Teşekkürler</h2><p id="pmDoneText"></p></section></div>'
+            . ClientPermit::moods($e)
             . self::branchesHtml($doc['letterhead'] ?? [])
-            . '<script src="/permit-sign.js?v=3" type="module"></script></main></body></html>';
+            . '<script src="/permit-sign.js?v=4" type="module"></script></main></body></html>';
     }
 
     /** Hesapsız imza sayfasının antedi: logo, klinik adı, adres ve telefon. */
@@ -567,6 +577,8 @@ final class ClinicConsent
             throw $error;
         }
         $this->audit($actor, 'consent.' . $decision, $id);
+        // İmzalayan cihazın kimliği (marka/model, işletim sistemi, tarayıcı, IP, ekran…) ayrı kayıtta saklanır.
+        try { (new SignDevice($this->db))->save('consent', $row['id'], $actor['partner_id'], SignDevice::capture($server, $input->device ?? null, $now) + ['channel' => $channel]); } catch (\Throwable) {}
         return self::out($this->row($actor['partner_id'], $id), true);
     }
 

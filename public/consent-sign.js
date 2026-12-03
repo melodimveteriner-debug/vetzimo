@@ -1,3 +1,6 @@
+// İmza atılan cihazın temel bilgileri (ekran, saat dilimi, dil, dokunmatik; destekleyen tarayıcıda gerçek model).
+const signDevice = {screenW: screen.width, screenH: screen.height, ratio: devicePixelRatio || 1, tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "", lang: navigator.language || "", touch: navigator.maxTouchPoints || 0};
+navigator.userAgentData?.getHighEntropyValues?.(["model", "platformVersion"]).then(v => { signDevice.model = v.model || ""; signDevice.platformVersion = v.platformVersion || ""; }).catch(() => {});
 // Ortak dijital onam bileşeni: el imzası paneli, okuma/imzalama penceresi ve yazdırma görünümü.
 // Klinik uygulaması ve hasta sahibi portalı aynı bileşeni kullanır. Metinler textContent ile basılır.
 
@@ -216,12 +219,12 @@ export function openSignDialog({consent, tr, defaultName = "", subtitle = "", su
       const signer = name.value.trim();
       if (signer.length < 3) { error.textContent = tr("Adınızı ve soyadınızı yazın."); name.focus(); return; }
       let payload;
-      if (declining) payload = {decision: "decline", signerName: signer, reason: reason.value.trim()};
+      if (declining) payload = {decision: "decline", signerName: signer, reason: reason.value.trim(), device: signDevice};
       else {
         if (!agree.checked) { error.textContent = tr("Metni okuduğunuzu onaylayın."); agree.focus(); return; }
         if (pad.isEmpty()) { error.textContent = tr("Lütfen imza alanına imzanızı atın."); return; }
         if (verifyLabel && !verify.checked) { error.textContent = tr("Kimliği yüz yüze doğruladığınızı işaretleyin."); verify.focus(); return; }
-        payload = {decision: "sign", signerName: signer, agree: true, signature: pad.toDataURL(), hash: consent.hash};
+        payload = {decision: "sign", signerName: signer, agree: true, signature: pad.toDataURL(), hash: consent.hash, device: signDevice};
         if (verifyLabel) Object.assign(payload, {inPerson: true, verifiedInPerson: true});
       }
       sign.disabled = decline.disabled = cancel.disabled = true;
@@ -264,6 +267,7 @@ export function openConsentViewer({consent, tr, meta = {}, actions = []}) {
   if (consent.decidedAt) cell(consent.status === "declined" ? tr("Reddeden") : consent.status === "cancelled" ? tr("İptal") : tr("İmzalayan"), [consent.signerName, formatTime(consent.decidedAt)].filter(Boolean).join(" · "));
   if (consent.channel) cell(tr("İmza yeri"), tr(CHANNELS[consent.channel] || "Klinikte, aynı cihazda"));
   if (consent.note) cell(tr("Not"), consent.note);
+  for (const [label, value] of deviceRows(consent, tr)) cell(label, value);
   cell(tr("Belge özeti (SHA-256)"), consent.hash.slice(0, 16) + "…" + consent.hash.slice(-8));
   const lh = letterheadBox(consent.letterhead, tr), branches = branchList(consent.letterhead);
   body.append(...(lh ? [lh] : []), badge, text, info, ...(branches ? [branches] : []));
@@ -286,6 +290,19 @@ export function openConsentViewer({consent, tr, meta = {}, actions = []}) {
   document.body.append(dialog);
   dialog.addEventListener("close", () => dialog.remove());
   dialog.showModal();
+}
+
+/** İmzanın atıldığı cihaz: kimin, hangi cihazdan imzaladığını gösteren temel bilgiler. */
+function deviceRows(consent, tr) {
+  const d = consent.device;
+  if (!d) return consent.signerIp ? [[tr("IP adresi"), consent.signerIp]] : [];
+  const touch = d.touch === undefined ? "" : d.touch ? tr("dokunmatik") : tr("dokunmatik değil");
+  return [
+    [tr("İmzalanan cihaz"), d.summary || ""],
+    [tr("IP adresi"), d.ip || consent.signerIp || ""],
+    [tr("Ekran / dokunmatik"), [d.screen, touch].filter(Boolean).join(" · ")],
+    [tr("Saat dilimi / dil"), [d.timezone, d.language].filter(Boolean).join(" · ")],
+  ].filter(([, v]) => v);
 }
 
 /** Gizli bir çerçevede A4 yazdırma görünümü oluşturur. */
@@ -323,6 +340,7 @@ header b{font-size:14pt;color:#111}.branches{margin-top:10px;font-size:8.5pt;col
   const info = node("div", "", "info");
   const pair = (label, value) => { if (!value) return; const d = node("div"); d.append(node("span", label + ": "), node("strong", value)); info.append(d); };
   pair(tr("Hasta"), meta.patient); pair(tr(consent.stray ? "Hayvanı getiren" : "Hasta sahibi"), meta.owner); pair(tr("Hazırlayan"), consent.createdBy); pair(tr("Durum"), tr(STATUS[consent.status] || consent.status));
+  for (const [label, value] of deviceRows(consent, tr)) pair(label, value);
   const sign = node("div", "", "sign");
   const left = node("div");
   left.append(node("div", tr("İmzalayan") + ": " + (consent.signerName || "—")), node("div", consent.decidedAt ? formatTime(consent.decidedAt) : ""));

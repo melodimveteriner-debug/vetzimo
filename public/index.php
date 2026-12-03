@@ -12,7 +12,7 @@ use VetNet\Cpanel\SessionRepository;
 
 require_once dirname(__DIR__).'/src/StaffPlan.php';
 
-foreach (['AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','FamilyPhotos','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','PhoneGateway','ClientPermit','PrintTemplates','Support','DemoSeed','Commerce','Appearance','MarketSeo'] as $class) {
+foreach (['AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','FamilyPhotos','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','PhoneGateway','ClientPermit','SignDevice','PermitCampaign','PrintTemplates','Support','DemoSeed','Commerce','Appearance','MarketSeo'] as $class) {
     require_once dirname(__DIR__) . '/src/' . $class . '.php';
 }
 
@@ -1574,6 +1574,8 @@ try {
             if ($op==='sync') {
                 // Telefon uygulaması kendini günceller: sunucudaki sürüm daha yeniyse "script" ile yeni dosyayı alır.
                 preg_match('/^VERSION = "([0-9.]+)"/m',(string)@file_get_contents($agentFile),$agentVersion);
+                // KVKK onay kampanyası: günlük payı kuyruğa ekler (5 dakikada bir; mesajlar cihazın aralığıyla tek tek gider).
+                try { (new VetNet\Cpanel\PermitCampaign($db,$origin))->tick($device['partner_id'],$now); } catch (\Throwable) {}
                 reply($gateway->sync($device,$body,$now,new VetNet\Cpanel\OmniInbox($db,(string)($config['encryptionKey'] ?? ''),$origin))+['agentVersion'=>$agentVersion[1] ?? '']);
             }
             if ($op==='script') reply(['script'=>str_replace('__VETZIMO_SERVER__',$origin,(string)file_get_contents($agentFile))]);
@@ -1641,6 +1643,15 @@ try {
         header('Cache-Control: no-store');
         echo VetNet\Cpanel\ClientPermit::html($record['doc'],$record['hash'],'record',$record);
         exit;
+    }
+    if ($path==='/api/permit-campaign' && in_array($method,['GET','POST'],true)) {
+        // Toplu SMS: KVKK ve iletişim onayı olmayan hasta sahiplerine günlük sınırlı, şablonlu onay bağlantısı.
+        $actor=(new VetNet\Cpanel\Commerce($db))->packageActor($identity->actor($_COOKIE,$now));
+        requireFeature($actor,'permits',$method==='POST');
+        $campaign=new VetNet\Cpanel\PermitCampaign($db,$origin);
+        if ($method==='GET') reply($campaign->get($actor,$now));
+        if (!hash_equals($actor['membership_id'] ?? '',$_SERVER['HTTP_X_VETNET_SCOPE'] ?? '')) throw new RuntimeException('Çalışma alanı oturumu değişti.',409);
+        reply($campaign->save($actor,input(8000),$now));
     }
     if ($path==='/api/permit' && in_array($method,['GET','POST'],true)) {
         // Klinik: müşteri KVKK ve iletişim izni onay formları.

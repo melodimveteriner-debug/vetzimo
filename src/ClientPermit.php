@@ -81,7 +81,7 @@ TXT;
         return ['text' => $doc['body'], 'custom' => $doc['custom'], 'updatedAt' => $doc['custom'] ? $doc['docTs'] : null, 'default' => $doc['templateBody'], 'title' => $doc['title']];
     }
 
-    private function profileFilled(string $partner): bool
+    public function profileFilled(string $partner): bool
     {
         try {
             $q = $this->db->prepare('SELECT data IS NOT NULL FROM clinic_legal_profile WHERE partner_id=?');
@@ -241,6 +241,32 @@ TXT;
             'whatsappLink' => $phone !== '' ? PhoneGateway::waLink($phone, $doc['clinic']['klinik'].': Onay formunuz: '.$url) : null];
     }
 
+    /** KVKK onay kampanyası: bağlantı açıldığında onay formunu kampanya bağlantısının özetiyle oluşturur. */
+    public function createFromCampaign(string $partner, string $clientId, string $tokenHash, int $expires, int $now): ?string
+    {
+        $state = (new ClinicRecords($this->db))->slice('partner:'.$partner, ['clients' => [$clientId]])
+            ?? (new WorkspaceRepository($this->db))->load('partner:'.$partner)['state'];
+        $client = null;
+        foreach ($state->clients ?? [] as $c) if (($c->id ?? '') === $clientId) { $client = $c; break; }
+        if (!$client || !ClinicAccess::branch($state, (string)($client->branch ?? ''))) return null;
+        $actor = ['partner_id' => $partner, 'name' => 'KVKK onay kampanyası'];
+        $doc = $this->document($actor, $state, $client, $now);
+        $json = json_encode($doc, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $id = bin2hex(random_bytes(16));
+        try {
+            $this->db->prepare('INSERT INTO clinic_client_permit (id,partner_id,branch_id,client_id,client_name,phone,token_hash,expires_at,status,method,doc,doc_hash,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+                ->execute([$id, $partner, $client->branch, $client->id, mb_substr((string)($client->name ?? ''), 0, 160), DealerLogin::normalizePhone((string)($client->phone ?? '')),
+                    $tokenHash, $expires, 'pending', 'sms', $json, self::hash($json), $actor['name'], $now]);
+        } catch (\PDOException $e) {
+            if ($e->getCode() !== '23000') throw $e;
+            // Aynı bağlantı aynı anda iki kez açıldı: diğer süreç formu oluşturdu.
+            $q = $this->db->prepare('SELECT id FROM clinic_client_permit WHERE token_hash=?');
+            $q->execute([$tokenHash]);
+            return ($found = $q->fetchColumn()) ? (string)$found : null;
+        }
+        return $id;
+    }
+
     public function act(array $actor, object $input, int $now): array
     {
         $action = (string)($input->action ?? '');
@@ -277,7 +303,9 @@ TXT;
         $row = $q->fetch(PDO::FETCH_ASSOC);
         if (!$row) throw new RuntimeException('Form bulunamadı.', 404);
         $this->client($actor, $row['client_id']);
-        return self::out($row, true);
+        $out = self::out($row, true);
+        if ($row['decided_at'] !== null && ($device = (new SignDevice($this->db))->get('permit', $row['id'], $actor['partner_id']))) $out['device'] = $device;
+        return $out;
     }
 
     // ───────────────────────────── hayvan sahibi tarafı (tek kullanımlık bağlantı) ─────────────────────────────
@@ -287,6 +315,11 @@ TXT;
         $q = $this->db->prepare('SELECT * FROM clinic_client_permit WHERE token_hash=?'.($lock ? ' FOR UPDATE' : ''));
         $q->execute([self::hash($token)]);
         $row = $q->fetch(PDO::FETCH_ASSOC);
+        // KVKK onay kampanyası bağlantısı: form ilk açılışta oluşturulur (gönderimde belge saklanmaz).
+        if (!$row && (new PermitCampaign($this->db, $this->origin))->materialize($token, time())) {
+            $q->execute([self::hash($token)]);
+            $row = $q->fetch(PDO::FETCH_ASSOC);
+        }
         if (!$row) throw new RuntimeException('Bu bağlantı kullanılmış, iptal edilmiş veya süresi dolmuş. Yeni bağlantı için kliniğe başvurun.', 404);
         if (in_array($row['status'], ['signed', 'declined'], true)) throw new RuntimeException('Bu form zaten yanıtlandı; yanıtınız kliniğe iletildi. Teşekkür ederiz.', 410);
         if ($row['status'] === 'cancelled') throw new RuntimeException('Bu form başka bir bağlantıdan yanıtlandı veya klinik tarafından iptal edildi.', 410);
@@ -341,11 +374,95 @@ TXT;
             }
             if ($decision === 'sign' && !empty($doc['onboard'])) $setup = $this->setupToken($row, $now);
             $this->db->commit();
+            // Hasta sahibinin kendi telefonuna giden bağlantıyla imzalandıysa: hesabı yoksa açılır ve şifre oluşturma adımı gelir.
+            $access = [];
+            if ($decision === 'sign' && !$setup && in_array($row['method'], ['sms', 'whatsapp'], true)) {
+                try { $access = $this->ownerAccess($row['partner_id'], $row['client_id'], $now); } catch (\Throwable) { $access = []; }
+            }
+            try { (new SignDevice($this->db))->save('permit', $row['id'], $row['partner_id'], SignDevice::capture($server, $input->device ?? null, $now) + ['channel' => $row['method']]); } catch (\Throwable) {}
         } catch (\Throwable $e) {
             if ($this->db->inTransaction()) $this->db->rollBack();
             throw $e;
         }
-        return ['ok' => true, 'status' => $decision === 'sign' ? 'signed' : 'declined', 'choices' => $choices] + ($setup ? ['setup' => $setup] : []);
+        return ['ok' => true, 'status' => $decision === 'sign' ? 'signed' : 'declined', 'choices' => $choices] + ($setup ? ['setup' => $setup] : $access);
+    }
+
+    /**
+     * Onam/onay formunu kendi telefonuna (veya e-postasına) gelen bağlantıyla imzalayan hasta sahibi için:
+     *  - hasta sahibi hesabı yoksa veya şifresi hiç oluşturulmadıysa → bekleyen üyelik + tek kullanımlık şifre oluşturma anahtarı (setup),
+     *  - şifresi zaten varsa → giriş adresi (login); mevcut şifre bağlantıyla değiştirilmez (Şifremi unuttum ayrı akıştır),
+     *  - telefon başka bir hesaba/kliniğe bağlıysa veya hesap engelliyse → boş (yalnız teşekkür sayfası).
+     */
+    public function ownerAccess(string $partner, string $clientId, int $now, bool $phoneProven = true): array
+    {
+        if (!preg_match('/\A[A-Za-z0-9_-]{1,80}\z/', $clientId)) return [];
+        $state = (new ClinicRecords($this->db))->slice('partner:'.$partner, ['clients' => [$clientId]])
+            ?? (new WorkspaceRepository($this->db))->load('partner:'.$partner)['state'];
+        $client = null;
+        foreach ($state->clients ?? [] as $c) if (($c->id ?? '') === $clientId) { $client = $c; break; }
+        if (!$client) return [];
+        $phone = DealerLogin::normalizePhone((string)($client->phone ?? ''));
+        $branch = (string)($client->branch ?? '');
+        if ($phone === '' || $branch === '' || !ClinicAccess::branch($state, $branch)) return [];
+        $login = ['login' => '/app?telefon='.rawurlencode(strlen($phone) > 3 ? '0'.substr($phone, 3) : $phone)];
+        $own = $this->db->inTransaction() === false;
+        if ($own) $this->db->beginTransaction();
+        try {
+            $q = $this->db->prepare("SELECT m.id,m.status,a.id account_id,a.password_hash,a.blocked,a.identifier FROM identity_membership m JOIN identity_account a ON a.id=m.account_id
+                WHERE m.partner_id=? AND m.customer_id=? AND m.role='customer' AND m.status<>'revoked' ORDER BY m.status='active' DESC LIMIT 1 FOR UPDATE");
+            $q->execute([$partner, $clientId]);
+            $member = $q->fetch(PDO::FETCH_ASSOC);
+            $result = [];
+            if ($member) {
+                if ((int)$member['blocked'] === 1) $result = [];
+                elseif ($member['password_hash'] !== null) $result = $member['status'] === 'active' ? $login : [];
+                else {
+                    if ($member['status'] !== 'pending') $this->db->prepare("UPDATE identity_membership SET status='pending' WHERE id=?")->execute([$member['id']]);
+                    $result = ['setup' => $this->issueSetup($member['id'], $now)];
+                }
+            } else {
+                $a = $this->db->prepare("SELECT id,blocked,password_hash FROM identity_account WHERE kind='phone' AND identifier=? FOR UPDATE");
+                $a->execute([$phone]);
+                $account = $a->fetch(PDO::FETCH_ASSOC);
+                $other = 0;
+                if ($account) {
+                    $o = $this->db->prepare("SELECT COUNT(*) FROM identity_membership WHERE account_id=? AND status<>'revoked'");
+                    $o->execute([$account['id']]);
+                    $other = (int)$o->fetchColumn();
+                }
+                // Aynı telefon klinikte başka bir müşteri kaydında da varsa hesap açılmaz (yanlış kişiye erişim verilmesin).
+                $dupes = 0;
+                foreach ($state->clients ?? [] as $c) if (($c->id ?? '') !== $clientId && DealerLogin::normalizePhone((string)($c->phone ?? '')) === $phone) $dupes++;
+                if ($dupes === 0 && (!$account || (!(int)$account['blocked'] && $account['password_hash'] === null && $other === 0))) {
+                    $accountId = $account['id'] ?? bin2hex(random_bytes(16));
+                    if (!$account) $this->db->prepare("INSERT INTO identity_account(id,kind,identifier) VALUES (?,'phone',?)")->execute([$accountId, $phone]);
+                    $memberId = bin2hex(random_bytes(16));
+                    $this->db->prepare("INSERT INTO identity_membership(id,account_id,partner_id,role,branch_id,customer_id,name,modules,status) VALUES (?,?,?,'customer',?,?,?,?,'pending')")
+                        ->execute([$memberId, $accountId, $partner, $branch, $clientId, mb_substr((string)($client->name ?? ''), 0, 120), '{"vaccines":"read","appointments":"read","shares":"none"}']);
+                    $this->db->prepare('INSERT INTO clinic_audit(partner_id,account_id,action) VALUES (?,?,?)')->execute([$partner, $accountId, 'customer.onboard_after_sign']);
+                    $result = ['setup' => $this->issueSetup($memberId, $now)];
+                } elseif ($phoneProven && $dupes === 0 && $account && !(int)$account['blocked'] && $account['password_hash'] !== null) {
+                    // Başka klinikte şifreli hesabı olan sahip: bağlantı kendi telefonuna geldiği için hesap bu kliniğe de bağlanır, giriş sayfasına yönlenir.
+                    $this->db->prepare("INSERT INTO identity_membership(id,account_id,partner_id,role,branch_id,customer_id,name,modules,status) VALUES (?,?,?,'customer',?,?,?,?,'active')")
+                        ->execute([bin2hex(random_bytes(16)), $account['id'], $partner, $branch, $clientId, mb_substr((string)($client->name ?? ''), 0, 120), '{"vaccines":"read","appointments":"read","shares":"none"}']);
+                    $this->db->prepare('INSERT INTO clinic_audit(partner_id,account_id,action) VALUES (?,?,?)')->execute([$partner, $account['id'], 'customer.linked_after_sign']);
+                    $result = $login;
+                }
+            }
+            if ($own) $this->db->commit();
+            return $result;
+        } catch (\Throwable $e) {
+            if ($own && $this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
+        }
+    }
+
+    private function issueSetup(string $member, int $now): string
+    {
+        $token = bin2hex(random_bytes(32));
+        $this->db->prepare('UPDATE identity_activation SET used=1 WHERE membership_id=?')->execute([$member]);
+        $this->db->prepare('INSERT INTO identity_activation(token_hash,membership_id,expires) VALUES (?,?,?)')->execute([hash('sha256', $token), $member, $now + self::TTL]);
+        return $token;
     }
 
     /** Onaylayan hasta sahibine, bekleyen müşteri üyeliği için tek kullanımlık şifre oluşturma anahtarı (72 saat). */
@@ -419,7 +536,7 @@ TXT;
     private static function tsi(int $ts, string $format): string { return (new \DateTimeImmutable('@'.$ts))->setTimezone(new \DateTimeZone('Europe/Istanbul'))->format($format); }
 
     /** Hoş geldin akışının iki sonu (aynı sayfada açılır): onay → teşekkür + şifre oluşturma; ret → üzgün sayfa (şirket bilgisi yok). */
-    private static function moods(callable $e): string
+    public static function moods(callable $e): string
     {
         return '<section class="pm-mood pm-happy" id="pmHappy" hidden aria-live="polite"><div class="pm-photo"><img src="/onboard-happy.webp?v=1" alt="Birbirine sokulmuş mutlu bir kedi ve köpek" width="960" height="565"><span class="pm-hearts" aria-hidden="true"><i>❤</i><i>❤</i><i>❤</i><i>❤</i><i>❤</i></span></div>'
             .'<h2>Bizi tercih ettiğiniz için teşekkürler!</h2><p>Onayınız ve imzanız kaydedildi. Şimdi hasta sahibi hesabınız için bir şifre oluşturun; dostunuzun aşılarını, randevularını ve kayıtlarını buradan takip edebileceksiniz.</p>'
@@ -432,6 +549,19 @@ TXT;
             .'<section class="pm-mood pm-sad" id="pmSad" hidden aria-live="polite"><div class="pm-photo"><img src="/onboard-sad.webp?v=1" alt="Pencereden dışarıya hüzünle bakan bir kedi ve köpek" width="960" height="600"><span class="pm-rain" aria-hidden="true"></span></div>'
             .'<h2>Üzgünüz…</h2><p>Onay vermediğiniz için <b>bizden haber alamayacak</b>, dostunuzun <b>aşılarını ve kontrollerini takip edemeyeceksiniz</b>. Hatırlatma, bilgilendirme ve hasta sahibi hesabı açılmayacak.</p>'
             .'<p class="pm-muted">Fikrinizi değiştirirseniz kliniğinizden yeni bir bağlantı isteyebilirsiniz. Bu sayfayı kapatabilirsiniz.</p></section>';
+    }
+
+    /** İmzalanan cihaz: tür/marka/model, işletim sistemi, tarayıcı, IP, ekran, saat dilimi ve dil. */
+    private static function deviceRows(array $record, callable $e): string
+    {
+        $d = $record['device'] ?? null;
+        if (!is_array($d)) return '<dt>IP / cihaz</dt><dd>'.$e(($record['ip'] ?? '') ?: '-').' · '.$e(($record['agent'] ?? '') ?: '-').'</dd>';
+        $rows = ['İmzalanan cihaz' => $d['summary'] ?? '', 'IP adresi' => $d['ip'] ?? ($record['ip'] ?? ''),
+            'Ekran / dokunmatik' => trim(($d['screen'] ?? '').(isset($d['touch']) ? ' · '.($d['touch'] ? 'dokunmatik' : 'dokunmatik değil') : ''), ' ·'),
+            'Saat dilimi / dil' => trim(($d['timezone'] ?? '').' · '.($d['language'] ?? ''), ' ·'), 'Tarayıcı kimliği' => $d['userAgent'] ?? ($record['agent'] ?? '')];
+        $out = '';
+        foreach ($rows as $k => $v) if ($v !== '') $out .= '<dt>'.$e($k).'</dt><dd>'.$e($v).'</dd>';
+        return $out;
     }
 
     /** Onay sayfası (mode=sign) veya klinik için imzalı belge kaydı (mode=record). */
@@ -472,8 +602,8 @@ TXT;
                 .'<div class="pm-actions"><button type="submit" class="pm-primary">'.($onboard ? 'Okudum, onaylıyorum ve imzalıyorum' : 'Onaylıyorum ve imzalıyorum').'</button><button type="button" id="pmDecline" class="pm-secondary">'.'Onaylamıyorum'.'</button></div>'
                 .'<p class="pm-muted">Belge kimliği: <code>'.$e(substr($hash, 0, 16)).'</code> · İmzaladığınızda tarih, saat ve cihaz bilgisi kayıt altına alınır.</p></form>'
                 .'<section class="pm-card pm-done" id="pmDone" hidden><h2>Teşekkürler</h2><p id="pmDoneText"></p></section></div>'
-                .($onboard ? self::moods($e) : '')
-                .'<script src="/permit-sign.js?v=3" type="module"></script>';
+                .self::moods($e)
+                .'<script src="/permit-sign.js?v=4" type="module"></script>';
         } else {
             $body .= '<section class="pm-card"><h2>3. İletişim izinleri</h2><ul class="pm-given">'.$choices.'</ul></section>'
                 .'<section class="pm-card"><h2>4. Beyan ve imza</h2><p class="pm-decl">'.$e($doc['declaration']).'</p>'
@@ -481,9 +611,9 @@ TXT;
                 .($record['signature'] ? '<img class="pm-signature" src="'.$e($record['signature']).'" alt="İmza">' : '')
                 .'<dl class="pm-meta"><dt>İmzalayan</dt><dd>'.$e($record['signer'] ?: '-').'</dd><dt>Tarih</dt><dd>'.($record['decidedAt'] ? $e(self::tsi($record['decidedAt'], 'd.m.Y H:i:s')).' (TSİ)' : '-').'</dd>'
                 .'<dt>Gönderim</dt><dd>'.$e(['sms' => 'SMS bağlantısı', 'whatsapp' => 'WhatsApp bağlantısı', 'link' => 'Bağlantı', 'clinic' => 'Klinikte imza'][$record['method']] ?? $record['method']).' · '.$e($record['phone']).'</dd>'
-                .'<dt>IP / cihaz</dt><dd>'.$e(($record['ip'] ?? '') ?: '-').' · '.$e(($record['agent'] ?? '') ?: '-').'</dd><dt>Belge özeti (SHA-256)</dt><dd><code>'.$e($hash).'</code></dd>'
+                .self::deviceRows($record, $e).'<dt>Belge özeti (SHA-256)</dt><dd><code>'.$e($hash).'</code></dd>'
                 .'<dt>Oluşturan</dt><dd>'.$e($record['createdBy']).' · '.$e(self::tsi($record['createdAt'], 'd.m.Y H:i')).'</dd></dl></section>'
-                .'<p class="pm-print"><button type="button" data-print>Yazdır / PDF</button></p><script src="/permit-sign.js?v=3" type="module"></script>';
+                .'<p class="pm-print"><button type="button" data-print>Yazdır / PDF</button></p><script src="/permit-sign.js?v=4" type="module"></script>';
         }
         return $head.$body.'</main></body></html>';
     }

@@ -288,16 +288,21 @@ final class PhoneGateway
     private function schedule(string $partner, string $channel, string $device, array $s, int $now): array
     {
         $perDay = $channel === 'sms' ? $s['smsPerDay'] : $s['waPerDay'];
-        if ($this->sentSince($partner, $channel, self::dayStart($now)) >= $perDay) return [[], 900];
-        if ($channel === 'sms' && $this->sentSince($partner, 'sms', $now - 1800) >= 29) return [[], 60];
+        $recent = $channel === 'sms' ? $this->sentSince($partner, 'sms', $now - 1800) : 0;
+        if ($recent >= 29) return [[], 60]; // Android: 30 dakikada en çok 29 SMS (işletim sistemi sınırı)
         $q = $this->db->prepare("SELECT COALESCE(MAX(claimed_at),0) FROM phone_outbox WHERE partner_id=? AND channel=? AND claimed_at IS NOT NULL");
         $q->execute([$partner, $channel]);
         $last = (int)$q->fetchColumn();
         $gap = $now - $last;
+        // Öncelikli işler (onam/onay formu, şifre, gelen kutusu yanıtı) günlük toplu sınırına ve gönderim penceresine takılmaz;
+        // toplu/hatırlatma mesajları ne kadar çok olursa olsun sırada beklemez (ORDER BY priority).
         if ($gap >= 8) {
             $jobs = $this->claim($partner, $channel, $device, 1, true, $now);
             if ($jobs) return [$jobs, 8];
         }
+        // Toplu ve hatırlatma mesajları 30 dakikalık Android sınırının son 4 hakkını öncelikli işlere bırakır.
+        if ($channel === 'sms' && $recent >= 25) return [[], 60];
+        if ($this->sentSince($partner, $channel, self::dayStart($now)) >= $perDay) return [[], 900];
         $until = self::untilWindow($s, $now);
         if ($until > 0) return [[], min(900, $until)];
         $interval = $channel === 'sms' ? $s['smsInterval'] : $s['waInterval'];

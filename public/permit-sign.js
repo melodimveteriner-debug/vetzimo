@@ -1,5 +1,8 @@
 // Müşteri onay formu: el imzası (dokunmatik/kalem/fare), okundu onayı, izin seçimleri ve tek kullanımlık gönderim.
 document.querySelector("[data-print]")?.addEventListener("click", () => print());
+// İmza atılan cihazın temel bilgileri (ekran, saat dilimi, dil, dokunmatik; destekleyen tarayıcıda gerçek model).
+const signDevice = {screenW: screen.width, screenH: screen.height, ratio: devicePixelRatio || 1, tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "", lang: navigator.language || "", touch: navigator.maxTouchPoints || 0};
+navigator.userAgentData?.getHighEntropyValues?.(["model", "platformVersion"]).then(v => { signDevice.model = v.model || ""; signDevice.platformVersion = v.platformVersion || ""; }).catch(() => {});
 const form = document.getElementById("pmForm");
 if (form) {
   const pad = document.getElementById("pmPad"), ctx = pad.getContext("2d"), error = document.getElementById("pmError");
@@ -28,7 +31,7 @@ if (form) {
     error.textContent = "";
     const name = form.elements.signerName.value.trim();
     if (name.length < 3) { error.textContent = "Adınızı ve soyadınızı yazın."; form.elements.signerName.focus(); return; }
-    const body = {decision, signerName: name, hash: form.dataset.hash};
+    const body = {decision, signerName: name, hash: form.dataset.hash, device: signDevice};
     if (decision === "sign") {
       if (!form.elements.read.checked) { error.textContent = form.dataset.kind === "consent" ? "Formu okuduğunuzu işaretleyin." : "Aydınlatma metnini okuduğunuzu işaretleyin."; return; }
       if (strokes < 8) { error.textContent = "Lütfen imza alanına imzanızı atın."; return; }
@@ -41,6 +44,8 @@ if (form) {
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || "Gönderilemedi.");
       if (form.dataset.onboard === "1") { onboard(d); return; }
+      // Onam/onay imzalandı: hasta sahibinin hesabı yoksa şifre oluşturma adımı, varsa giriş sayfası.
+      if (d.status === "signed" && (d.setup || d.login)) { onboard(d); return; }
       form.hidden = true;
       const done = document.getElementById("pmDone"); done.hidden = false;
       const given = Object.entries(d.choices || {}).filter(([, v]) => v).length;
@@ -70,9 +75,9 @@ function onboard(d) {
   if (!d.setup) {
     pass.hidden = true;
     const p = document.getElementById("pmPassDone");
-    p.textContent = "Onayınız kaydedildi. Hesabınız zaten açık; giriş sayfasından telefon numaranız ve şifrenizle girebilirsiniz.";
+    p.textContent = "Onayınız kaydedildi. Hasta sahibi hesabınız zaten açık; giriş sayfasına yönlendiriliyorsunuz. Şifrenizi hatırlamıyorsanız giriş sayfasındaki \"Şifremi unuttum\" bağlantısını kullanın.";
     p.hidden = false;
-    setTimeout(() => location.assign("/app"), 3500);
+    setTimeout(() => location.assign(d.login || "/app"), 4000);
     return;
   }
   const err = document.getElementById("pmPassError");
