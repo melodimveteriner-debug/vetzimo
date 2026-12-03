@@ -1917,7 +1917,7 @@ try {
             }
             if($action==='select') {
                 if(!is_string($body->membershipId ?? null)) throw new RuntimeException('Üyelik geçersiz.',422);
-                $identity->select($_COOKIE,$actor,$body->membershipId,$now); reply(['ok'=>true]);
+                $identity->select($_COOKIE,$actor,$body->membershipId,$now,isset($body->default)?(bool)$body->default:null); reply(['ok'=>true]);
             }
             if($action==='reauth') {
                 (new DealerLogin($db,$config['rateSecret']))->throttle('reauth:'.($_SERVER['REMOTE_ADDR'] ?? ''),$now);

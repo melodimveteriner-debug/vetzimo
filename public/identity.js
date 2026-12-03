@@ -297,26 +297,62 @@ function logoutButton() {
   return button;
 }
 
-async function workspaceChoice() {
-  const session=await api("session");
-  if (session.kind==="center") {location.assign("/yonetim");return;}
-  accessHeading("Kurum ve rol seçin","Yalnızca erişiminizin onaylandığı üyelikler listelenir.","Çalışma alanı");
-  const list=el("div","",{className:"stack"});
-  if (!session.members.length) list.append(el("p","Aktif üyeliğiniz bulunmuyor. Kliniğinizle iletişime geçin."));
+const choiceStyle=`.ws-list{display:grid;gap:10px}.ws-item{display:grid;grid-template-columns:auto 1fr auto;gap:4px 12px;align-items:center;text-align:left;width:100%;padding:12px 14px;border:1px solid var(--line,#d9e1ea);border-radius:14px;background:var(--surface,#fff);color:inherit;font:inherit;cursor:pointer}
+.ws-item:hover,.ws-item:focus-visible{border-color:var(--accent,#0f9f6e);box-shadow:0 0 0 3px rgba(15,159,110,.15)}.ws-item[aria-current="true"]{border-color:var(--accent,#0f9f6e)}
+.ws-mark{grid-row:span 2;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-weight:700;background:rgba(15,159,110,.12);color:var(--accent,#0f7a56)}
+.ws-name{font-weight:700;min-width:0;overflow-wrap:anywhere}.ws-sub{grid-column:2;font-size:.86rem;opacity:.75;min-width:0}
+.ws-badge{grid-row:span 2;font-size:.74rem;font-weight:600;padding:3px 9px;border-radius:999px;background:#dcfce7;color:#166534;white-space:nowrap}
+label.ws-default{display:flex!important;flex-direction:row;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:12px;background:rgba(15,159,110,.07);font-size:.92rem;font-weight:600;cursor:pointer}label.ws-default input[type=checkbox]{appearance:auto;-webkit-appearance:checkbox;margin:2px 0 0;padding:0;width:20px!important;height:20px!important;min-height:0!important;min-width:0;flex:none;box-shadow:none;accent-color:var(--accent,#0f9f6e)}
+.ws-default small{display:block;opacity:.75;margin-top:2px;font-weight:400}`;
+
+/** Birden çok klinikte (veya rolde) hesabı olanlar için çalışma alanı seçimi + "varsayılan klinik" tercihi. */
+function workspacePicker(session,{onPicked,currentDisabled=false}={}) {
+  if (!document.getElementById("ws-style")) document.head.append(el("style",choiceStyle,{id:"ws-style"}));
+  const wrap=el("div","",{className:"stack"});
+  const list=el("div","",{className:"ws-list"});
+  const multi=session.members.length>1;
+  const remember=el("input","",{type:"checkbox",checked:!!session.defaultId});
+  const rememberLabel=el("label","",{className:"ws-default"});
+  const rememberText=el("span",uiLabel("Seçtiğim kliniği varsayılan yap"));
+  rememberText.append(el("small",uiLabel("Girişte sormadan bu kliniğin paneli açılır. İstediğiniz zaman \"Kurum değiştir\" ile değiştirebilirsiniz.")));
+  rememberLabel.append(remember,rememberText);
   for (const member of session.members) {
-    const button=el("button",[member.partner,member.branch,roles[member.role]].filter(Boolean).join(" · "),{type:"button",className:"secondary"});
+    const button=el("button","",{type:"button",className:"ws-item"});
+    const initials=(member.partner||"?").trim().split(/\s+/).slice(0,2).map(w=>w[0]).join("").toLocaleUpperCase("tr-TR");
+    const name=el("span",member.partner,{className:"ws-name"}); name.setAttribute("data-ui-preserve","");
+    button.append(el("span",initials,{className:"ws-mark","aria-hidden":"true"}),name);
+    if (member.id===session.defaultId) button.append(el("span",uiLabel("Varsayılan"),{className:"ws-badge"}));
+    else if (member.id===session.scopeId && currentDisabled) button.append(el("span",uiLabel("Şu an açık"),{className:"ws-badge"}));
+    button.append(el("span",[member.branch,uiLabel(roles[member.role]||member.role)].filter(Boolean).join(" · "),{className:"ws-sub"}));
+    if (member.id===session.scopeId && currentDisabled) button.setAttribute("aria-current","true");
     button.addEventListener("click",async()=>{
-      button.disabled=true;
+      list.querySelectorAll("button").forEach(b=>b.disabled=true);
       try {
-        await api("select",{membershipId:member.id});
-        let destination=member.role==="customer"?"/hasta-sahibi":"/clinic";
-        try {if(destination==="/clinic"&&sessionStorage.getItem("vetnet-support-email-token"))destination="/clinic#bildirim-epostasi";} catch {}
-        location.assign(destination);
-      } catch(error) {status.textContent=error.message;button.disabled=false;}
+        const body={membershipId:member.id};
+        if (multi && remember.checked) body.default=true;
+        else if (multi && session.defaultId) body.default=false;
+        await api("select",body);
+        onPicked(member);
+      } catch(error) {status.textContent=error.message;list.querySelectorAll("button").forEach(b=>b.disabled=false);}
     });
     list.append(button);
   }
-  view.append(list,status,el("div","",{className:"links"}));
+  wrap.append(list);
+  if (multi) wrap.append(rememberLabel);
+  return wrap;
+}
+
+async function workspaceChoice() {
+  const session=await api("session");
+  if (session.kind==="center") {location.assign("/yonetim");return;}
+  accessHeading("Klinik seçin","Hesabınızın bağlı olduğu klinikler. Her klinikte size verilen yetkilerle çalışırsınız.","Çalışma alanı");
+  if (!session.members.length) view.append(el("p","Aktif üyeliğiniz bulunmuyor. Kliniğinizle iletişime geçin."));
+  else view.append(workspacePicker(session,{onPicked:member=>{
+    let destination=member.role==="customer"?"/hasta-sahibi":"/clinic";
+    try {if(destination==="/clinic"&&sessionStorage.getItem("vetnet-support-email-token"))destination="/clinic#bildirim-epostasi";} catch {}
+    location.assign(destination);
+  }}));
+  view.append(status,el("div","",{className:"links"}));
   view.lastChild.append(logoutButton());
 }
 
@@ -964,7 +1000,7 @@ async function centerDirectoryArea(area,partner,branch,permissions) {
   area.append(card);
 }
 
-const suiteUi={uiText,uiLabel,mountLanguageSelect,view,heading,el,field,selectField,makeForm,link,status,logoutButton,reauth,dealerEditor,directory:centerDirectoryArea,session:()=>api("session")};
+const suiteUi={uiText,uiLabel,mountLanguageSelect,view,heading,el,field,selectField,makeForm,link,status,logoutButton,reauth,dealerEditor,directory:centerDirectoryArea,session:()=>api("session"),workspacePicker};
 
 async function centerManagement() {
   const session=await api("session");

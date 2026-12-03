@@ -46,21 +46,29 @@ final class DealerLogin
         if (!$accounts) $this->closedNotice($identifier, $password);
         if (!password_verify($password, $accounts[0]['password_hash'] ?? $dummy) || !$accounts) return null;
         $workspaces = new WorkspaceRepository($this->database);
-        $account = null;
+        // Birden çok klinikte (veya aynı klinikte birden çok rolde) hesabı olan kişi: geçerli tüm üyelikler toplanır.
+        $valid = [];
         foreach ($accounts as $candidate) {
-            if ($candidate['role']==='dealer') {
-                $account=$candidate;
-                break;
+            if ($candidate['role']!=='dealer') {
+                $workspace='partner:'.$candidate['partner_id'];
+                // Hasta sahibinde yalnız kendi müşteri kaydı okunur (büyük klinikte tüm alan yüklenmez).
+                $state=$candidate['role']==='customer' ?
+                    ((($slice=(new ClinicRecords($this->database))->slice($workspace,['clients'=>[(string)$candidate['customer_id']]])) && $slice->clients)
+                        ? $slice : $workspaces->load($workspace)['state']) :
+                    (object)['branches'=>$workspaces->branches($workspace)];
+                if (!ClinicAccess::valid($candidate,$state)) continue;
             }
-            $workspace='partner:'.$candidate['partner_id'];
-            // Hasta sahibinde yalnız kendi müşteri kaydı okunur (büyük klinikte tüm alan yüklenmez).
-            $state=$candidate['role']==='customer' ?
-                ((($slice=(new ClinicRecords($this->database))->slice($workspace,['clients'=>[(string)$candidate['customer_id']]])) && $slice->clients)
-                    ? $slice : $workspaces->load($workspace)['state']) :
-                (object)['branches'=>$workspaces->branches($workspace)];
-            if (ClinicAccess::valid($candidate,$state)) { $account=$candidate; break; }
+            $valid[] = $candidate;
         }
-        if (!$account) return null;
+        if (!$valid) return null;
+        // Seçim sırası: web sitesinden randevu için gelen hasta sahibi o kliniğe; yoksa kişinin kaydettiği varsayılan
+        // klinik; yoksa ilk üyelik ve (birden fazla üyelik varsa) giriş sonrası klinik seçme ekranı.
+        $account = $valid[0];
+        $choose = count($valid) > 1;
+        if ($bookingPartner !== null && $account['role'] === 'customer' && $account['partner_id'] === $bookingPartner) $choose = false;
+        elseif ($choose && ($default = self::defaultMembership($this->database, (string)$account['id'])) !== null) {
+            foreach ($valid as $candidate) if ($candidate['membership_id'] === $default) { $account = $candidate; $choose = false; break; }
+        }
         // Ekip hesabında iki adımlı doğrulama açıksa ikinci adım olmadan oturum açılmaz.
         if ($totp && !$totp->pass($account['id'], $otp, $now)) return ['otpRequired' => true, 'otpInvalid' => trim($otp) !== ''];
 
@@ -85,7 +93,35 @@ final class DealerLogin
         (new AppHub($this->database))->securityLogin($account['id'],$account['membership_id'],$account['role'],(string)($_SERVER['HTTP_USER_AGENT'] ?? ''),$now);
         AppUsage::record($this->database,(string)$account['membership_id'],(string)($_SERVER['HTTP_USER_AGENT'] ?? ''),$now,true);
 
-        return ['token' => $token, 'device' => $device, 'age' => self::SESSION_SECONDS, 'partner_id'=>$account['partner_id'], 'destination'=>$account['role']==='customer'?'/hasta-sahibi':'/clinic'];
+        return ['token' => $token, 'device' => $device, 'age' => self::SESSION_SECONDS, 'partner_id'=>$account['partner_id'],
+            'destination'=>$choose ? '/app?kurum=1' : ($account['role']==='customer'?'/hasta-sahibi':'/clinic')];
+    }
+
+    /** Kişinin "açılışta sormadan aç" dediği üyelik (tablo ilk kayıtta kurulur; yoksa null). */
+    public static function defaultMembership(PDO $db, string $accountId): ?string
+    {
+        try {
+            $q = $db->prepare('SELECT membership_id FROM identity_default_membership WHERE account_id=?');
+            $q->execute([$accountId]);
+            $id = $q->fetchColumn();
+            return is_string($id) ? $id : null;
+        } catch (\PDOException) { return null; }
+    }
+
+    /** Varsayılan kliniği kaydeder ($membership null ise kaldırır). Hesap başına tek satır. */
+    public static function setDefaultMembership(PDO $db, string $accountId, ?string $membership, int $now): void
+    {
+        $run = static function () use ($db, $accountId, $membership, $now): void {
+            if ($membership === null) { $db->prepare('DELETE FROM identity_default_membership WHERE account_id=?')->execute([$accountId]); return; }
+            $db->prepare('INSERT INTO identity_default_membership(account_id,membership_id,updated_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE membership_id=VALUES(membership_id),updated_at=VALUES(updated_at)')
+                ->execute([$accountId, $membership, $now]);
+        };
+        try { $run(); }
+        catch (\PDOException $e) {
+            if ($e->getCode() !== '42S02') throw $e;
+            $db->exec('CREATE TABLE IF NOT EXISTS identity_default_membership (account_id varchar(80) NOT NULL PRIMARY KEY, membership_id varchar(80) NOT NULL, updated_at int unsigned NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+            $run();
+        }
     }
 
     /**

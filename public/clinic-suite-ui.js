@@ -151,21 +151,58 @@ export async function mountClinicSuite(root,page,{id,ref,branch,preview,scope}) 
         status.textContent=result.status==="accepted"?"Doğrulama bağlantısı e-postaya gönderildi.":"E-posta gönderilemedi. Sağlayıcı ayarını kontrol edin.";
       }));
     } else if (page==="kurum-sec") {
+      // Birden çok klinikte hesabı olan: tüm klinikler listelenir; her klinikte o kliniğin verdiği yetkilerle çalışılır.
       const session=await api("session");
-      heading("Çalışma alanını değiştir","Yalnızca onaylı kurum üyelikleriniz listelenir.");
+      heading("Klinik değiştir","Hesabınızın bağlı olduğu klinikler. Her klinikte size verilen yetkilerle çalışırsınız.");
+      if (!document.getElementById("ws-style")) document.head.append(el("style",`.ws-list{display:grid;gap:10px;max-width:640px}.ws-item{display:grid;grid-template-columns:auto 1fr auto;gap:4px 12px;align-items:center;text-align:left;width:100%;padding:12px 14px;border:1px solid var(--line,#d9e1ea);border-radius:14px;background:var(--surface,#fff);color:inherit;font:inherit;cursor:pointer}.ws-item:hover:not(:disabled){border-color:var(--accent,#0f9f6e)}.ws-item[aria-current="true"]{border-color:var(--accent,#0f9f6e);cursor:default}.ws-mark{grid-row:span 2;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-weight:700;background:rgba(15,159,110,.12);color:var(--accent,#0f7a56)}.ws-name{font-weight:700;min-width:0;overflow-wrap:anywhere}.ws-sub{grid-column:2;font-size:.86rem;opacity:.75}.ws-badge{grid-row:span 2;font-size:.74rem;font-weight:600;padding:3px 9px;border-radius:999px;background:#dcfce7;color:#166534;white-space:nowrap}.ws-default{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:12px;background:rgba(15,159,110,.07);font-size:.92rem;max-width:640px;margin-top:12px}.ws-default input{margin-top:3px;width:18px;height:18px;flex:none}.ws-default small{display:block;opacity:.75;margin-top:2px}.ws-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}`,{id:"ws-style"}));
+      const roleNames={dealer:"Bayi yöneticisi",branch:"Şube yöneticisi",staff:"Personel",customer:"Hasta sahibi"};
+      const list=el("div","",{className:"ws-list"});
+      const remember=el("input","",{type:"checkbox",checked:!!session.defaultId});
+      const rememberLabel=el("label","",{className:"ws-default"});
+      const rememberText=el("span","Seçtiğim kliniği varsayılan yap");
+      rememberText.append(el("small","Girişte sormadan bu kliniğin paneli açılır."));
+      rememberLabel.append(remember,rememberText);
+      const go=async(member,body)=>{
+        await api("select",body);
+        if (member.id===session.scopeId) { status.textContent=body.default?"Varsayılan klinik kaydedildi.":"Varsayılan klinik kaldırıldı; girişte klinik seçme ekranı açılır."; return false; }
+        let hash="";
+        try {if(sessionStorage.getItem("vetnet-support-email-token"))hash="#bildirim-epostasi";} catch {}
+        location.assign(member.role==="customer"?"/hasta-sahibi":location.pathname+hash);
+        return true;
+      };
       for (const member of session.members) {
-        const button=el("button",[member.partner,member.branch,{dealer:"Bayi yöneticisi",branch:"Şube yöneticisi",staff:"Personel",customer:"Hasta sahibi"}[member.role]].filter(Boolean).join(" · "),{type:"button",className:"button"});
-        button.disabled=member.id===session.scopeId;
+        const current=member.id===session.scopeId;
+        const button=el("button","",{type:"button",className:"ws-item"});
+        const initials=(member.partner||"?").trim().split(/\s+/).slice(0,2).map(w=>w[0]).join("").toLocaleUpperCase("tr-TR");
+        const name=el("span",member.partner,{className:"ws-name"}); name.setAttribute("data-ui-preserve","");
+        button.append(el("span",initials,{className:"ws-mark"}),name);
+        const badges=[member.id===session.defaultId?"Varsayılan":"",current?"Şu an açık":""].filter(Boolean).join(" · ");
+        if (badges) button.append(el("span",badges,{className:"ws-badge"}));
+        button.append(el("span",[member.branch,roleNames[member.role]||member.role].filter(Boolean).join(" · "),{className:"ws-sub"}));
+        if (current) { button.setAttribute("aria-current","true"); button.disabled=true; }
         button.addEventListener("click",async()=>{
-          button.disabled=true;
+          list.querySelectorAll("button").forEach(b=>b.disabled=true);
           try {
-            await api("select",{membershipId:member.id});
-            let hash="";
-            try {if(sessionStorage.getItem("vetnet-support-email-token"))hash="#bildirim-epostasi";} catch {}
-            location.assign(member.role==="customer"?"/hasta-sahibi":location.pathname+hash);
-          } catch(error) {status.textContent=error.message;button.disabled=false;}
+            const body={membershipId:member.id};
+            if (remember.checked) body.default=true; else if (session.defaultId) body.default=false;
+            await go(member,body);
+          } catch(error) {status.textContent=error.message;list.querySelectorAll("button").forEach(b=>b.disabled=b.getAttribute("aria-current")==="true");}
         });
-        view.append(button);
+        list.append(button);
+      }
+      view.append(list);
+      if (session.members.length>1) {
+        // Şu an açık kliniği varsayılan yapmak/kaldırmak için ayrıca klinik değiştirmek gerekmez.
+        const save=el("button","Bu tercihi kaydet",{type:"button",className:"button"});
+        save.addEventListener("click",async()=>{
+          save.disabled=true;
+          const me=session.members.find(m=>m.id===session.scopeId);
+          try { if (me) { await go(me,{membershipId:me.id,default:remember.checked}); session.defaultId=remember.checked?me.id:null; } }
+          catch(error){status.textContent=error.message;}
+          save.disabled=false;
+        });
+        const acts=el("div","",{className:"ws-actions"}); acts.append(save);
+        view.append(rememberLabel,el("p","İşaretleyip başka bir kliniğe tıklarsanız o klinik varsayılan olur. \"Bu tercihi kaydet\" şu an açık kliniği varsayılan yapar (işaret kaldırılırsa varsayılan silinir).",{className:"suite-muted"}),acts);
       }
     }
     if (status.firstChild===loading) status.textContent="";

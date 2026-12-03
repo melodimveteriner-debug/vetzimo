@@ -54,12 +54,16 @@ final class IdentityApi
         $members=$this->members($actor);
         $active=null;
         foreach($members as $member) if($member['id']===$actor['membership_id']) $active=$member;
-        return ['kind'=>'phone','scopeId'=>$actor['membership_id'],'active'=>$active,'members'=>$members,'reauthRequired'=>$now-(int)$actor['reauth_at']>300,'previewReauth'=>false];
+        $default=count($members)>1 ? DealerLogin::defaultMembership($this->db,(string)$actor['account_id']) : null;
+        if ($default!==null && !in_array($default,array_column($members,'id'),true)) $default=null;
+        return ['kind'=>'phone','scopeId'=>$actor['membership_id'],'active'=>$active,'members'=>$members,'defaultId'=>$default,'reauthRequired'=>$now-(int)$actor['reauth_at']>300,'previewReauth'=>false];
     }
-    public function select(array $cookies,array $actor,string $id,int $now): void
+    /** Çalışma alanını değiştirir. $makeDefault: true → açılışta sormadan bu klinik açılır, false → varsayılan kaldırılır, null → değişmez. */
+    public function select(array $cookies,array $actor,string $id,int $now,?bool $makeDefault=null): void
     {
         $allowed=array_column($this->members($actor),'id');
         if (!in_array($id,$allowed,true)) throw new RuntimeException('Bu kurumda yetkiniz yok.',403);
+        if ($makeDefault!==null) DealerLogin::setDefaultMembership($this->db,(string)$actor['account_id'],$makeDefault?$id:null,$now);
         $q=$this->db->prepare("UPDATE identity_session SET membership_id=? WHERE token_hash=? AND account_id=?");
         $q->execute([$id,base64_encode(hash('sha256',$cookies[SessionRepository::SESSION_COOKIE],true)),$actor['account_id']]);
         if ($id!==$actor['membership_id']) {
