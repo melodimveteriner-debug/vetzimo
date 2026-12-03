@@ -1654,7 +1654,7 @@ try {
         $campaign=new VetNet\Cpanel\PermitCampaign($db,$origin);
         if ($method==='GET') reply($campaign->get($actor,$now));
         if (!hash_equals($actor['membership_id'] ?? '',$_SERVER['HTTP_X_VETNET_SCOPE'] ?? '')) throw new RuntimeException('Çalışma alanı oturumu değişti.',409);
-        reply($campaign->save($actor,input(8000),$now));
+        reply($campaign->handle($actor,input(8000),$now));
     }
     if ($path==='/api/permit' && in_array($method,['GET','POST'],true)) {
         // Klinik: müşteri KVKK ve iletişim izni onay formları.

@@ -1,5 +1,6 @@
 // Toplu SMS › KVKK ve iletişim onayı toplama: onayı olmayan hasta sahiplerine günlük sınırlı, şablonlu onay bağlantısı.
-// Mesajlar sunucuda kuyruğa girer, Telefon Bağlantısı aralıklarıyla tek tek gider; onam formu SMS'leri her zaman önce gider.
+// Akış: ayarlar → Önizle (tüm alıcılar ve kişiye özel mesaj; × ile çıkar) → Onayla ve gönder. Mesajlar yalnız seçilen
+// saatlerde, küçük partilerle kuyruğa girer; onam, şifre, aşı ve randevu mesajları her gün önce gider.
 
 function el(tag, text = "", props = {}) {
   const node = document.createElement(tag);
@@ -20,7 +21,20 @@ const STYLE = `.kvc{border:1px solid var(--line,#d9e1ea);border-radius:14px;marg
 .kvc-main{font-weight:600}.kvc-num{width:7em}.kvc textarea{width:100%;min-height:96px;font:inherit;box-sizing:border-box}
 .kvc-fields{display:flex;flex-wrap:wrap;gap:6px}.kvc-fields button{font-size:.8rem;padding:3px 9px}
 .kvc-preview{white-space:pre-wrap;border-left:3px solid #22c55e;background:rgba(34,197,94,.07);padding:10px 12px;border-radius:8px;font-size:.92rem;overflow-wrap:anywhere}
-.kvc-note{font-size:.84rem;color:var(--muted,#64748b);margin:0}.kvc-warn{color:#b45309}.kvc-err{color:#b91c1c}`;
+.kvc-note{font-size:.84rem;color:var(--muted,#64748b);margin:0}.kvc-warn{color:#b45309}.kvc-err{color:#b91c1c}.kvc-ok{color:#166534}
+.kvc-time{width:7.5em}.kvc-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.kvc-pv{border:1px solid var(--line,#d9e1ea);border-radius:12px;padding:12px;display:grid;gap:10px;background:var(--surface-2,rgba(100,116,139,.04))}
+.kvc-pv-head{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between}.kvc-pv-head h3{margin:0;font-size:1rem}
+.kvc-pv input[type=search]{flex:1;min-width:180px;max-width:320px}
+.kvc-list{display:grid;gap:6px;max-height:min(60vh,560px);overflow:auto;padding-right:2px}
+.kvc-item{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:4px 10px;align-items:start;border:1px solid var(--line,#e2e8f0);border-radius:10px;padding:8px 10px;background:var(--surface,#fff)}
+.kvc-x{width:30px;height:30px;min-height:0;padding:0;border-radius:50%;border:1px solid #fecaca;background:#fff1f2;color:#b91c1c;font-size:1.05rem;line-height:1;cursor:pointer;display:grid;place-items:center}
+.kvc-x:hover{background:#fee2e2}.kvc-x.back{border-color:#bbf7d0;background:#f0fdf4;color:#166534}
+.kvc-no{font-size:.75rem;color:var(--muted,#64748b);padding-top:6px;min-width:2.2em;text-align:right}
+.kvc-who{display:flex;flex-wrap:wrap;gap:2px 10px;font-weight:600;font-size:.9rem}.kvc-who small{font-weight:400;color:var(--muted,#64748b)}
+.kvc-msg{grid-column:3;white-space:pre-wrap;font-size:.84rem;color:var(--text-2,#334155);overflow-wrap:anywhere;margin:0}
+.kvc-more{justify-self:center}.kvc-reject{border-color:#fecaca!important;color:#b91c1c!important}
+@media (max-width:560px){.kvc-item{grid-template-columns:auto minmax(0,1fr)}.kvc-no{display:none}.kvc-msg{grid-column:1/-1}}`;
 
 const LABELS = {klinik: "Klinik adı", klinik_telefon: "Klinik telefonu", sahip: "Hasta sahibi adı", link: "Onay bağlantısı"};
 
@@ -43,47 +57,68 @@ export async function mountKvkkCampaign(root, call) {
   box.append(summary, body);
   root.replaceChildren(box);
 
-  const render = () => {
+  const render = (notice = "") => {
     const s = data.settings, st = data.stats, [clinic, clinicPhone] = data.clinic || ["", ""];
     badge.textContent = s.active ? "Gönderim açık · bugün " + st.sentToday + " / " + s.dailyLimit : "Kapalı";
     badge.dataset.on = s.active ? "1" : "0";
     body.replaceChildren();
-    body.append(el("p", "Onayı olmayan tüm hasta sahiplerine KVKK ve iletişim onay bağlantısı gönderilir. Mesajlar hepsi bir anda gitmez: günlük sınıra ve Telefon Bağlantısı'ndaki gönderim aralığına uyularak tek tek gider. Onam formu ve şifre SMS'leri her zaman önce gönderilir, sırada beklemez.", {className: "kvc-note"}));
+    body.append(el("p", "Onayı olmayan hasta sahiplerine KVKK ve iletişim onay bağlantısı gönderilir. Önce Önizle ile kime hangi mesajın gideceğini görün, istemediğiniz kişileri × ile çıkarın, sonra Onayla ve gönder deyin. Mesajlar hepsi bir anda gitmez: her gün yalnız seçtiğiniz saatler arasında ve günlük sınır kadar, tek tek gider. Onam formu, şifre, aşı ve randevu hatırlatmaları her gün önce gönderilir; kampanya kalan hakla ilerler.", {className: "kvc-note"}));
     const stats = el("div", "", {className: "kvc-stats"});
-    for (const [v, l] of [[st.eligible, "Onayı yok, mesaj bekliyor"], [st.sentToday, "Bugün gönderilen"], [st.sentTotal, "Toplam gönderilen"], [st.signed, "Onaylayan"], [st.noPhone, "Telefonu olmayan"]]) {
+    for (const [v, l] of [[st.eligible, "Onayı yok, mesaj bekliyor"], [st.sentToday, "Bugün gönderilen"], [st.sentTotal, "Toplam gönderilen"], [st.signed, "Onaylayan"], [st.skipped, "Listeden çıkarılan"], [st.noPhone, "Telefonu olmayan"]]) {
       const d = el("div"); d.append(el("b", String(v ?? 0)), el("span", l)); stats.append(d);
     }
     body.append(stats);
 
     const form = el("form", "", {noValidate: true});
     form.style.cssText = "display:grid;gap:12px";
-    const active = el("input", "", {type: "checkbox", name: "active", checked: s.active});
-    const main = el("label", "", {className: "kvc-main"}); main.append(active, el("span", "KVKK ve iletişim onayı olmayanlara gönder"));
-    const row1 = el("div", "", {className: "kvc-row"}); row1.append(main);
     const sms = el("input", "", {type: "checkbox", name: "sms", checked: s.sms});
     const wa = el("input", "", {type: "checkbox", name: "whatsapp", checked: s.whatsapp});
     const smsL = el("label"); smsL.append(sms, el("span", "SMS"));
     const waL = el("label"); waL.append(wa, el("span", "WhatsApp"));
     const limit = el("input", "", {type: "number", name: "dailyLimit", min: 1, max: 2000, value: s.dailyLimit, className: "kvc-num", required: true});
     const limL = el("label"); limL.append(el("span", "Günde en fazla"), limit, el("span", "kişi"));
-    const row2 = el("div", "", {className: "kvc-row"}); row2.append(smsL, waL, limL);
-    form.append(row1, row2);
-    const routes = [];
-    if (!data.routes.sms) routes.push("SMS için Telefon Bağlantısı bağlı değil.");
-    if (!data.routes.whatsapp) routes.push("WhatsApp için Telefon Bağlantısı'nda WhatsApp açık değil.");
-    if (routes.length) {
-      const p = el("p", routes.join(" ") + " ", {className: "kvc-note kvc-warn"});
-      p.append(el("a", "Telefon Bağlantısı", {href: "#telefon-baglantisi"}));
-      form.append(p);
-    }
+    const row2 = el("div", "", {className: "kvc-row"}); row2.append(el("span", "Kanal:", {className: "kvc-main"}), smsL, waL, limL);
+    const start = el("input", "", {type: "time", name: "sendStart", value: s.sendStart || "10:00", className: "kvc-time", step: 300});
+    const end = el("input", "", {type: "time", name: "sendEnd", value: s.sendEnd || "18:00", className: "kvc-time", step: 300});
+    const stL = el("label"); stL.append(el("span", "Başlangıç saati"), start);
+    const enL = el("label"); enL.append(el("span", "Bitiş saati"), end);
+    const row3 = el("div", "", {className: "kvc-row"}); row3.append(stL, enL);
+    form.append(row2, row3);
+    // Kanallar bağımsız: uyarı yalnız seçilen kanal için çıkar.
+    const routeNote = el("p", "", {className: "kvc-note kvc-warn"});
+    const drawRoutes = () => {
+      const miss = [];
+      if (sms.checked && !data.routes.sms) miss.push("SMS için Telefon Bağlantısı bağlı değil.");
+      if (wa.checked && !data.routes.whatsapp) miss.push("WhatsApp için Telefon Bağlantısı'nda WhatsApp açık değil.");
+      if (!sms.checked && !wa.checked) miss.push("En az bir kanal seçin.");
+      routeNote.replaceChildren();
+      routeNote.hidden = !miss.length;
+      if (miss.length) { routeNote.append(miss.join(" ") + " "); if (sms.checked || wa.checked) routeNote.append(el("a", "Telefon Bağlantısı", {href: "#telefon-baglantisi"})); }
+    };
+    sms.addEventListener("change", drawRoutes); wa.addEventListener("change", drawRoutes);
+    form.append(routeNote);
     const g = data.gateway || {};
-    if (g.smsInterval) form.append(el("p", "Gönderim saatleri " + (g.sendStart || "") + " başlangıçlı " + g.sendHours + " saat; iki SMS arası yaklaşık " + g.smsInterval + " sn; telefonun günlük SMS sınırı " + g.smsPerDay + ".", {className: "kvc-note"}));
+    if (g.smsInterval) form.append(el("p", "Telefonun genel gönderim penceresi " + (g.sendStart || "") + " başlangıçlı " + g.sendHours + " saat; iki SMS arası yaklaşık " + g.smsInterval + " sn; telefonun günlük SMS sınırı " + g.smsPerDay + ". Kampanya, bu pencereyle seçtiğiniz saatlerin kesiştiği sürede gönderilir.", {className: "kvc-note"}));
 
     const tl = el("label", "", {className: "form-field"});
     const text = el("textarea", "", {name: "template", maxLength: 900, rows: 4});
     text.value = s.template;
     tl.append(el("span", "Mesaj şablonu (düzenlenebilir)"), text);
     const fields = el("div", "", {className: "kvc-fields"});
+    const sample = el("div", "", {className: "kvc-preview"});
+    sample.setAttribute("data-ui-preserve", "");
+    const count = el("p", "", {className: "kvc-note"});
+    const message = (owner, link) => {
+      let out = text.value.split("{klinik_telefon}").join(clinicPhone).split("{klinik}").join(clinic).split("{sahip}").join(owner || "Hasta sahibimiz").split("{link}").join(link);
+      if (!clinicPhone) out = out.replace(/\s*·?\s*Tel:\s*(?=\n|$)/u, "");
+      return out.trim();
+    };
+    const update = () => {
+      const out = message("Ayşe Yılmaz", data.sampleLink);
+      sample.textContent = out;
+      count.textContent = "Örnek mesaj: " + [...out].length + " karakter · yaklaşık " + parts(out) + " SMS" + (text.value.includes("{link}") ? "" : " · Şablonda {link} alanı olmalı.");
+      count.classList.toggle("kvc-err", !text.value.includes("{link}"));
+    };
     for (const f of data.fields) {
       const b = el("button", "{" + f + "} · " + (LABELS[f] || f), {type: "button", className: "button"});
       b.addEventListener("click", () => { const at = text.selectionStart ?? text.value.length; text.setRangeText("{" + f + "}", at, text.selectionEnd ?? at, "end"); text.focus(); update(); });
@@ -92,37 +127,109 @@ export async function mountKvkkCampaign(root, call) {
     const reset = el("button", "Varsayılan şablon", {type: "button", className: "button"});
     reset.addEventListener("click", () => { text.value = data.defaultTemplate; update(); });
     fields.append(reset);
-    const preview = el("div", "", {className: "kvc-preview"});
-    preview.setAttribute("data-ui-preserve", "");
-    const count = el("p", "", {className: "kvc-note"});
-    const update = () => {
-      let out = text.value.split("{klinik_telefon}").join(clinicPhone).split("{klinik}").join(clinic).split("{sahip}").join("Ayşe Yılmaz").split("{link}").join(data.sampleLink);
-      if (!clinicPhone) out = out.replace(/\s*·?\s*Tel:\s*(?=\n|$)/u, "");
-      preview.textContent = out.trim();
-      const n = [...out.trim()].length;
-      count.textContent = "Örnek mesaj: " + n + " karakter · yaklaşık " + parts(out.trim()) + " SMS" + (text.value.includes("{link}") ? "" : " · Şablonda {link} alanı olmalı.");
-      count.classList.toggle("kvc-err", !text.value.includes("{link}"));
-    };
     text.addEventListener("input", update);
-    form.append(tl, fields, el("span", "Önizleme", {className: "kvc-note"}), preview, count);
+    form.append(tl, fields, el("span", "Örnek mesaj", {className: "kvc-note"}), sample, count);
     if (s.lastError) form.append(el("p", "Son uyarı: " + s.lastError, {className: "kvc-note kvc-err"}));
-    const status = el("p", "", {className: "kvc-note", role: "status"});
-    const save = el("button", "Kaydet", {type: "submit", className: "button primary"});
-    const acts = el("div", "", {className: "kvc-row"}); acts.append(save, status);
-    form.append(acts);
+
+    const status = el("p", notice, {className: "kvc-note kvc-ok", role: "status"});
+    const fail = x => { status.textContent = x.message; status.className = "kvc-note kvc-err"; };
+    const payload = active => ({action: "save", active, sms: sms.checked, whatsapp: wa.checked, dailyLimit: Number(limit.value), template: text.value, sendStart: start.value, sendEnd: end.value});
+    const saveBtn = el("button", "Ayarları kaydet", {type: "submit", className: "button"});
+    const previewBtn = el("button", "Önizle", {type: "button", className: "button primary"});
+    const stopBtn = el("button", "Gönderimi durdur", {type: "button", className: "button kvc-reject"});
+    const acts = el("div", "", {className: "kvc-acts"});
+    acts.append(previewBtn, saveBtn);
+    if (s.active) acts.append(stopBtn);
+    acts.append(status);
+    const pv = el("div"); pv.hidden = true;
+    form.append(acts, pv);
     form.addEventListener("submit", async e => {
-      e.preventDefault(); status.textContent = ""; status.classList.remove("kvc-err");
-      save.disabled = true;
-      try {
-        data = await call("permit-campaign", {active: active.checked, sms: sms.checked, whatsapp: wa.checked, dailyLimit: Number(limit.value), template: text.value});
-        render(); box.open = true;
-        const st2 = body.querySelector('[role="status"]');
-        if (st2) st2.textContent = data.settings.active ? "Kaydedildi. Bugünkü pay kuyruğa alındı; mesajlar aralıklarla gönderilecek." : "Kaydedildi. Gönderim kapalı.";
-      } catch (x) {
-        status.textContent = x.message; status.classList.add("kvc-err"); save.disabled = false;
-      }
+      e.preventDefault(); saveBtn.disabled = true;
+      try { data = await call("permit-campaign", payload(s.active)); render("Ayarlar kaydedildi."); box.open = true; }
+      catch (x) { fail(x); saveBtn.disabled = false; }
+    });
+    stopBtn.addEventListener("click", async () => {
+      stopBtn.disabled = true;
+      try { data = await call("permit-campaign", {action: "stop"}); render("Gönderim durduruldu. Kuyruktaki son birkaç mesaj gidebilir."); box.open = true; }
+      catch (x) { fail(x); stopBtn.disabled = false; }
+    });
+
+    // Önizleme: gönderilecek herkes, kişiye özel mesajıyla; × ile çıkar, ↺ ile geri al; İptal / Onayla ve gönder.
+    previewBtn.addEventListener("click", async () => {
+      if (!text.value.includes("{link}")) { fail(new Error("Şablonda {link} alanı olmalı.")); return; }
+      if (!sms.checked && !wa.checked) { fail(new Error("En az bir kanal seçin.")); return; }
+      previewBtn.disabled = true; status.className = "kvc-note"; status.textContent = "Liste hazırlanıyor…";
+      let list;
+      try { list = await call("permit-campaign", {action: "preview"}); }
+      catch (x) { fail(x); previewBtn.disabled = false; return; }
+      status.textContent = ""; previewBtn.disabled = false;
+      let people = list.recipients, out = list.skipped, shown = 50, filter = "";
+      const head = el("div", "", {className: "kvc-pv-head"});
+      const title = el("h3");
+      const search = el("input", "", {type: "search", placeholder: "Ad veya telefonla ara"});
+      head.append(title, search);
+      const days = el("p", "", {className: "kvc-note"});
+      const listBox = el("div", "", {className: "kvc-list"});
+      const outToggle = el("button", "", {type: "button", className: "button"});
+      const outBox = el("div", "", {className: "kvc-list"}); outBox.hidden = true;
+      const cancel = el("button", "İptal", {type: "button", className: "button"});
+      const go = el("button", "Onayla ve gönder", {type: "button", className: "button primary"});
+      const pvStatus = el("p", "", {className: "kvc-note", role: "status"});
+      const foot = el("div", "", {className: "kvc-acts"}); foot.append(go, cancel, pvStatus);
+      const link = "(kişiye özel onay bağlantısı)";
+      const match = p => !filter || (p.name + " " + p.phone).toLocaleLowerCase("tr").includes(filter);
+      const item = (p, i, back) => {
+        const row = el("div", "", {className: "kvc-item"});
+        const x = el("button", back ? "↺" : "×", {type: "button", className: "kvc-x" + (back ? " back" : ""), title: back ? "Listeye geri ekle" : "Listeden çıkar", ariaLabel: (back ? "Geri ekle: " : "Listeden çıkar: ") + (p.name || p.phone)});
+        x.addEventListener("click", async () => {
+          x.disabled = true;
+          try {
+            await call("permit-campaign", {action: "skip", client: p.id, skip: !back});
+            if (back) { out = out.filter(o => o.id !== p.id); people = [...people, p]; }
+            else { people = people.filter(o => o.id !== p.id); out = [p, ...out]; }
+            draw();
+          } catch (e) { pvStatus.textContent = e.message; pvStatus.className = "kvc-note kvc-err"; x.disabled = false; }
+        });
+        const who = el("div", "", {className: "kvc-who"}); who.append(el("span", p.name || "Hasta sahibi"), el("small", p.phone));
+        row.append(x, el("span", back ? "" : String(i + 1), {className: "kvc-no"}), who);
+        if (!back) { const msg = el("p", message(p.name, link), {className: "kvc-msg"}); msg.setAttribute("data-ui-preserve", ""); row.append(msg); }
+        return row;
+      };
+      const draw = () => {
+        const list2 = people.filter(match);
+        const daily = Math.max(1, Number(limit.value) || 1);
+        title.textContent = people.length + " kişiye gönderilecek";
+        days.textContent = people.length ? "Günde en fazla " + daily + " kişi, " + start.value + "–" + end.value + " arasında: yaklaşık " + Math.ceil(people.length / daily) + " günde tamamlanır. Gönderim sırası bu listedeki sıradır." : "Gönderilecek kimse kalmadı.";
+        listBox.replaceChildren(...list2.slice(0, shown).map((p, i) => item(p, i, false)));
+        if (list2.length > shown) {
+          const more = el("button", "Daha fazla göster (" + (list2.length - shown) + " kişi daha)", {type: "button", className: "button kvc-more"});
+          more.addEventListener("click", () => { shown += 100; draw(); });
+          listBox.append(more);
+        }
+        if (!list2.length) listBox.append(el("p", filter ? "Aramayla eşleşen kişi yok." : "Liste boş.", {className: "kvc-note"}));
+        outToggle.textContent = (outBox.hidden ? "Çıkarılanları göster" : "Çıkarılanları gizle") + " (" + out.length + ")";
+        outToggle.hidden = !out.length;
+        outBox.replaceChildren(...out.filter(match).map(p => item(p, 0, true)));
+        go.disabled = !people.length;
+      };
+      search.addEventListener("input", () => { filter = search.value.trim().toLocaleLowerCase("tr"); shown = 50; draw(); });
+      outToggle.addEventListener("click", () => { outBox.hidden = !outBox.hidden; draw(); });
+      cancel.addEventListener("click", () => { pv.hidden = true; pv.replaceChildren(); previewBtn.scrollIntoView({block: "nearest"}); });
+      go.addEventListener("click", async () => {
+        go.disabled = true; pvStatus.className = "kvc-note"; pvStatus.textContent = "Başlatılıyor…";
+        try {
+          data = await call("permit-campaign", payload(true));
+          render("Onaylandı. Gönderim başladı: her gün " + data.settings.sendStart + "–" + data.settings.sendEnd + " arasında günde en fazla " + data.settings.dailyLimit + " kişiye gidecek.");
+          box.open = true;
+        } catch (e) { pvStatus.textContent = e.message; pvStatus.className = "kvc-note kvc-err"; go.disabled = false; }
+      });
+      pv.className = "kvc-pv"; pv.hidden = false;
+      pv.replaceChildren(head, days, listBox, outToggle, outBox, foot);
+      draw();
+      pv.scrollIntoView({block: "start", behavior: "smooth"});
     });
     body.append(form);
+    drawRoutes();
     update();
   };
   render();

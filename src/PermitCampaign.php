@@ -8,8 +8,13 @@ use RuntimeException;
 
 /**
  * KVKK ve iletişim onayı kampanyası: onayı olmayan tüm hasta sahiplerine, düzenlenebilir şablonla, günde en çok
- * belirlenen sayıda SMS (ve seçiliyse WhatsApp) gönderir. Mesajlar Telefon Bağlantısı kuyruğuna toplu öncelikle (2)
- * girer; cihaz onları ayarlanan aralıklarla tek tek gönderir, onam ve onay formu SMS'leri (öncelik 0) her zaman önce gider.
+ * belirlenen sayıda SMS ve/veya WhatsApp (kanallar birbirinden bağımsız) gönderir. Klinik önce alıcı listesini önizler,
+ * istemediği kişileri çıkarır, sonra onaylayıp başlatır.
+ *
+ * Öncelik: mesajlar kuyruğa toplu öncelikle (2) ve küçük partiler halinde (en çok BUFFER kişi) girer; onam/onay formu,
+ * şifre (0) ve aşı/randevu hatırlatmaları (1) her zaman önce gider. Telefonun günlük gönderim hakkından önce bu öncelikli
+ * mesajlar düşülür; kalan hak varsa kampanya ilerler. Yalnız kampanyanın başlangıç-bitiş saatleri arasında gönderilir;
+ * bitiş saatine kadar gidemeyen kişiler ertesi gün yeniden sıraya alınır.
  *
  * Veritabanı ve disk tasarrufu: gönderimde yalnız küçük bir kayıt (müşteri, telefon, bağlantı özeti) tutulur; 10-20 KB'lık
  * onay belgesi ancak hasta sahibi bağlantıyı açtığında oluşturulur (materialize). Tablolar ilk kullanımda kurulur.
@@ -19,6 +24,8 @@ final class PermitCampaign
     public const DEFAULT_TEMPLATE = "{klinik} · Tel: {klinik_telefon}\nSayın {sahip}, SMS ile bilgilendirme almak ve hasta bilgilerinizi (aşı, randevu, kayıtlar) görmek istiyorsanız KVKK ve iletişim onayınızı bu bağlantıdan verebilirsiniz: {link}";
     public const LINK_TTL = 30 * 86400;
     private const FIELDS = ['klinik', 'klinik_telefon', 'sahip', 'link'];
+    private const BUFFER = 4;      // kuyrukta aynı anda bekleyen en çok kampanya kişisi
+    private const THROTTLE = 120;  // cihaz eşitlemesinde en sık çalışma aralığı (sn)
 
     public function __construct(private readonly PDO $db, private readonly string $origin = '') {}
 
@@ -32,6 +39,8 @@ final class PermitCampaign
             daily_limit smallint unsigned NOT NULL DEFAULT 100,
             template varchar(1000) NOT NULL,
             started_at int unsigned NULL,
+            send_start char(5) CHARACTER SET ascii NOT NULL DEFAULT '10:00',
+            send_end char(5) CHARACTER SET ascii NOT NULL DEFAULT '18:00',
             updated_at int unsigned NOT NULL,
             updated_by varchar(120) NOT NULL DEFAULT '',
             last_run int unsigned NOT NULL DEFAULT 0,
@@ -51,12 +60,33 @@ final class PermitCampaign
             KEY permit_campaign_day (partner_id,sent_at),
             KEY permit_campaign_phone (partner_id,phone)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        // Önizlemede çıkarılan hasta sahipleri (kampanya bu kişilere hiç göndermez).
+        $this->db->exec("CREATE TABLE IF NOT EXISTS clinic_permit_campaign_skip (
+            partner_id varchar(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+            client_id varchar(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+            created_at int unsigned NOT NULL,
+            PRIMARY KEY (partner_id,client_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    }
+
+    /** Önceki sürümde kurulmuş tabloya saat sütunlarını ekler (elle SQL gerekmez). */
+    private function upgrade(): void
+    {
+        $this->tables();
+        foreach (['send_start' => "'10:00' AFTER started_at", 'send_end' => "'18:00' AFTER send_start"] as $col => $def) {
+            try { $this->db->exec("ALTER TABLE clinic_permit_campaign ADD COLUMN $col char(5) CHARACTER SET ascii NOT NULL DEFAULT $def"); }
+            catch (\PDOException $e) { if (($e->errorInfo[1] ?? 0) !== 1060) throw $e; } // başka süreç az önce ekledi
+        }
     }
 
     private function run(callable $fn): mixed
     {
         try { return $fn(); }
-        catch (\PDOException $e) { if ($e->getCode() !== '42S02') throw $e; $this->tables(); return $fn(); }
+        catch (\PDOException $e) {
+            if ($e->getCode() === '42S02') { $this->tables(); return $fn(); }
+            if ($e->getCode() === '42S22') { $this->upgrade(); return $fn(); }
+            throw $e;
+        }
     }
 
     private static function guard(array $actor, bool $write): void
@@ -68,12 +98,28 @@ final class PermitCampaign
     private function settings(string $partner): array
     {
         $row = $this->run(function () use ($partner) {
-            $q = $this->db->prepare('SELECT * FROM clinic_permit_campaign WHERE partner_id=?');
+            $q = $this->db->prepare('SELECT *,send_start,send_end FROM clinic_permit_campaign WHERE partner_id=?');
             $q->execute([$partner]);
             return $q->fetch(PDO::FETCH_ASSOC);
         });
         return $row ?: ['partner_id' => $partner, 'active' => 0, 'sms' => 1, 'whatsapp' => 0, 'daily_limit' => 100, 'template' => self::DEFAULT_TEMPLATE,
-            'started_at' => null, 'updated_at' => 0, 'updated_by' => '', 'last_run' => 0, 'last_error' => ''];
+            'started_at' => null, 'send_start' => '10:00', 'send_end' => '18:00', 'updated_at' => 0, 'updated_by' => '', 'last_run' => 0, 'last_error' => ''];
+    }
+
+    private static function minutes(string $hhmm): int
+    {
+        [$h, $m] = array_map('intval', explode(':', $hhmm));
+        return $h * 60 + $m;
+    }
+
+    /** Kampanya saatleri içinde mi? İçindeyse bugünkü bitiş anını (unix), değilse null döndürür. */
+    private static function window(array $s, int $now): ?int
+    {
+        $local = (new \DateTimeImmutable('@'.$now))->setTimezone(new \DateTimeZone('Europe/Istanbul'));
+        $t = (int)$local->format('G') * 60 + (int)$local->format('i');
+        $start = self::minutes((string)$s['send_start']); $end = self::minutes((string)$s['send_end']);
+        if ($t < $start || $t >= $end) return null;
+        return $local->setTime(intdiv($end, 60), $end % 60)->getTimestamp();
     }
 
     private static function dayStart(int $now): int
@@ -93,6 +139,7 @@ final class PermitCampaign
             return $q->fetchAll(PDO::FETCH_KEY_PAIR);
         });
         $skip += array_fill_keys(array_keys($log), true);
+        $skip += array_fill_keys($this->skipped($partner), true);
         $phones = array_fill_keys(array_values($log), true);
         $out = []; $stats = ['total' => 0, 'noPhone' => 0, 'eligible' => 0];
         foreach ($state->clients ?? [] as $c) {
@@ -106,6 +153,16 @@ final class PermitCampaign
             if (count($out) < $limit) $out[] = [$c, $phone];
         }
         return [$out, $stats];
+    }
+
+    /** @return list<string> önizlemede çıkarılan müşteri kimlikleri */
+    private function skipped(string $partner): array
+    {
+        return $this->run(function () use ($partner) {
+            $q = $this->db->prepare('SELECT client_id FROM clinic_permit_campaign_skip WHERE partner_id=?');
+            $q->execute([$partner]);
+            return $q->fetchAll(PDO::FETCH_COLUMN);
+        });
     }
 
     private static function state(PDO $db, string $partner): object
@@ -129,12 +186,60 @@ final class PermitCampaign
         $gw = new PhoneGateway($this->db);
         $gs = $gw->settings($actor['partner_id']);
         return ['settings' => ['active' => (bool)$s['active'], 'sms' => (bool)$s['sms'], 'whatsapp' => (bool)$s['whatsapp'], 'dailyLimit' => (int)$s['daily_limit'],
-                'template' => $s['template'], 'startedAt' => $s['started_at'] === null ? null : (int)$s['started_at'], 'updatedBy' => $s['updated_by'], 'lastError' => $s['last_error']],
+                'template' => $s['template'], 'startedAt' => $s['started_at'] === null ? null : (int)$s['started_at'], 'updatedBy' => $s['updated_by'], 'lastError' => $s['last_error'],
+                'sendStart' => (string)$s['send_start'], 'sendEnd' => (string)$s['send_end']],
             'defaultTemplate' => self::DEFAULT_TEMPLATE, 'fields' => self::FIELDS, 'clinic' => $this->clinicInfo($actor['partner_id'], $state),
             'sampleLink' => ClientPermit::shortUrl($this->origin, 'Ab3dE6gH9k'),
             'routes' => ['sms' => (bool)$gw->route($actor['partner_id'], 'sms'), 'whatsapp' => $gw->route($actor['partner_id'], 'whatsapp')],
             'gateway' => ['smsPerDay' => (int)($gs['smsPerDay'] ?? 0), 'smsInterval' => (int)($gs['smsInterval'] ?? 0), 'sendStart' => (string)($gs['sendStart'] ?? ''), 'sendHours' => (int)($gs['sendHours'] ?? 0)],
-            'stats' => $stats + ['sentToday' => $today, 'sentTotal' => $total, 'opened' => $signed, 'signed' => $answered]];
+            'stats' => $stats + ['sentToday' => $today, 'sentTotal' => $total, 'opened' => $signed, 'signed' => $answered, 'skipped' => count($this->skipped($actor['partner_id']))]];
+    }
+
+    /** Önizleme / çıkarma / durdurma; diğer istekler ayar kaydıdır (onayla ve gönder = active:true). */
+    public function handle(array $actor, object $input, int $now): array
+    {
+        $action = $input->action ?? 'save';
+        if ($action === 'preview') return $this->preview($actor, $now);
+        if ($action === 'skip') return $this->skip($actor, $input, $now);
+        if ($action === 'stop') {
+            self::guard($actor, true);
+            $this->run(fn() => $this->db->prepare('UPDATE clinic_permit_campaign SET active=0,updated_at=?,updated_by=? WHERE partner_id=?')
+                ->execute([$now, mb_substr((string)($actor['name'] ?? ''), 0, 120), $actor['partner_id']]));
+            try { $this->db->prepare('INSERT INTO clinic_audit(partner_id,account_id,action) VALUES (?,?,?)')->execute([$actor['partner_id'], $actor['account_id'] ?? '', 'permit_campaign.stop']); } catch (\PDOException) {}
+            return $this->get($actor, $now);
+        }
+        if ($action !== 'save') throw new RuntimeException('İşlem geçersiz.', 422);
+        return $this->save($actor, $input, $now);
+    }
+
+    /** Gönderilecek herkes (sıra ile) ve çıkarılanlar. Mesaj metni istemcide şablondan kişiye göre oluşturulur. */
+    private function preview(array $actor, int $now): array
+    {
+        self::guard($actor, true);
+        $state = self::state($this->db, $actor['partner_id']);
+        [$list, $stats] = $this->candidates($actor['partner_id'], $state, $now, 5000);
+        $row = static fn(object $c, string $phone) => ['id' => (string)$c->id, 'name' => (string)($c->name ?? ''), 'phone' => $phone];
+        $skip = array_fill_keys($this->skipped($actor['partner_id']), true);
+        $skipped = [];
+        foreach ($state->clients ?? [] as $c) {
+            if (is_object($c) && isset($skip[(string)($c->id ?? '')])) $skipped[] = $row($c, DealerLogin::normalizePhone((string)($c->phone ?? '')));
+        }
+        return ['recipients' => array_map(fn($x) => $row($x[0], $x[1]), $list), 'skipped' => $skipped, 'total' => $stats['eligible']];
+    }
+
+    private function skip(array $actor, object $input, int $now): array
+    {
+        self::guard($actor, true);
+        $ids = $input->clients ?? [$input->client ?? null];
+        if (!is_array($ids) || !$ids || count($ids) > 500) throw new RuntimeException('Hasta sahibi seçin.', 422);
+        foreach ($ids as $id) if (!is_string($id) || $id === '' || strlen($id) > 80) throw new RuntimeException('Hasta sahibi geçersiz.', 422);
+        $on = ($input->skip ?? true) === true;
+        $this->run(function () use ($actor, $ids, $on, $now) {
+            $sql = $on ? 'INSERT IGNORE INTO clinic_permit_campaign_skip(partner_id,client_id,created_at) VALUES (?,?,?)' : 'DELETE FROM clinic_permit_campaign_skip WHERE partner_id=? AND client_id=?';
+            $q = $this->db->prepare($sql);
+            foreach ($ids as $id) $q->execute($on ? [$actor['partner_id'], $id, $now] : [$actor['partner_id'], $id]);
+        });
+        return ['ok' => true, 'skipped' => count($this->skipped($actor['partner_id']))];
     }
 
     public function save(array $actor, object $input, int $now): array
@@ -150,19 +255,22 @@ final class PermitCampaign
         if ($limit < 1 || $limit > 2000) throw new RuntimeException('Günlük gönderim sayısı 1 ile 2000 arasında olmalı.', 422);
         $sms = ($input->sms ?? false) === true; $wa = ($input->whatsapp ?? false) === true;
         if (!$sms && !$wa) throw new RuntimeException('En az bir kanal (SMS veya WhatsApp) seçin.', 422);
+        $old = $this->settings($actor['partner_id']);
+        $start = $input->sendStart ?? $old['send_start']; $end = $input->sendEnd ?? $old['send_end'];
+        foreach ([$start, $end] as $t) if (!is_string($t) || !preg_match('/\A([01][0-9]|2[0-3]):[0-5][0-9]\z/', $t)) throw new RuntimeException('Başlangıç ve bitiş saatini SS:DD biçiminde girin.', 422);
+        if (self::minutes($end) - self::minutes($start) < 30) throw new RuntimeException('Bitiş saati başlangıçtan en az 30 dakika sonra olmalı.', 422);
+        // Kanallar bağımsızdır: yalnız seçilen kanalın bağlantısı aranır.
         $active = ($input->active ?? false) === true;
         if ($active) {
             $gw = new PhoneGateway($this->db);
-            if (($sms && !$gw->route($actor['partner_id'], 'sms')) && (!$wa || !$gw->route($actor['partner_id'], 'whatsapp'))) {
-                throw new RuntimeException('Gönderim için önce Telefon Bağlantısı sayfasından kliniğin telefonunu bağlayın.', 422);
-            }
+            if ($sms && !$gw->route($actor['partner_id'], 'sms')) throw new RuntimeException('SMS için Telefon Bağlantısı bağlı değil. SMS\'i kaldırın veya Telefon Bağlantısı sayfasından telefonu bağlayın.', 422);
+            if ($wa && !$gw->route($actor['partner_id'], 'whatsapp')) throw new RuntimeException('WhatsApp, Telefon Bağlantısı\'nda açık değil. WhatsApp\'ı kaldırın veya Telefon Bağlantısı\'ndan açın.', 422);
         }
-        $old = $this->settings($actor['partner_id']);
-        $this->run(fn() => $this->db->prepare('INSERT INTO clinic_permit_campaign(partner_id,active,sms,whatsapp,daily_limit,template,started_at,updated_at,updated_by,last_run,last_error) VALUES (?,?,?,?,?,?,?,?,?,0,\'\')
-            ON DUPLICATE KEY UPDATE active=VALUES(active),sms=VALUES(sms),whatsapp=VALUES(whatsapp),daily_limit=VALUES(daily_limit),template=VALUES(template),
+        $this->run(fn() => $this->db->prepare('INSERT INTO clinic_permit_campaign(partner_id,active,sms,whatsapp,daily_limit,template,started_at,send_start,send_end,updated_at,updated_by,last_run,last_error) VALUES (?,?,?,?,?,?,?,?,?,?,?,0,\'\')
+            ON DUPLICATE KEY UPDATE active=VALUES(active),sms=VALUES(sms),whatsapp=VALUES(whatsapp),daily_limit=VALUES(daily_limit),template=VALUES(template),send_start=VALUES(send_start),send_end=VALUES(send_end),
             started_at=COALESCE(started_at,VALUES(started_at)),updated_at=VALUES(updated_at),updated_by=VALUES(updated_by),last_run=0,last_error=\'\'')
-            ->execute([$actor['partner_id'], (int)$active, (int)$sms, (int)$wa, $limit, $template, $active ? $now : null, $now, mb_substr((string)($actor['name'] ?? ''), 0, 120)]));
-        try { $this->db->prepare('INSERT INTO clinic_audit(partner_id,account_id,action) VALUES (?,?,?)')->execute([$actor['partner_id'], $actor['account_id'] ?? '', 'permit_campaign.'.($active ? 'start' : 'stop')]); } catch (\PDOException) {}
+            ->execute([$actor['partner_id'], (int)$active, (int)$sms, (int)$wa, $limit, $template, $active ? $now : null, $start, $end, $now, mb_substr((string)($actor['name'] ?? ''), 0, 120)]));
+        try { $this->db->prepare('INSERT INTO clinic_audit(partner_id,account_id,action) VALUES (?,?,?)')->execute([$actor['partner_id'], $actor['account_id'] ?? '', 'permit_campaign.'.($active ? 'start' : 'save')]); } catch (\PDOException) {}
         if ($active) $this->tick($actor['partner_id'], $now, true);
         return $this->get($actor, $now) + ['wasActive' => (bool)$old['active']];
     }
@@ -176,27 +284,33 @@ final class PermitCampaign
     }
 
     /**
-     * Günlük payı kuyruğa ekler. Telefon cihazı her eşitlemede çağırır (5 dakikada en çok bir kez); kayıt sırasında da hemen çalışır.
+     * Günlük payı küçük partiler halinde kuyruğa ekler. Telefon cihazı her eşitlemede çağırır (2 dakikada en çok bir kez); kayıt sırasında da hemen çalışır.
      * @return int bu çalışmada kuyruğa eklenen kişi sayısı
      */
     public function tick(string $partner, int $now, bool $force = false): int
     {
         $s = $this->settings($partner);
-        if (!(int)$s['active'] || (!$force && $now - (int)$s['last_run'] < 300)) return 0;
+        if (!(int)$s['active'] || (!$force && $now - (int)$s['last_run'] < self::THROTTLE)) return 0;
+        $windowEnd = self::window($s, $now);
+        if ($windowEnd === null) return 0; // kampanya saatleri dışında
         // Aynı anda iki eşitleme çalışırsa yalnız biri devam eder.
         $claim = $this->db->prepare('UPDATE clinic_permit_campaign SET last_run=? WHERE partner_id=? AND last_run=?');
         $claim->execute([$now, $partner, (int)$s['last_run']]);
         if ($claim->rowCount() !== 1) return 0;
         $this->prune($partner, $now);
+        $gw = new PhoneGateway($this->db);
+        $this->requeueMissed($partner, $gw, $now);
         $q = $this->db->prepare('SELECT COUNT(*) FROM clinic_permit_campaign_log WHERE partner_id=? AND sent_at>=?');
         $q->execute([$partner, self::dayStart($now)]);
         $left = (int)$s['daily_limit'] - (int)$q->fetchColumn();
         if ($left <= 0) return 0;
-        $gw = new PhoneGateway($this->db);
         $channels = array_values(array_filter(['sms', 'whatsapp'], fn($ch) => (int)$s[$ch] && $gw->route($partner, $ch)));
-        if (!$channels) { $this->error($partner, 'Telefon Bağlantısı kapalı; mesajlar gönderilemiyor.'); return 0; }
+        if (!$channels) { $this->error($partner, 'Seçilen kanal için Telefon Bağlantısı kapalı; mesajlar gönderilemiyor.'); return 0; }
+        $room = $this->room($partner, $channels, $gw->settings($partner), $now);
+        $take = min($left, $room, 300);
+        if ($take <= 0) return 0;
         $state = self::state($this->db, $partner);
-        [$list] = $this->candidates($partner, $state, $now, min($left, 300));
+        [$list] = $this->candidates($partner, $state, $now, $take);
         if (!$list) return 0;
         [$clinic, $clinicPhone] = $this->clinicInfo($partner, $state);
         $sent = 0;
@@ -211,8 +325,9 @@ final class PermitCampaign
             $ok = false;
             foreach ($channels as $ch) {
                 try {
-                    // Toplu öncelik (2): onam/onay formları (0) ve hatırlatmalar (1) her zaman önce gider. Bağlantı 30 gün geçerli; mesaj 3 gün içinde gönderilemezse düşer.
-                    $gw->enqueue($partner, $ch, $phone, $text, 'bulk', 'kvkk:'.$hash.':'.$ch, 2, $now, $now + 3 * 86400, 'KVKK onay kampanyası');
+                    // Toplu öncelik (2): onam/onay formları, şifre (0) ve hatırlatmalar (1) her zaman önce gider.
+                    // Bitiş saatine kadar gönderilemezse düşer; kişi ertesi gün yeniden sıraya alınır (requeueMissed).
+                    $gw->enqueue($partner, $ch, $phone, $text, 'bulk', 'kvkk:'.$hash.':'.$ch, 2, $now, $windowEnd, 'KVKK onay kampanyası');
                     $ok = true;
                 } catch (\Throwable $e) {
                     $this->error($partner, $e->getMessage());
@@ -224,6 +339,43 @@ final class PermitCampaign
         }
         if ($sent > 0) $this->db->prepare("UPDATE clinic_permit_campaign SET last_error='' WHERE partner_id=?")->execute([$partner]);
         return $sent;
+    }
+
+    /**
+     * Kuyruğa yeni kampanya kişisi için yer: en çok BUFFER kişi aynı anda bekler ve telefonun bugünkü kalan hakkından
+     * önce sıradaki öncelikli mesajlar (onam, şifre, aşı ve randevu hatırlatmaları) düşülür.
+     */
+    private function room(string $partner, array $channels, array $gs, int $now): int
+    {
+        $room = self::BUFFER;
+        foreach ($channels as $ch) {
+            $q = $this->db->prepare("SELECT SUM(source='bulk' AND source_ref LIKE 'kvkk:%' AND status='queued'),
+                SUM(priority<2 AND status='queued'),
+                SUM(status IN ('claimed','sent','unknown') AND COALESCE(claimed_at,done_at)>=?)
+                FROM phone_outbox WHERE partner_id=? AND channel=? AND (status='queued' OR created_at>=?)");
+            $q->execute([self::dayStart($now), $partner, $ch, self::dayStart($now) - 3 * 86400]);
+            [$waiting, $priority, $used] = array_map('intval', $q->fetch(PDO::FETCH_NUM) ?: [0, 0, 0]);
+            $perDay = (int)($ch === 'sms' ? ($gs['smsPerDay'] ?? 0) : ($gs['waPerDay'] ?? 0));
+            $room = min($room, self::BUFFER - $waiting, $perDay - $used - $priority - $waiting);
+        }
+        return max(0, $room);
+    }
+
+    /** Bitiş saatine kadar gönderilemeyen (süresi dolan) kampanya mesajlarının kişileri yeniden sıraya alınır; hatalı numara veya elle iptal tekrar denenmez. */
+    private function requeueMissed(string $partner, PhoneGateway $gw, int $now): void
+    {
+        try { $gw->expireStale($partner, $now); } catch (\Throwable) {}
+        $q = $this->db->prepare("SELECT l.client_id,l.token_hash,l.channels FROM clinic_permit_campaign_log l WHERE l.partner_id=? AND l.permit_id IS NULL AND l.sent_at>=?
+            AND EXISTS (SELECT 1 FROM phone_outbox o WHERE o.source='bulk' AND o.source_ref=CONCAT('kvkk:',l.token_hash,':',SUBSTRING_INDEX(l.channels,',',1)) AND o.status='expired')");
+        $q->execute([$partner, $now - 7 * 86400]);
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $refs = array_map(fn($ch) => 'kvkk:'.$r['token_hash'].':'.$ch, explode(',', $r['channels']));
+            $in = implode(',', array_fill(0, count($refs), '?'));
+            $ok = $this->db->prepare("SELECT COUNT(*) FROM phone_outbox WHERE source='bulk' AND source_ref IN ($in) AND status IN ('queued','claimed','sent','unknown')");
+            $ok->execute($refs);
+            if ((int)$ok->fetchColumn() > 0) continue; // diğer kanaldan gitti / gidiyor
+            $this->db->prepare('DELETE FROM clinic_permit_campaign_log WHERE partner_id=? AND client_id=? AND token_hash=? AND permit_id IS NULL')->execute([$partner, $r['client_id'], $r['token_hash']]);
+        }
     }
 
     /** Mesajdaki {klinik} ve {klinik_telefon}: Klinik Yasal Metinler bilgileri, yoksa ayarlardaki klinik adı/telefonu. */

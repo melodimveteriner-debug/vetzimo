@@ -28,35 +28,92 @@ $r=$permits->create($actor,(object)['client'=>'c1','method'=>'link'],$now);
 $permits->decide(substr($r['url'],-10),(object)['decision'=>'sign','signerName'=>'Sahip Bir','read'=>true,'signature'=>$sign(),'hash'=>$permits->open(substr($r['url'],-10),$now)['hash']],$now,[]);
 
 $campaign=new PermitCampaign($db,'https://klinik.example');
-fails(fn()=>$campaign->save($actor,(object)['active'=>true,'sms'=>true,'dailyLimit'=>2,'template'=>'Bağlantısız metin'],$now),'Bağlantısız şablon kabul edildi',422);
-fails(fn()=>$campaign->save($actor,(object)['active'=>true,'sms'=>true,'dailyLimit'=>2,'template'=>'{link} {hasta}'],$now),'Tanımsız alan kabul edildi',422);
-fails(fn()=>$campaign->save($actor,(object)['active'=>true,'sms'=>true,'dailyLimit'=>2],$now),'Telefon Bağlantısı yokken kampanya başladı',422);
+$W=['sendStart'=>'00:00','sendEnd'=>'23:59'];
+$opt=fn(array $x)=>(object)($x+$W);
+fails(fn()=>$campaign->save($actor,$opt(['active'=>true,'sms'=>true,'dailyLimit'=>2,'template'=>'Bağlantısız metin']),$now),'Bağlantısız şablon kabul edildi',422);
+fails(fn()=>$campaign->save($actor,$opt(['active'=>true,'sms'=>true,'dailyLimit'=>2,'template'=>'{link} {hasta}']),$now),'Tanımsız alan kabul edildi',422);
+fails(fn()=>$campaign->save($actor,$opt(['active'=>true,'sms'=>true,'dailyLimit'=>2]),$now),'Telefon Bağlantısı yokken kampanya başladı',422);
+fails(fn()=>$campaign->save($actor,(object)['sms'=>true,'dailyLimit'=>2,'sendStart'=>'18:00','sendEnd'=>'18:10'],$now),'30 dakikadan kısa saat aralığı kabul edildi',422);
+fails(fn()=>$campaign->save($actor,(object)['sms'=>true,'dailyLimit'=>2,'sendStart'=>'25:00','sendEnd'=>'18:00'],$now),'Geçersiz saat kabul edildi',422);
 $staff=$actor; $staff['role']='staff';
 fails(fn()=>$campaign->get($staff,$now),'Personel kampanyayı gördü',403);
+fails(fn()=>$campaign->handle($staff,(object)['action'=>'preview'],$now),'Personel önizledi',403);
+// Saat aralığı (İstanbul): içindeyse bugünkü bitiş anı, dışındaysa null
+$win=new ReflectionMethod(PermitCampaign::class,'window');
+$at=fn(string $t)=>(new DateTimeImmutable('2026-12-03 '.$t,new DateTimeZone('Europe/Istanbul')))->getTimestamp();
+ok($win->invoke(null,['send_start'=>'10:00','send_end'=>'18:00'],$at('09:59'))===null && $win->invoke(null,['send_start'=>'10:00','send_end'=>'18:00'],$at('18:00'))===null
+  && $win->invoke(null,['send_start'=>'10:00','send_end'=>'18:00'],$at('10:00'))===$at('18:00'),'Gönderim saat aralığı yanlış');
 
 $gw=new PhoneGateway($db);
-$gw->saveSettings($actor,(object)['sms'=>true,'whatsapp'=>'assist','smsInterval'=>60,'smsPerDay'=>100,'waInterval'=>120,'waPerDay'=>100,'sendStart'=>'00:00','sendHours'=>16],$now);
+// Kanallar bağımsız: WhatsApp kapalıyken yalnız SMS seçilirse kampanya başlar, WhatsApp seçilirse uyarı verir
+$gw->saveSettings($actor,(object)['sms'=>true,'whatsapp'=>'off','smsInterval'=>60,'smsPerDay'=>100,'sendStart'=>'00:00','sendHours'=>16],$now);
 $token=$gw->agentPair($gw->pair($actor,$now)['code'],'Tel','1','',$now)['token'];
 $device=$gw->agentAuth('Bearer '.$token);
 $g=$campaign->get($actor,$now);
+ok($g['routes']['sms']===true && $g['routes']['whatsapp']===false,'Kanal durumu yanlış');
+fails(fn()=>$campaign->save($actor,$opt(['active'=>true,'sms'=>true,'whatsapp'=>true,'dailyLimit'=>2]),$now),'WhatsApp kapalıyken WhatsApp seçimi kabul edildi',422);
+$o=$campaign->save($actor,$opt(['active'=>true,'sms'=>true,'whatsapp'=>false,'dailyLimit'=>2]),$now);
+ok($o['settings']['active'] && $o['stats']['sentToday']===2 && (int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE source='bulk' AND channel='whatsapp'")->fetchColumn()===0,'Yalnız SMS kampanyası başlamadı');
+$o=$campaign->handle($actor,(object)['action'=>'stop'],$now);
+ok(!$o['settings']['active'] && $campaign->tick($actor['partner_id'],$now+86400,true)===0,'Gönderim durdurulamadı');
+$db->exec("DELETE FROM clinic_permit_campaign_log"); $db->exec("DELETE FROM phone_outbox WHERE source='bulk'");
+$gw->saveSettings($actor,(object)['sms'=>true,'whatsapp'=>'assist','smsInterval'=>60,'smsPerDay'=>100,'waInterval'=>120,'waPerDay'=>100,'sendStart'=>'00:00','sendHours'=>16],$now);
+$g=$campaign->get($actor,$now);
 ok($g['stats']['eligible']===5 && $g['stats']['noPhone']===1 && $g['stats']['total']===8,'Uygun kişi sayısı yanlış: '.json_encode($g['stats']));
 ok(str_contains($g['settings']['template'],'{link}') && $g['clinic'][0]==='Pati Veteriner Kliniği' && $g['clinic'][1]==='0222 111 22 33','Varsayılan şablon / klinik bilgisi yok');
+// Önizleme: gönderilecek herkes; × ile çıkarılan listeden düşer, geri eklenebilir
+$pv=$campaign->handle($actor,(object)['action'=>'preview'],$now);
+$ids=array_column($pv['recipients'],'id');
+ok(count($ids)===5 && !in_array('c1',$ids,true) && !in_array('c6',$ids,true) && $pv['recipients'][0]['phone']!=='','Önizleme listesi yanlış: '.json_encode($ids));
+$campaign->handle($actor,(object)['action'=>'skip','client'=>'c2','skip'=>true],$now);
+$campaign->handle($actor,(object)['action'=>'skip','client'=>'c2','skip'=>true],$now);
+$pv=$campaign->handle($actor,(object)['action'=>'preview'],$now);
+ok(count($pv['recipients'])===4 && !in_array('c2',array_column($pv['recipients'],'id'),true) && array_column($pv['skipped'],'id')===['c2'] && $campaign->get($actor,$now)['stats']['skipped']===1,'Çıkarılan kişi listede kaldı');
+$campaign->handle($actor,(object)['action'=>'skip','clients'=>['c2'],'skip'=>false],$now);
+ok(count($campaign->handle($actor,(object)['action'=>'preview'],$now)['recipients'])===5,'Geri eklenen kişi listeye dönmedi');
+fails(fn()=>$campaign->handle($actor,(object)['action'=>'skip','clients'=>[]],$now),'Boş çıkarma kabul edildi',422);
+fails(fn()=>$campaign->handle($actor,(object)['action'=>'yok'],$now),'Tanımsız işlem kabul edildi',422);
+// c2 çıkarılır: hiç mesaj almaz
+$campaign->handle($actor,(object)['action'=>'skip','client'=>'c2','skip'=>true],$now);
+
 $tpl="{klinik} Tel: {klinik_telefon}\nSayın {sahip}, SMS ile bilgilendirme ve hasta bilgilerinizi görmek için KVKK ve iletişim onayı: {link}";
-$out=$campaign->save($actor,(object)['active'=>true,'sms'=>true,'whatsapp'=>true,'dailyLimit'=>2,'template'=>$tpl],$now);
-ok($out['settings']['active'] && $out['stats']['sentToday']===2,'Günlük pay kuyruğa alınmadı: '.json_encode($out['stats']));
+$out=$campaign->save($actor,$opt(['active'=>true,'sms'=>true,'whatsapp'=>true,'dailyLimit'=>2,'template'=>$tpl]),$now);
+ok($out['settings']['active'] && $out['stats']['sentToday']===2 && $out['settings']['sendEnd']==='23:59','Günlük pay kuyruğa alınmadı: '.json_encode($out['stats']));
 $rows=$db->query("SELECT * FROM phone_outbox WHERE source='bulk' AND source_ref LIKE 'kvkk:%' ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
 ok(count($rows)===4 && count(array_filter($rows,fn($x)=>$x['channel']==='whatsapp'))===2,'SMS + WhatsApp kuyruğa alınmadı: '.count($rows));
-ok(!array_filter($rows,fn($x)=>(int)$x['priority']!==2),'Kampanya mesajları toplu öncelikte değil');
+ok(!array_filter($rows,fn($x)=>(int)$x['priority']!==2 || (int)$x['expires_at']<=$now),'Kampanya mesajları toplu öncelikte / bitiş saatli değil');
 $body=$rows[0]['body'];
 ok(str_contains($body,'Pati Veteriner Kliniği Tel: 0222 111 22 33') && str_contains($body,'Sayın Sahip ') && preg_match('~klinik\.example/o/([A-Za-z0-9]{10})\z~',$body,$m)===1,'Şablon doldurulmadı: '.$body);
 ok((int)$db->query("SELECT COUNT(*) FROM clinic_client_permit WHERE created_by='KVKK onay kampanyası'")->fetchColumn()===0,'Gönderimde belge saklandı (disk)');
 ok($campaign->tick($actor['partner_id'],$now+400)===0,'Günlük sınır aşıldı');
-// Ertesi gün: kalan kişiler; aynı telefon (c3/c7) tek mesaj alır, onaylı c1 ve telefonsuz c6 atlanır
+$sent=function(int $t) use ($db) { $db->exec("UPDATE phone_outbox SET status='sent',claimed_at=$t,done_at=$t WHERE source='bulk' AND status='queued'"); };
+$sent($now+500);
+// 2. gün: kuyrukta 2 aşı/randevu hatırlatması bekliyor, telefonun günlük SMS hakkı 3 → kampanyaya yalnız 1 kişilik yer kalır
 $tomorrow=$now+86400;
-$campaign->tick($actor['partner_id'],$tomorrow,true); $campaign->tick($actor['partner_id'],$tomorrow+86400,true); $campaign->tick($actor['partner_id'],$tomorrow+2*86400,true);
+$gw->saveSettings($actor,(object)['sms'=>true,'whatsapp'=>'assist','smsInterval'=>60,'smsPerDay'=>3,'waInterval'=>120,'waPerDay'=>100,'sendStart'=>'00:00','sendHours'=>16],$now);
+foreach (['r1','r2'] as $i=>$ref) $gw->enqueue($actor['partner_id'],'sms','0532111000'.($i+1),'Aşı hatırlatması','reminder','test-'.$ref,1,$tomorrow);
+ok($campaign->tick($actor['partner_id'],$tomorrow,true)===1,'Hatırlatmalar için gün payı ayrılmadı');
+$missed=$db->query("SELECT client_id FROM clinic_permit_campaign_log WHERE sent_at>=$tomorrow")->fetchColumn();
+$db->exec("UPDATE phone_outbox SET status='sent',claimed_at=$tomorrow,done_at=$tomorrow WHERE source='reminder'");
+$gw->saveSettings($actor,(object)['sms'=>true,'whatsapp'=>'assist','smsInterval'=>60,'smsPerDay'=>100,'waInterval'=>120,'waPerDay'=>100,'sendStart'=>'00:00','sendHours'=>16],$now);
+// 3. gün: 2. günün mesajı bitiş saatine kadar gitmedi (süresi doldu) → kişi yeniden sıraya alınır; tek seferde en çok 4 kişi beklemez
+$db->exec("UPDATE clinic_permit_campaign SET daily_limit=10");
+$d3=$tomorrow+86400;
+ok($campaign->tick($actor['partner_id'],$d3,true)===2,'Kalan kişiler kuyruğa alınmadı');
+ok((int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE source='bulk' AND status='expired'")->fetchColumn()===2
+  && (int)$db->query("SELECT COUNT(*) FROM clinic_permit_campaign_log WHERE client_id=".$db->quote((string)$missed)." AND sent_at>=$d3")->fetchColumn()===1,'Gönderilemeyen kişi yeniden sıraya alınmadı');
 $sentClients=$db->query("SELECT client_id FROM clinic_permit_campaign_log ORDER BY client_id")->fetchAll(PDO::FETCH_COLUMN);
-ok(count($sentClients)===5 && !in_array('c1',$sentClients,true) && !in_array('c6',$sentClients,true) && !(in_array('c3',$sentClients,true) && in_array('c7',$sentClients,true)),'Alıcı seçimi yanlış: '.implode(',',$sentClients));
-ok($campaign->tick($actor['partner_id'],$tomorrow+3*86400,true)===0,'Herkese gittikten sonra yeniden gönderildi');
+ok(count($sentClients)===4 && !array_intersect(['c1','c2','c6'],$sentClients) && !(in_array('c3',$sentClients,true) && in_array('c7',$sentClients,true)),'Alıcı seçimi yanlış: '.implode(',',$sentClients));
+$sent($d3+10);
+ok($campaign->tick($actor['partner_id'],$d3+86400,true)===0,'Herkese gittikten / çıkarılan kişiye yeniden gönderildi');
+// Kuyrukta bekleyen tampon: 4 kişiden fazlası aynı anda kuyruğa girmez
+$campaign->handle($actor,(object)['action'=>'skip','client'=>'c2','skip'=>false],$now);
+$db->exec("DELETE FROM clinic_permit_campaign_log WHERE client_id<>'c8'"); $db->exec("DELETE FROM phone_outbox WHERE source='bulk' AND body NOT LIKE '%Sahip 8%'");
+$d5=$d3+2*86400;
+ok($campaign->tick($actor['partner_id'],$d5,true)===4 && $campaign->tick($actor['partner_id'],$d5+1,true)===0,'Kuyruk tamponu aşıldı');
+$sent($d5+10);
+ok($campaign->tick($actor['partner_id'],$d5+20,true)===0,'Herkese gittikten sonra yeniden gönderildi');
+$db->exec("UPDATE phone_outbox SET claimed_at=".($now-3*86400).",done_at=".($now-3*86400)." WHERE status='sent'"); // ileri tarihli test gönderimleri cihaz aralığını etkilemesin
 
 // Onam SMS'i (öncelik 0) toplu mesajlardan önce cihaza verilir
 $state2=$work->read($cookies,$now);
@@ -127,6 +184,7 @@ ok($hint['brand']==='Samsung' && $hint['model']==='SM-A546E' && $hint['osVersion
 // Eşzamanlı: 6 süreç aynı anda kampanyayı çalıştırır → günlük sınır aşılmaz; aynı bağlantı aynı anda 6 kez açılır → tek form
 $db->exec("DELETE FROM clinic_permit_campaign_log"); $db->exec("DELETE FROM phone_outbox WHERE source='bulk'");
 $db->exec("UPDATE clinic_permit_campaign SET daily_limit=3,last_run=0");
+$gw->saveSettings($actor,(object)['sms'=>true,'whatsapp'=>'assist','smsInterval'=>60,'smsPerDay'=>100,'waInterval'=>120,'waPerDay'=>100,'sendStart'=>'00:00','sendHours'=>16],$now);
 $dsn=getenv('VETNET_TEST_DSN');
 $code='require "'.__DIR__.'/bootstrap.php"; $db=VetNet\Cpanel\Database::connect(getenv("VETNET_TEST_DSN"),"root",""); echo (new VetNet\Cpanel\PermitCampaign($db,"https://klinik.example"))->tick($argv[1],time()+5*86400);';
 $procs=[]; for($i=0;$i<6;$i++) $procs[]=popen('VETNET_TEST_DSN='.escapeshellarg($dsn).' php -r '.escapeshellarg($code).' '.escapeshellarg($actor['partner_id']).' 2>&1','r');
@@ -145,4 +203,4 @@ $db->exec("UPDATE clinic_permit_campaign_log SET sent_at=sent_at-".(40*86400)." 
 $old=$db->query("SELECT body FROM phone_outbox WHERE source='bulk' AND channel='sms' AND body NOT LIKE '%".$mo[1]."' LIMIT 1")->fetchColumn();
 preg_match('~/o/([A-Za-z0-9]{10})\z~',(string)$old,$mx);
 fails(fn()=>$permits->open($mx[1],time()),'Süresi geçen kampanya bağlantısı açıldı',410);
-echo "PASS KVKK onay kampanyası: şablon, günlük sınır, tek telefon tek mesaj, belge açılışta, onam önceliği, şifre oluşturma/giriş, cihaz kaydı, eşzamanlı\n";
+echo "PASS KVKK onay kampanyası: bağımsız kanal, önizleme/çıkarma, saat aralığı, öncelik payı, yeniden deneme, tampon, şablon, günlük sınır, tek telefon tek mesaj, belge açılışta, onam önceliği, şifre oluşturma/giriş, cihaz kaydı, eşzamanlı\n";

@@ -258,6 +258,12 @@ final class PhoneGateway
         return min($perDay, $byWindow);
     }
 
+    /** Süresi dolan kuyruk kayıtlarını kapatır (kredi iadesi dahil); toplu kampanya kendi sırasını yenilemeden önce çağırır. */
+    public function expireStale(string $partner, int $now): void
+    {
+        $this->sweep($partner, $now);
+    }
+
     private function sweep(string $partner, int $now): void
     {
         $stale = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND status='claimed' AND claimed_at<?");
