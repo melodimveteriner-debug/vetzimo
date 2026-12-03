@@ -52,7 +52,7 @@ export function mountFamilyOwner(host, {scope, tr = s => s}) {
     }
     strip.replaceChildren(head, thumbs);
     if (state.items.length < state.max) {
-      const add = el("button", "📷 " + tr("Aile fotoğrafı ekle"), {type: "button", className: "fam-add"});
+      const add = el("button", "", {type: "button", className: "fam-add"}); add.append("📷 ", el("span", tr("Aile fotoğrafı ekle")));
       add.addEventListener("click", () => editor());
       strip.append(add);
     }

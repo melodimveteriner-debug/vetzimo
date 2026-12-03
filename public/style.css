@@ -284,7 +284,7 @@ dialog::backdrop{background:#0e241ba0}
 .sex-field label,.check-field,.quick-action{display:flex;align-items:center;gap:4px;font-size:11px;font-weight:600}
 .sex-field input,.check-field input{accent-color:#216249}
 .registration-flow{justify-content:space-between}
-.quick-action select{width:auto!important}
+.quick-action{flex-wrap:wrap;min-width:0;max-width:100%}.quick-action select{width:auto!important;min-width:0;max-width:100%}
 .registration-save{display:flex;justify-content:center;margin-top:9px}
 .patient-save{width:min(100%,590px);min-height:34px}
 .clinical-card{padding-top:0}
@@ -780,7 +780,7 @@ th{font-size:.86rem}
 .insight-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:14px}
 .insight-card{display:flex;align-items:flex-start;gap:10px;background:var(--paper);border:1px solid var(--line);border-radius:13px;padding:12px;min-width:0;box-shadow:var(--soft-shadow)}
 .insight-card div{min-width:0}.insight-card strong{display:block;color:var(--deep);font-size:clamp(1rem,2.5vw,1.45rem);overflow-wrap:anywhere}
-.insight-card small{font-weight:700}.insight-card p{font-size:.84rem;color:var(--muted);margin-top:3px}
+.insight-card small{font-weight:700;display:block;overflow-wrap:anywhere;hyphens:auto}.insight-card p{font-size:.84rem;color:var(--muted);margin-top:3px;overflow-wrap:anywhere;hyphens:auto}
 .sales-filter-extra{display:flex;gap:12px;flex-wrap:wrap;padding:2px 14px 12px}.sales-filter-extra label{min-width:min(150px,100%)}
 .sales-pagination{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:8px 12px}
 .trend-chart{max-width:900px;margin:0 auto}
@@ -1063,7 +1063,7 @@ body[data-clinic-palette]:has(#main) .clinic-delete-dialog .button.clinic-delete
 .calc-suite{display:grid;grid-template-columns:minmax(210px,260px) minmax(0,1fr);gap:16px;align-items:start}
 .calc-nav{display:grid;gap:6px;position:sticky;top:12px}
 .calc-nav button{display:flex;align-items:center;gap:10px;min-height:46px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);font:inherit;font-weight:700;text-align:start;cursor:pointer;transition:border-color .2s,transform .2s,background .2s}
-.calc-nav button span{font-size:1.15rem;width:1.6rem;text-align:center}
+.calc-nav button span{font-size:1.15rem;width:1.6rem;text-align:center}.calc-nav button{min-width:0}.calc-nav button strong{min-width:0;overflow-wrap:anywhere;hyphens:auto}
 .calc-nav button:hover{transform:translateX(2px);border-color:var(--accent,#5b43c2)}
 .calc-nav button[aria-pressed=true]{border-color:var(--accent,#5b43c2);background:color-mix(in srgb,var(--accent,#5b43c2) 12%,var(--paper))}
 .calc-panel{padding:20px;display:grid;gap:16px;min-width:0}

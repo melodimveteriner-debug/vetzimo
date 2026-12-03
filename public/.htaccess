@@ -47,7 +47,12 @@ RewriteRule ^ index.php [END]
     Header always set X-Frame-Options "SAMEORIGIN"
     Header always set Permissions-Policy "camera=(self), microphone=(self), geolocation=(self), payment=(), usb=(), serial=(), bluetooth=(), interest-cohort=()"
     Header always set Cross-Origin-Opener-Policy "same-origin"
-    Header always setifempty Referrer-Policy "strict-origin-when-cross-origin"
+    # Temel CSP: PHP kendi (daha katı) politikasını yazdıysa ona dokunulmaz; yoksa eklenti/<base> kaçırma ve çerçeveleme kapatılır.
+    Header setifempty Content-Security-Policy "base-uri 'self'; object-src 'none'; frame-ancestors 'self'"
+    # Uygulamanın (PHP) yazdığı kopyalar kaldırılır; başlık tek ve katı değerle gider.
+    Header unset Referrer-Policy
+    Header unset X-Content-Type-Options
+    Header always set Referrer-Policy "no-referrer"
     Header always unset X-Powered-By
 </IfModule>
 
@@ -72,3 +77,11 @@ RewriteRule ^ index.php [END]
     </FilesMatch>
 </IfModule>
 
+
+# Sıkıştırma: metin tabanlı tüm yanıtlar (çeviri kataloğu JSON'ları 750 KB → ~150 KB). Sunucunun varsayılan listesi JSON/SVG/WASM içermeyebilir.
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/plain text/css text/javascript application/javascript application/json application/manifest+json image/svg+xml application/wasm application/xml
+</IfModule>
+<IfModule mod_brotli.c>
+    AddOutputFilterByType BROTLI_COMPRESS text/html text/plain text/css text/javascript application/javascript application/json application/manifest+json image/svg+xml application/wasm application/xml
+</IfModule>

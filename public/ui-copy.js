@@ -15,7 +15,7 @@ if (languages.has(selected)) {
 async function start(language) {
   // Sürüm sunucunun eklediği preload bağlantısından okunur (dosyalar bir yıl önbellekte; sabit sürüm yeni çevirileri gizler).
   const preload=document.querySelector('link[rel="preload"][href^="/ui-copy/'+language+'.json"]')?.getAttribute("href");
-  const response=await fetch(preload||"/ui-copy/"+language+".json?v=r198",{credentials:"same-origin"});
+  const response=await fetch(preload||"/ui-copy/"+language+".json?v=r199",{credentials:"same-origin"});
   if (!response.ok) return;
   const published=await response.json();
   const labels=new Map(Object.entries(published));
@@ -59,6 +59,12 @@ async function start(language) {
       if (out.some((part,i)=>part!==parts[i])) result=out.join(" · ");
     }
     if (!result) result=viaPatterns(joined?patterns.filter(item=>!item.dotted):patterns);
+    // "İyi geceler," · "Tümünü göster →" · "İmza bekliyor (3)": ayraç, ok ve sayılar metnin dışında tutulup çekirdek çevrilir.
+    if (!result) {
+      const head=key.match(/^(?:[\s·•→←:,;–—+\-]|\p{Nd}+)+/u)?.[0] ?? "", tail=key.slice(head.length).match(/(?:\s*(?:[·•→←:,;.!?…–—\-]|\(\p{Nd}+\)|\p{Nd}+))+\s*$/u)?.[0] ?? "";
+      const core=key.slice(head.length,key.length-tail.length);
+      if ((head || tail) && /\p{L}/u.test(core)) { const done=lookup(core,depth+1); if (done) result=head+done+tail; }
+    }
     derived.set(key,result);
     return result;
   };
@@ -81,6 +87,36 @@ async function start(language) {
         node.setAttribute(name,text);
       }
     }
+  }
+  // Bağlantı/kalın içeren cümle bütün çevrilir: "Evet. <0>Abonelik</0>ndan …" (dillerde sözcük sırası farklıdır).
+  // innerHTML kullanılmaz; çeviri yalnız metin + özgün satır içi öğelerin kopyalarıyla kurulur.
+  const inline=/^(?:A|B|STRONG|EM|I|U|CODE|KBD|MARK|SMALL|SPAN)$/, richDone=new WeakSet();
+  function rich(node) {
+    if (richDone.has(node)) return true;
+    const kids=[...node.childNodes];
+    if (kids.length<2 || !kids.some(k=>k.nodeType===Node.ELEMENT_NODE) || !kids.some(k=>k.nodeType===Node.TEXT_NODE && /\p{L}/u.test(k.nodeValue))) return false;
+    const parts=[]; let key="", n=0;
+    for (const k of kids) {
+      if (k.nodeType===Node.TEXT_NODE) { key+=k.nodeValue; continue; }
+      if (k.nodeType!==Node.ELEMENT_NODE || !inline.test(k.tagName) || k.firstElementChild || k.matches(preserve)) return false;
+      key+="<"+n+">"+k.textContent+"</"+n+">"; parts.push(k); n++;
+    }
+    key=clean(key);
+    const text=labels.get(key);
+    if (!text || text===key) return false;
+    const out=document.createDocumentFragment(), re=/<(\d+)>([\s\S]*?)<\/\1>/g; let at=0, m;
+    while ((m=re.exec(text))) {
+      if (m.index>at) out.append(text.slice(at,m.index));
+      const src=parts[+m[1]]; if (!src) return false;
+      const copy=src.cloneNode(false); copy.textContent=m[2]; out.append(copy); at=re.lastIndex;
+    }
+    if (at<text.length) out.append(text.slice(at));
+    richDone.add(node);
+    // Baştaki/sondaki boşluk korunur (satır içi akış bozulmasın).
+    const lead=/^\s/.test(kids[0].nodeValue ?? "")?" ":"", trail=/\s$/.test(kids.at(-1).nodeValue ?? "")?" ":"";
+    node.replaceChildren(lead, out, trail);
+    if (!node.hasAttribute("lang")) node.lang=language;
+    return true;
   }
   function translate(node) {
     if (node.nodeType===Node.TEXT_NODE) {
@@ -106,10 +142,13 @@ async function start(language) {
       if (node.nodeType===Node.ELEMENT_NODE && node.matches(fields) && !node.parentElement?.closest(preserve)) element(node);
       return;
     }
+    if (node.nodeType===Node.ELEMENT_NODE && rich(node)) { element(node); return; }
+    if (node.parentElement && richDone.has(node.parentElement)) return;
     translate(node);
     if (node.nodeType!==Node.ELEMENT_NODE) return;
     const walker=document.createTreeWalker(node,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT,{
       acceptNode:item=>{
+        if (item.nodeType===Node.ELEMENT_NODE && rich(item)) { element(item); return NodeFilter.FILTER_REJECT; }
         if (item.nodeType!==Node.ELEMENT_NODE || !item.matches(preserve)) return NodeFilter.FILTER_ACCEPT;
         if (item.matches(fields)) element(item);
         return NodeFilter.FILTER_REJECT;

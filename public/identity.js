@@ -651,7 +651,7 @@ async function portal() {
   pets.append(data.pets.length?petGrid:el("p",uiLabel("Bağlı hasta kaydı yok.")));
   overview.append(pets);
   // Aile fotoğrafları: küçük şerit (en fazla 3), klinik onayından sonra yayınlanır; izin varsa web sitesinde de.
-  if (session.scopeId) import("./family-photos-owner.js?v=1").then(m=>m.mountFamilyOwner(overview,{scope:session.scopeId,tr:uiLabel})).catch(()=>{});
+  if (session.scopeId) import("./family-photos-owner.js?v=2").then(m=>m.mountFamilyOwner(overview,{scope:session.scopeId,tr:uiLabel})).catch(()=>{});
   // Doğum takip cetveli: dişi kedi/köpek için hasta sahibi çiftleşme tarihini girer, klinik kaydı da burada görünür.
   if (Array.isArray(data.pregnancies)) {
     const eligible=data.pets.filter(row=>["Kedi","Köpek"].includes(row.species)&&row.sex==="Dişi");
@@ -1185,7 +1185,7 @@ async function mountEmergencyCards({panel,pets,scope}) {
     show.addEventListener("click",async()=>{show.remove();body.textContent=uiLabel("Yükleniyor…");try{const r=await fetch("/api/emergency-card?patient="+encodeURIComponent(pet.id));const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||uiLabel("İşlem tamamlanamadı."));await draw(d);}catch(error){body.replaceChildren(el("p",error.message,{className:"form-error"}));}});
     card.append(el("h3",pet.name||""),show,body);section.append(card);
   }
-  panel.append(section);
+  panel("health","Sağlık kayıtları").append(section);
 }
 
 async function mountCareCoach({panel,scope}) {
