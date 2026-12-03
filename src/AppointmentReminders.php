@@ -80,7 +80,7 @@ final class AppointmentReminders
                     if (($client->$permission ?? '')!=='Var') continue;
                     if (($prefs->{$setting.$channel} ?? ($legacy ? ($prefs->{'reminder_'.$channel} ?? '') : ''))!=='Evet') continue;
                     if ($channel==='email' ? !filter_var($client->email ?? '',FILTER_VALIDATE_EMAIL) : !$phone) continue;
-                    $chosen = $templates[(string)($prefs->{$setting.($channel==='whatsapp' ? 'tplWhatsapp' : 'tplSms')} ?? '')] ?? null;
+                    $chosen = self::pickTemplate($templates,$kind,$channel,(string)($prefs->{$setting.($channel==='whatsapp' ? 'tplWhatsapp' : 'tplSms')} ?? ''),(string)$row->branch);
                     $text = $chosen ? trim(preg_replace('/[ \t]+/u',' ',strtr((string)$chosen->message,$vars)) ?? '') : $message;
                     $jobs[] = ['appointment'=>$row->id,'kind'=>$kind,'branch'=>$row->branch,'due'=>$due,'phone'=>$phone,
                         'email'=>$client->email ?? '', 'channel'=>$channel,'parameters'=>$parameters,'message'=>$text,'template'=>$chosen ? (string)$chosen->id : '',
@@ -127,6 +127,42 @@ final class AppointmentReminders
         }
         usort($jobs, static fn(array $a,array $b): int => strcmp($a['due'],$b['due']));
         return $jobs;
+    }
+
+    /** Hatırlatma türüne göre Mesaj Şablonları'ndaki şablonu anahtar kelimeyle tanır. */
+    private const TEMPLATE_WORDS = [
+        'appointments'=>['randevu'], 'followups'=>['aşı','asi'], 'patientBirthday'=>['doğum gün','dogum gun'],
+        'customerBirthday'=>['doğum gün','dogum gun'], 'welcome'=>['hoş geldin','hos geldin','hoşgeldin'],
+        'balance'=>['bakiye','borç','borc','tahsilat'],
+    ];
+
+    /**
+     * Gönderilecek şablon: elle seçilen şablon; seçim "ozel" ise yok (özel metin); seçim boşsa (Otomatik)
+     * Mesaj Şablonları'nda adı/kategorisi hatırlatma türüne uyan şablon. Aynı kanalın şablonu, aynı şubenin
+     * şablonu ve "yaklaşan" adlı aşı şablonu önceliklidir; "geciken" aşı şablonu yaklaşan aşıya kullanılmaz.
+     */
+    public static function pickTemplate(array $templates, string $kind, string $channel, string $selected, string $branch=''): ?object
+    {
+        if ($selected==='ozel') return null;
+        if ($selected!=='' && isset($templates[$selected])) return $templates[$selected];
+        $words = self::TEMPLATE_WORDS[$kind] ?? null;
+        if (!$words) return null;
+        $low = static fn(string $v): string => mb_strtolower(strtr($v,['İ'=>'i','I'=>'ı']),'UTF-8');
+        $best = null; $score = 0;
+        foreach ($templates as $t) {
+            $text = $low((string)($t->name ?? '').' '.(string)($t->category ?? ''));
+            $hit = false;
+            foreach ($words as $w) if (str_contains($text,$w)) { $hit = true; break; }
+            if (!$hit) continue;
+            if ($kind==='followups' && (str_contains($text,'geciken') || str_contains($text,'gecikmiş'))) continue;
+            if ($kind==='appointments' && str_contains($text,'aşı')) continue;
+            $tc = $low((string)($t->channel ?? 'SMS'));
+            $value = 10 + ($tc===$channel ? 4 : ($channel==='email' ? 1 : 0))
+                + ((string)($t->branch ?? '')===$branch ? 2 : 0)
+                + (str_contains($text,'yaklaşan') || str_contains($text,'hatırlat') ? 1 : 0);
+            if ($value > $score) { $best = $t; $score = $value; }
+        }
+        return $best;
     }
 
     /** Mesajlardaki {klinik}: kliniğin (bayi hesabının) adı; şube adı ("Merkez") yalnız {sube} ile yazılır. */

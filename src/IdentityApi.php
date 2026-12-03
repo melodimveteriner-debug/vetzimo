@@ -584,7 +584,10 @@ final class IdentityApi
                 $template=$state->preferences->customerReminder_welcome_text ?? 'Sayın {musteri}, {klinik} ailesine hoş geldiniz.';
                 // Mesaj Şablonları'ndan seçilen hoş geldin şablonu varsa o kullanılır.
                 $welcomeTpl=(string)($state->preferences->customerReminder_welcome_tplSms ?? '');
-                foreach ($state->templates ?? [] as $t) if ($welcomeTpl!=='' && is_object($t) && ($t->id ?? '')===$welcomeTpl && trim((string)($t->message ?? ''))!=='') $template=(string)$t->message;
+                $tpls=[];
+                foreach ($state->templates ?? [] as $t) if (is_object($t) && isset($t->id) && trim((string)($t->message ?? ''))!=='') $tpls[(string)$t->id]=$t;
+                $chosen=AppointmentReminders::pickTemplate($tpls,'welcome','sms',$welcomeTpl,(string)$client->branch);
+                if ($chosen) $template=(string)$chosen->message;
                 $message=trim(strtr($template,['{musteri}'=>$client->name,'{sahip}'=>$client->name,'{klinik}'=>$clinic,'{klinik_telefon}'=>(string)($state->preferences->phone ?? '')]));
                 $site=preg_replace('~\Ahttps://~','',rtrim((string)$config['origin'],'/'));
                 // Şifre SMS'te yer almaz; bağlantı aşağıda (onay formu oluşturulunca) eklenir.

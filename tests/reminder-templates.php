@@ -104,4 +104,22 @@ ok(($bych['whatsapp']['message'] ?? '')==="Merhaba Ayşe Yılmaz, HERA için İ�
 $tplState->templates=[];
 $tj=array_column(array_filter(AppointmentReminders::jobs($tplState,'Bayi Hesabı',$now),fn($j)=>$j['kind']==='followups'),null,'channel');
 ok(str_contains($tj['sms']['message'],'İç - Dış Parazit aşısı planlandı') && $tj['sms']['template']==='','Şablon yokken özel metne dönülmedi');
+// Otomatik: seçim boşsa Mesaj Şablonları'nda adı uyan şablon kullanılır (geciken aşı şablonu atlanır)
+$autoState=$state($auto+['phone'=>'0222 333 44 55']);
+$autoState->templates=[(object)['id'=>'a-late','branch'=>'merkez','name'=>'Geciken aşı takibi','channel'=>'SMS','message'=>'GECIKEN {hasta}'],
+    (object)['id'=>'a-sms','branch'=>'merkez','name'=>'Yaklaşan aşı hatırlatması','channel'=>'SMS','message'=>'Sayın {sahip}, {hasta} için {asi} tarihi {asi_tarihi}. {klinik}: {klinik_telefon}.'],
+    (object)['id'=>'a-rdv','branch'=>'merkez','name'=>'Randevu hatırlatması','channel'=>'SMS','message'=>'RANDEVU {hasta}']];
+$tj=array_column(array_filter(AppointmentReminders::jobs($autoState,'Bayi Hesabı',$now),fn($j)=>$j['kind']==='followups'),null,'channel');
+ok(($tj['sms']['template'] ?? '')==='a-sms' && $tj['sms']['message']==="Sayın Ayşe Yılmaz, HERA için İç - Dış Parazit tarihi $dmy. Melodim Veteriner: 0222 333 44 55.",'Otomatik SMS şablonu: '.json_encode($tj['sms'] ?? null,JSON_UNESCAPED_UNICODE));
+ok(($tj['whatsapp']['template'] ?? '')==='a-sms','WhatsApp şablonu yokken SMS şablonu kullanılmadı');
+// "ozel" seçimi: şablon kullanılmaz, özel metin gider
+$ozel=$state($auto+['customerReminder_followups_tplSms'=>'ozel']);$ozel->templates=$autoState->templates;
+$tj=array_column(array_filter(AppointmentReminders::jobs($ozel,'Bayi Hesabı',$now),fn($j)=>$j['kind']==='followups'),null,'channel');
+ok($tj['sms']['template']==='' && str_contains($tj['sms']['message'],'aşısı planlandı') && $tj['whatsapp']['template']==='a-sms','Özel metin seçimi çalışmadı');
+ok(AppointmentReminders::pickTemplate(['x'=>(object)['id'=>'x','name'=>'HOŞ GELDİN','channel'=>'SMS']],'welcome','sms','')?->id==='x','Büyük harfli hoş geldin şablonu tanınmadı');
+// Eşzamanlı: 8 süreç aynı anda iş listesi üretir, hepsi aynı şablonu seçer
+$pids=[];$tmp=sys_get_temp_dir().'/vz-tpl-'.getmypid();
+for($i=0;$i<8;$i++){$pid=pcntl_fork();if($pid===0){$r=array_column(array_filter(AppointmentReminders::jobs($autoState,'Bayi Hesabı',$now),fn($j)=>$j['kind']==='followups'),'template');file_put_contents("$tmp-$i",json_encode($r));exit(0);}$pids[]=$pid;}
+foreach($pids as $p) pcntl_waitpid($p,$st);
+for($i=0;$i<8;$i++){ok(json_decode((string)@file_get_contents("$tmp-$i"),true)===['a-sms','a-sms'],"Eşzamanlı süreç $i farklı sonuç");@unlink("$tmp-$i");}
 echo "Hatırlatma şablon testleri geçti\n";
