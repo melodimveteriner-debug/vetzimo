@@ -293,7 +293,8 @@ try {
             $title=htmlspecialchars($page['title'],ENT_QUOTES,'UTF-8');
             $description=htmlspecialchars($page['description'],ENT_QUOTES,'UTF-8');
             $html=preg_replace_callback('~<title>.*?</title>~s',static fn()=>'<title>'.$title.' · VetZimo</title>',$html,1);
-            $html=preg_replace_callback('~<meta name="description" content="[^"]*">~',static fn()=>'<meta name="description" content="'.$description.'">',$html,1);
+            $keywords=htmlspecialchars((string)($page['keywords'] ?? ''),ENT_QUOTES,'UTF-8');
+            $html=preg_replace_callback('~<meta name="description" content="[^"]*">~',static fn()=>'<meta name="description" content="'.$description.'">'.($keywords!==''?'<meta name="keywords" content="'.$keywords.'">':''),$html,1);
             $html=preg_replace_callback('~(<h1[^>]*>).*?(</h1>)~s',static fn($m)=>$m[1].$title.$m[2],$html,1);
             if (!empty($page['section_title']) || !empty($page['section_text'])) {
                 $escape=static fn(string $value)=>htmlspecialchars($value,ENT_QUOTES,'UTF-8');

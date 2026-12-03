@@ -2,7 +2,7 @@
 // önizlemede tıklayarak düzenleme, cihaz genişliği), uygulama bazlı indirme istatistikleri ve QR kodları, otomatik demo ayarları.
 import {qrSvg} from "./qr.js?v=1";
 
-const STYLE = "/center-market.css?v=2";
+const STYLE = "/center-market.css?v=3";
 const h = (tag, cls, text, props = {}) => { const n = Object.assign(document.createElement(tag), props); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 const fmt = n => Number(n || 0).toLocaleString("tr-TR");
 const day = d => d ? new Date(d + "T12:00:00").toLocaleDateString("tr-TR", {day: "numeric", month: "short"}) : "—";
@@ -114,7 +114,7 @@ async function pages(body, {call, url, params}) {
   body.firstChild.append(nav, main);
 
   const payload = {
-    title: record.title || page.title || title, description: record.description || "VetZimo · " + title,
+    title: record.title || page.title || title, description: record.description || "VetZimo · " + title, keywords: record.keywords || "",
     section_title: record.section_title || "", section_text: record.section_text || "", section_url: record.section_url || "",
   };
   let edits = {...record.edits}, baseline = JSON.stringify(edits), metaBaseline = JSON.stringify(payload);
@@ -226,10 +226,29 @@ async function pages(body, {call, url, params}) {
       if (doc) { const h1 = doc.querySelector("main h1"); if (h1) h1.textContent = t.value; }
       sync();
     };
+    const k = h("textarea", "mk-textarea", null, {rows: 2, maxLength: 500, placeholder: "veteriner yazılımı, klinik yönetimi, aşı takibi"}); k.value = meta.keywords;
+    const kc = h("small", "mk-count"), chips = h("div", "mk-chips");
+    const words = () => { const seen = new Map(); for (const w of k.value.split(/[,;\n]+/).map(w => w.trim().replace(/\s+/g, " ")).filter(Boolean)) if (!seen.has(w.toLocaleLowerCase("tr"))) seen.set(w.toLocaleLowerCase("tr"), w); return [...seen.values()]; };
+    const drawWords = () => {
+      meta.keywords = k.value;
+      const list = words();
+      kc.textContent = list.length + " kelime · virgülle ayırın · önerilen 5–15"; kc.classList.toggle("warn", list.length > 30);
+      chips.replaceChildren(...list.slice(0, 30).map(w => {
+        const chip = h("span", "mk-chip", w);
+        const x = h("button", "", "×", {type: "button", "aria-label": w + " kaldır"});
+        x.addEventListener("click", () => { k.value = words().filter(v => v !== w).join(", "); drawWords(); });
+        chip.append(x); return chip;
+      }));
+      sync();
+    };
+    k.addEventListener("input", drawWords);
+    k.addEventListener("blur", () => { const n = words().join(", "); if (n !== k.value) { k.value = n; drawWords(); } });
     t.addEventListener("input", drawSeo); d.addEventListener("input", drawSeo);
     const lt = h("label", "mk-label"); lt.append(h("span", "", "Sayfa başlığı (sayfadaki ana başlık ve tarayıcı sekmesi)"), t, tc);
     const ld = h("label", "mk-label"); ld.append(h("span", "", "Arama sonucu açıklaması"), d, dc);
-    editor.append(lt, ld, h("h4", "", "Google önizlemesi"), snippet);
+    const lk = h("label", "mk-label"); lk.append(h("span", "", "Anahtar kelimeler"), k, kc);
+    editor.append(lt, ld, lk, chips, h("h4", "", "Google önizlemesi"), snippet);
+    drawWords();
     drawSeo();
   } else {
     const st = h("input", "mk-input", null, {value: meta.section_title, maxLength: 160});

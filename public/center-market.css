@@ -46,6 +46,7 @@
 .mk-tag{justify-self:start;padding:1px 6px;border-radius:6px;font-size:.68rem;font-weight:700;letter-spacing:.04em;background:color-mix(in srgb,var(--mk-accent) 12%,transparent);color:var(--mk-accent)}
 .mk-orig{color:var(--mk-muted);font-size:.78rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mk-field-foot{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mk-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:-4px}.mk-chips:empty{display:none}.mk-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 4px 3px 10px;border:1px solid var(--mk-line);border-radius:999px;background:var(--mk-card);font-size:.8rem;font-weight:600;max-width:100%;overflow-wrap:anywhere}.mk-chip button{border:0;background:none;color:var(--mk-muted);font-size:1rem;line-height:1;cursor:pointer;padding:0 5px;min-height:0}.mk-chip button:hover{color:var(--mk-warn)}
 .mk-count{color:var(--mk-muted);font-size:.76rem}.mk-count.warn{color:var(--mk-warn);font-weight:600}
 .mk-savebar{position:sticky;bottom:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;padding:10px 12px;border:1px solid var(--mk-line);border-radius:12px;background:var(--mk-card);box-shadow:0 8px 24px rgba(20,24,40,.08)}
 .mk-savebar.on{border-color:var(--mk-accent)}

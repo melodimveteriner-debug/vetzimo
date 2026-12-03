@@ -12,7 +12,7 @@ final class CenterManagement
     public const FIELDS = [
         'shop_bank'=>['enabled'=>3,'bankName'=>80,'beneficiary'=>160,'iban'=>34,'company'=>200,'taxOffice'=>80,'taxNo'=>11,'mersis'=>16,'address'=>300,'phone'=>24,'email'=>160,'kep'=>160],
         'payments'=>['partner'=>32,'reference'=>120,'amount'=>16,'note'=>500,'plan'=>32,'starts_on'=>10,'ends_on'=>10],
-        'market'=>['path'=>150,'title'=>160,'description'=>350,'section_title'=>160,'section_text'=>1500,'section_url'=>500],
+        'market'=>['path'=>150,'title'=>160,'description'=>350,'keywords'=>500,'section_title'=>160,'section_text'=>1500,'section_url'=>500],
         'announcements'=>['partner'=>32,'title'=>160,'text'=>1600],
         'ads'=>['partner'=>32,'title'=>160,'text'=>500,'url'=>500],
         'releases'=>['title'=>160,'text'=>1500],
@@ -162,7 +162,7 @@ final class CenterManagement
                     $value=$input->$field ?? '';
                     if (!is_string($value) || !preg_match('/\A.{0,'.$limit.'}\z/us',trim($value))) throw new RuntimeException('Geçersiz alan: '.$field,422);
                     $data[$field]=trim($value);
-                    if ($data[$field]==='' && !in_array($field,['partner','note','url','plan','starts_on','ends_on','section_title','section_text','section_url','taxOffice','taxNo','mersis','address','phone','email','kep'],true) && !in_array($kind,['announcements','ads'],true)) throw new RuntimeException('Zorunlu alanları doldurun.',422);
+                    if ($data[$field]==='' && !in_array($field,['partner','note','url','plan','starts_on','ends_on','keywords','section_title','section_text','section_url','taxOffice','taxNo','mersis','address','phone','email','kep'],true) && !in_array($kind,['announcements','ads'],true)) throw new RuntimeException('Zorunlu alanları doldurun.',422);
                 }
                 if (in_array($kind,['announcements','ads'],true)) {
                     $slot=$input->slot ?? null;
@@ -213,6 +213,15 @@ final class CenterManagement
                 if ($kind==='market' && $data['section_url']!=='' &&
                     (!filter_var($data['section_url'],FILTER_VALIDATE_URL) || parse_url($data['section_url'],PHP_URL_SCHEME)!=='https')) {
                     throw new RuntimeException('Bölüm bağlantısı HTTPS olmalıdır.',422);
+                }
+                if ($kind==='market') {
+                    // Anahtar kelimeler: virgülle ayrılır, boşluklar sadeleşir, tekrarlar atılır (en çok 30).
+                    $words=[];
+                    foreach (preg_split('/[,;\n]+/u',strip_tags($data['keywords'])) ?: [] as $word) {
+                        $word=trim((string)preg_replace('/\s+/u',' ',(string)preg_replace('/[\x00-\x1F\x7F<>"]/u','',$word)));
+                        if ($word!=='' && !isset($words[mb_strtolower($word,'UTF-8')])) $words[mb_strtolower($word,'UTF-8')]=$word;
+                    }
+                    $data['keywords']=implode(', ',array_slice(array_values($words),0,30));
                 }
                 if ($kind==='market' && !preg_match('~\A/platform(?:/[a-z0-9-]+)*\z~',$data['path'])) throw new RuntimeException('Satış sayfası yolu geçersiz.',422);
                 if ($kind==='payments') {

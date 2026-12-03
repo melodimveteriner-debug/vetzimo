@@ -2,7 +2,7 @@
 // (Destek departmanı, Bayi departmanı hesapları; her biri kendi şifresi ve doğrulama uygulaması koduyla girer).
 import {qrSvg} from "./qr.js?v=1";
 
-const STYLE = "/center-market.css?v=2";
+const STYLE = "/center-market.css?v=3";
 const h = (tag, cls, text, props = {}) => { const n = Object.assign(document.createElement(tag), props); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 const css = () => { if (!document.querySelector(`link[href="${STYLE}"]`)) document.head.append(Object.assign(document.createElement("link"), {rel: "stylesheet", href: STYLE})); };
 const when = t => t ? new Date(typeof t === "number" ? t * 1000 : t.replace(" ", "T") + "Z").toLocaleString("tr-TR", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "—";

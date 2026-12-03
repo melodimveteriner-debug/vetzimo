@@ -291,10 +291,10 @@ export async function mountCenterSuite(ui,session){
    el('h3','Abonelik ve ek paket siparişleri'),list);
  }
  async function centerContact(){
-  const m=await import('./center-team.js?v=2');await m.mountCenterContact(content,{call,el});
+  const m=await import('./center-team.js?v=3');await m.mountCenterContact(content,{call,el});
  }
  async function centerTeam(){
-  const m=await import('./center-team.js?v=2');await m.mountCenterTeam(content,{call,el});
+  const m=await import('./center-team.js?v=3');await m.mountCenterTeam(content,{call,el});
  }
  async function plans(){
   const {plans:catalog,termFields,featureFields}=await call('plans');opsFeatureFields=featureFields||{};
@@ -401,7 +401,7 @@ export async function mountCenterSuite(ui,session){
  const managementFields={
   shop_bank:[['enabled','Havale ile satış'],['bankName','Banka adı'],['beneficiary','Alıcı adı (hesap sahibi)'],['iban','Türkiye IBAN'],['company','Şirket unvanı'],['taxOffice','Vergi dairesi'],['taxNo','Vergi / T.C. kimlik no'],['mersis','MERSİS no'],['address','Şirket adresi'],['phone','Şirket telefonu'],['email','Muhasebe e-postası'],['kep','KEP adresi']],
   payments:[['partner','Bayi'],['reference','Dekont / işlem referansı'],['amount','Tutar (₺)'],['note','Not'],['plan','Abonelik paketi'],['starts_on','Başlangıç'],['ends_on','Bitiş']],
-  market:[['path','Satış sayfası yolu'],['title','Başlık'],['description','Arama sonucu açıklaması'],['section_title','Ek bölüm başlığı'],['section_text','Ek bölüm metni'],['section_url','Ek bölüm HTTPS bağlantısı']],
+  market:[['path','Satış sayfası yolu'],['title','Başlık'],['description','Arama sonucu açıklaması'],['keywords','Anahtar kelimeler'],['section_title','Ek bölüm başlığı'],['section_text','Ek bölüm metni'],['section_url','Ek bölüm HTTPS bağlantısı']],
   announcements:[['partner','Hedef bayi'],['title','Başlık'],['text','Duyuru']],
   ads:[['partner','Hedef bayi'],['title','Başlık'],['text','Reklam metni'],['url','HTTPS bağlantısı']],
   releases:[['title','Sürüm veya değişiklik başlığı'],['text','Değişiklik açıklaması']],
@@ -841,7 +841,7 @@ export async function mountCenterSuite(ui,session){
  }
  async function marketEditor(){
   // Satış Sitesi Stüdyosu: sayfalar (canlı önizleme, SEO, ek bölüm), uygulama indirmeleri ve QR, otomatik demo.
-  const module=await import('./center-market.js?v=6');
+  const module=await import('./center-market.js?v=7');
   await module.mountMarketStudio(content,{call,url,params});
  }
  async function notifications(){
