@@ -296,7 +296,9 @@ final class ClinicConsent
         return $out;
     }
 
-    /** Bekleyen forma SMS / WhatsApp / e-posta ile hesapsız imza bağlantısı gönderir (önceki bağlantılar geçersiz olur). */
+    /** Bekleyen forma SMS / WhatsApp / e-posta ile hesapsız imza bağlantısı gönderir.
+     *  Daha önce gönderilen bağlantılar 72 saat boyunca geçerli kalır (SMS + WhatsApp + e-posta birlikte gönderilebilir);
+     *  form imzalanınca, reddedilince veya iptal edilince hepsi kapanır. Mesaj kuyruğa alınamazsa yalnız yeni bağlantı geri alınır. */
     public function sendLink(array $actor, string $id, string $method, object $input, int $now): array
     {
         $this->clinic($actor, true);
@@ -337,7 +339,13 @@ final class ClinicConsent
             $gateway = new PhoneGateway($this->db);
             $route = $gateway->route($actor['partner_id'], $method);
             if ($route) {
-                $gateway->enqueue($actor['partner_id'], $method, $target, $text, 'manual', 'consent:' . $row['id'] . ':' . $now, 0, $now, $now + self::LINK_TTL, (string)($actor['name'] ?? ''));
+                try {
+                    $gateway->enqueue($actor['partner_id'], $method, $target, $text, 'manual', 'consent:' . $row['id'] . ':' . $method . ':' . $now, 0, $now, $now + self::LINK_TTL, (string)($actor['name'] ?? ''));
+                } catch (\Throwable $e) {
+                    // Gönderilemeyen mesajın bağlantısı saklanmaz; hasta sahibinin elindeki önceki bağlantı çalışmaya devam eder.
+                    $this->db->prepare('DELETE FROM clinic_consent_link WHERE token_hash=?')->execute([hash('sha256', $token)]);
+                    throw $e;
+                }
                 $result['status'] = $method === 'whatsapp' && $route === 'assist' ? 'assist' : 'queued';
             }
             $result['whatsappLink'] = PhoneGateway::waLink($target, $text);
@@ -348,7 +356,13 @@ final class ClinicConsent
 
     private function storeLink(string $token, array $row, string $method, string $target, int $now): void
     {
-        $this->db->prepare('DELETE FROM clinic_consent_link WHERE consent_id=?')->execute([$row['id']]);
+        // Önceki bağlantılar silinmez: hasta sahibi ilk gelen SMS'e de, sonraki WhatsApp/e-postaya da tıklayabilir.
+        // Yalnız süresi geçmiş olanlar temizlenir ve form başına en çok 8 bağlantı tutulur.
+        $this->db->prepare('DELETE FROM clinic_consent_link WHERE expires_at<? LIMIT 500')->execute([$now - 30 * 86400]);
+        $this->db->prepare('DELETE FROM clinic_consent_link WHERE consent_id=? AND expires_at<?')->execute([$row['id'], $now]);
+        $keep = $this->db->prepare('SELECT token_hash FROM clinic_consent_link WHERE consent_id=? ORDER BY created_at DESC LIMIT 7,100');
+        $keep->execute([$row['id']]);
+        foreach ($keep->fetchAll(PDO::FETCH_COLUMN) as $old) $this->db->prepare('DELETE FROM clinic_consent_link WHERE token_hash=?')->execute([$old]);
         $this->db->prepare('INSERT INTO clinic_consent_link(token_hash,consent_id,partner_id,method,target,expires_at,created_at) VALUES (?,?,?,?,?,?,?)')
             ->execute([hash('sha256', $token), $row['id'], $row['partner_id'], $method, mb_substr($target, 0, 160), $now + self::LINK_TTL, $now]);
     }
@@ -366,7 +380,8 @@ final class ClinicConsent
         if (!$link) throw new RuntimeException('Bağlantı geçersiz veya kullanılmış.', 404);
         if ((int)$link['expires_at'] < $now) throw new RuntimeException('Bağlantının süresi doldu. Kliniğinizden yeni bağlantı isteyin.', 410);
         $row = $this->row($link['partner_id'], $link['consent_id'], $lock);
-        if ($row['status'] !== 'pending') throw new RuntimeException('Bu form zaten yanıtlanmış veya iptal edilmiş.', 410);
+        if (in_array($row['status'], ['signed', 'declined'], true)) throw new RuntimeException('Bu form zaten yanıtlandı; yanıtınız kliniğe iletildi. Teşekkür ederiz.', 410);
+        if ($row['status'] !== 'pending') throw new RuntimeException('Bu form klinik tarafından iptal edildi. Sorunuz için kliniğinizi arayın.', 410);
         return ['link' => $link, 'row' => $row];
     }
 
@@ -386,7 +401,8 @@ final class ClinicConsent
         $actor = ['partner_id' => $first['partner_id'], 'account_id' => '', 'name' => ''];
         $out = $this->decide($actor, $first['id'], $input, $now, $server, $link['method'],
             function (bool $lock) use ($token, $now) { return $this->byToken($token, $now, $lock)['row']; });
-        $this->db->prepare('DELETE FROM clinic_consent_link WHERE consent_id=?')->execute([$first['id']]);
+        // Bağlantılar silinmez: imzadan sonra aynı veya başka kanaldaki bağlantıya tıklayan "zaten yanıtlandı" görür
+        // (byToken formun durumuna bakar). Süresi geçenler sonraki gönderimlerde temizlenir.
         return ['status' => $out['status']];
     }
 

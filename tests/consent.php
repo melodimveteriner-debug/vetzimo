@@ -62,7 +62,7 @@ ok($open['title']==='Ameliyat onamı' && $open['hash']===$m['hash'] && str_conta
 fails(fn()=>$c->decideLink($mm[1],(object)['decision'=>'sign','signerName'=>'Başka Sahip','read'=>false,'signature'=>$png,'hash'=>$m['hash']],$now,[]),'Okumadan imza kabul edildi',422);
 ok($c->decideLink($mm[1],(object)['decision'=>'sign','signerName'=>'Başka Sahip','read'=>true,'signature'=>$png,'hash'=>$m['hash']],$now,['REMOTE_ADDR'=>'192.0.2.9'])['status']==='signed','Bağlantıyla imza olmadı');
 ok($c->get($actor,$m['id'])['channel']==='sms','İmza kanalı yanlış');
-fails(fn()=>$c->openLink($mm[1],$now),'Kullanılmış bağlantı yeniden açıldı',404);
+fails(fn()=>$c->openLink($mm[1],$now),'Kullanılmış bağlantı yeniden açıldı',410);
 fails(fn()=>$c->create($actor,(object)['patient'=>'p2','title'=>'E','body'=>'E','method'=>'email'],$now)['delivery'],'E-postasız sahibe e-posta gönderildi',422);
 $e=$c->create($actor,(object)['patient'=>'p2','title'=>'E-posta onamı','body'=>'Metin.'],$now);
 $sent=$c->sendLink($actor,$e['id'],'email',(object)['email'=>'sahip@example.test'],$now);
@@ -109,4 +109,46 @@ for($i=0;$i<6;$i++) $procs[]=popen('VETNET_TEST_DSN='.escapeshellarg($dsn).' php
 $outs=array_map(fn($h)=>stream_get_contents($h).(pclose($h)?'':''),$procs);
 foreach($outs as $i=>$o) ok($o==='Kişi '.$i,'Eşzamanlı sahipsiz form hatası: '.$o);
 ok(count(array_filter($c->list($actor,[])['items'],fn($i)=>($i['stray'] ?? false) && str_starts_with((string)$i['contact'],'Kişi ')))===6,'Eşzamanlı formların hepsi listelenmedi');
-echo "PASS Dijital onam: mühürlü metin, sahip yalıtımı, imza doğrulama, sürüm denetimi, değişmezlik, klinikte imza, red ve iptal, sahipsiz hayvan, antet, eşzamanlı\n";
+// Telefon hattı açıkken: SMS, WhatsApp ve e-posta bağlantılarının hepsi açılır; yeniden gönderim (10 dk sınırı) ilk bağlantıyı bozmaz;
+// biri imzalayınca hepsi kapanır; aynı anda gönderim ve imza.
+$gw=new VetNet\Cpanel\PhoneGateway($db);
+$gw->saveSettings($actor,(object)['sms'=>true,'whatsapp'=>'assist','smsInterval'=>75,'smsPerDay'=>100,'waInterval'=>120,'waPerDay'=>100,'sendStart'=>'08:00','sendHours'=>12],$now);
+$gw->agentPair($gw->pair($actor,$now)['code'],'Tel','1','',$now);
+$c=new ClinicConsent($db,'https://klinik.example');
+$q=$c->create($actor,(object)['patient'=>'p2','recordType'=>'surgery','title'=>'Kısırlaştırma onamı','body'=>'Kısırlaştırma operasyonu.','method'=>'sms'],$now);
+ok($q['delivery']['status']==='queued','Onam SMS i kuyruğa alınmadı: '.json_encode($q['delivery']));
+$smsBody=(string)$db->query("SELECT body FROM phone_outbox WHERE source_ref LIKE 'consent:".$q['id'].":sms:%'")->fetchColumn();
+ok(preg_match('~klinik\.example/k/([A-Za-z0-9]{10}) \(72 saat~u',$smsBody,$sm)===1,'SMS metninde bağlantı yok: '.$smsBody);
+ok($c->openLink($sm[1],$now)['title']==='Kısırlaştırma onamı','SMS bağlantısı ilk tıklamada açılmadı');
+fails(fn()=>$c->sendLink($actor,$q['id'],'sms',(object)[],$now+30),'10 dakika içinde ikinci SMS kuyruğa alındı',429);
+ok($c->openLink($sm[1],$now+31)['hash']===$q['hash'],'Kuyruğa alınamayan yeniden gönderim ilk SMS bağlantısını bozdu');
+$wa=$c->sendLink($actor,$q['id'],'whatsapp',(object)[],$now+40);
+ok($wa['status']==='assist','WhatsApp kuyruğa alınmadı: '.$wa['status']);
+$waBody=(string)$db->query("SELECT body FROM phone_outbox WHERE source_ref LIKE 'consent:".$q['id'].":whatsapp:%'")->fetchColumn();
+ok(str_contains($waBody,substr($wa['url'],8)),'WhatsApp metninde bağlantı yok');
+$em=$c->sendLink($actor,$q['id'],'email',(object)['email'=>'sahip@example.test'],$now+50);
+foreach (['SMS'=>$sm[1],'WhatsApp'=>substr($wa['url'],-10),'e-posta'=>substr($em['url'],-10)] as $k=>$t) {
+  ok($c->openLink($t,$now+60)['hash']===$q['hash'],$k.' bağlantısı sonraki gönderimden sonra açılmadı');
+  ok($c->openLink($t,$now+61)['hash']===$q['hash'],$k.' bağlantısı ikinci açılışta açılmadı');
+}
+ok($c->decideLink(substr($wa['url'],-10),(object)['decision'=>'sign','signerName'=>'Başka Sahip','read'=>true,'signature'=>$png,'hash'=>$q['hash']],$now+70,[])['status']==='signed','WhatsApp bağlantısıyla imza olmadı');
+foreach ([$sm[1],substr($em['url'],-10)] as $t) fails(fn()=>$c->openLink($t,$now+71),'İmzadan sonra diğer bağlantı açık kaldı',410);
+try { $c->openLink($sm[1],$now+72); } catch (RuntimeException $e) { ok(str_contains($e->getMessage(),'zaten yanıtlandı'),'İmzalı form bağlantısı anlaşılır mesaj vermedi'); }
+// İptal edilen formun bağlantısı kapanır
+$x=$c->create($actor,(object)['patient'=>'p2','title'=>'İptal onamı','body'=>'X.','method'=>'email','email'=>'sahip@example.test'],$now);
+$c->cancel($actor,$x['id'],$now+1);
+fails(fn()=>$c->openLink(substr($x['delivery']['url'],-10),$now+2),'İptal edilen formun bağlantısı açıldı',410);
+// Eşzamanlı: 6 süreç aynı forma aynı anda e-posta bağlantısı üretir → hepsi açılır; 6 süreç aynı anda imzalar → yalnız biri imzalar
+$z=$c->create($actor,(object)['patient'=>'p2','title'=>'Eşzamanlı onam','body'=>'Z.'],$now);
+$code='require "'.__DIR__.'/bootstrap.php"; $db=VetNet\Cpanel\Database::connect(getenv("VETNET_TEST_DSN"),"root",""); $a=unserialize(base64_decode($argv[1])); $c=new VetNet\Cpanel\ClinicConsent($db,"https://klinik.example");
+  echo substr($c->sendLink($a,$argv[2],"email",(object)["email"=>"sahip@example.test"],time())["url"],-10);';
+$procs=[]; for($i=0;$i<6;$i++) $procs[]=popen('VETNET_TEST_DSN='.escapeshellarg($dsn).' php -r '.escapeshellarg($code).' '.escapeshellarg(base64_encode(serialize($actor))).' '.$z['id'].' 2>&1','r');
+$toks=array_map(fn($h)=>trim(stream_get_contents($h).(pclose($h)?'':'')),$procs);
+foreach ($toks as $t) ok(preg_match('/\A[A-Za-z0-9]{10}\z/',$t)===1 && $c->openLink($t,time())['hash']===$z['hash'],'Eşzamanlı üretilen bağlantı açılmadı: '.$t);
+$sign='require "'.__DIR__.'/bootstrap.php"; $db=VetNet\Cpanel\Database::connect(getenv("VETNET_TEST_DSN"),"root",""); $c=new VetNet\Cpanel\ClinicConsent($db);
+  try { echo $c->decideLink($argv[1],(object)["decision"=>"sign","signerName"=>"Başka Sahip","read"=>true,"signature"=>file_get_contents($argv[2]),"hash"=>$argv[3]],time(),[])["status"]; } catch (RuntimeException $e) { echo "x"; }';
+$pngFile=tempnam(sys_get_temp_dir(),'sig'); file_put_contents($pngFile,$png);
+$procs=[]; foreach ($toks as $t) $procs[]=popen('VETNET_TEST_DSN='.escapeshellarg($dsn).' php -r '.escapeshellarg($sign).' '.$t.' '.escapeshellarg($pngFile).' '.$z['hash'].' 2>&1','r');
+$res=array_map(fn($h)=>trim(stream_get_contents($h).(pclose($h)?'':'')),$procs); unlink($pngFile);
+ok(count(array_filter($res,fn($r)=>$r==='signed'))===1 && count(array_filter($res,fn($r)=>$r==='x'))===5,'Eşzamanlı imzada tek imza kuralı bozuldu: '.json_encode($res));
+echo "PASS Dijital onam: mühürlü metin, sahip yalıtımı, imza doğrulama, sürüm denetimi, değişmezlik, klinikte imza, red ve iptal, sahipsiz hayvan, antet, eşzamanlı, çok kanallı bağlantılar (SMS+WhatsApp+e-posta), yeniden gönderim, eşzamanlı gönderim ve imza\n";

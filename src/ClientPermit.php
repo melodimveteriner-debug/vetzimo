@@ -205,8 +205,8 @@ TXT;
         [$state, $client] = $this->client($actor, (string)($input->client ?? ''));
         $phone = DealerLogin::normalizePhone((string)($client->phone ?? ''));
         if (in_array($method, ['sms', 'whatsapp'], true) && $phone === '') throw new RuntimeException('Müşterinin geçerli bir cep telefonu yok.', 422);
-        // Aynı müşteriye bekleyen eski bağlantılar geçersizleşir; tek geçerli bağlantı kalır.
-        $this->db->prepare("UPDATE clinic_client_permit SET status='cancelled',token_hash=NULL WHERE partner_id=? AND client_id=? AND status='pending'")->execute([$actor['partner_id'], $client->id]);
+        // Aynı müşteriye daha önce gönderilen bağlantılar süreleri boyunca açık kalır (yeniden gönderim, SMS + WhatsApp,
+        // hoş geldin mesajı ilk bağlantıyı bozmaz). Müşteri birini yanıtlayınca bekleyen diğerleri kapanır (decide).
         $doc = $this->document($actor, $state, $client, $now);
         // Hoş geldin akışı: onaydan sonra aynı sayfada şifre oluşturma adımı açılır (yalnız IdentityApi iç çağrısı).
         if (($input->onboard ?? false) === true) $doc['onboard'] = true;
@@ -222,7 +222,13 @@ TXT;
             $route = $this->channels($actor['partner_id'])[$method];
             $text = $doc['clinic']['klinik'].': Kişisel verileriniz ve iletişim izinleriniz için onay formunuz: '.$url.' (72 saat geçerlidir)';
             if ($route) {
-                (new PhoneGateway($this->db))->enqueue($actor['partner_id'], $method, $phone, $text, 'manual', 'permit:'.$id, 0, $now, $now + self::TTL, (string)($actor['name'] ?? ''));
+                try {
+                    (new PhoneGateway($this->db))->enqueue($actor['partner_id'], $method, $phone, $text, 'manual', 'permit:'.$id, 0, $now, $now + self::TTL, (string)($actor['name'] ?? ''));
+                } catch (\Throwable $e) {
+                    // Mesaj kuyruğa alınamadı (ör. 10 dakika sınırı): yeni form geri alınır, önceki bağlantı geçerli kalır.
+                    $this->db->prepare('DELETE FROM clinic_client_permit WHERE id=?')->execute([$id]);
+                    throw $e;
+                }
                 $sent = $method === 'whatsapp' && $route === 'assist' ? 'assist' : 'queued';
             } else {
                 $sent = 'manual';
@@ -282,6 +288,8 @@ TXT;
         $q->execute([self::hash($token)]);
         $row = $q->fetch(PDO::FETCH_ASSOC);
         if (!$row) throw new RuntimeException('Bu bağlantı kullanılmış, iptal edilmiş veya süresi dolmuş. Yeni bağlantı için kliniğe başvurun.', 404);
+        if (in_array($row['status'], ['signed', 'declined'], true)) throw new RuntimeException('Bu form zaten yanıtlandı; yanıtınız kliniğe iletildi. Teşekkür ederiz.', 410);
+        if ($row['status'] === 'cancelled') throw new RuntimeException('Bu form başka bir bağlantıdan yanıtlandı veya klinik tarafından iptal edildi.', 410);
         if ((int)$row['expires_at'] < time() || $row['status'] !== 'pending') throw new RuntimeException('Bu bağlantının süresi dolmuş. Yeni bağlantı için kliniğe başvurun.', 410);
         return $row;
     }
@@ -319,10 +327,18 @@ TXT;
             if (!is_string($input->hash ?? null) || !hash_equals($row['doc_hash'], $input->hash)) throw new RuntimeException('Form siz okurken değişti; sayfayı yenileyin.', 409);
             $agent = mb_substr(preg_replace('/[\x00-\x1F\x7F]/', '', (string)($server['HTTP_USER_AGENT'] ?? '')) ?? '', 0, 255);
             $ip = substr(preg_replace('/[^0-9a-fA-F:.]/', '', (string)($server['REMOTE_ADDR'] ?? '')) ?? '', 0, 64);
-            $this->db->prepare('UPDATE clinic_client_permit SET status=?,token_hash=NULL,choices=?,signer_name=?,signer_ip=?,signer_agent=?,signature=?,decided_at=? WHERE id=?')
+            $this->db->prepare('UPDATE clinic_client_permit SET status=?,choices=?,signer_name=?,signer_ip=?,signer_agent=?,signature=?,decided_at=? WHERE id=?')
                 ->execute([$decision === 'sign' ? 'signed' : 'declined', json_encode($choices), $name, $ip, $agent, $signature, $now, $row['id']]);
             $setup = null;
             $doc = json_decode((string)$row['doc'], true) ?: [];
+            // Yanıt verildi: aynı müşteriye bekleyen diğer bağlantılar kapanır. Hoş geldin (şifre oluşturma) formu, yalnız
+            // hoş geldin formu yanıtlanınca kapanır; düz onay formu imzalansa da hasta sahibi şifresini oluşturabilsin.
+            $others = $this->db->prepare("SELECT id,doc FROM clinic_client_permit WHERE partner_id=? AND client_id=? AND status='pending' AND id<>? FOR UPDATE");
+            $others->execute([$row['partner_id'], $row['client_id'], $row['id']]);
+            foreach ($others->fetchAll(PDO::FETCH_ASSOC) as $o) {
+                if (!empty((json_decode((string)$o['doc'], true) ?: [])['onboard']) && empty($doc['onboard'])) continue;
+                $this->db->prepare("UPDATE clinic_client_permit SET status='cancelled' WHERE id=?")->execute([$o['id']]);
+            }
             if ($decision === 'sign' && !empty($doc['onboard'])) $setup = $this->setupToken($row, $now);
             $this->db->commit();
         } catch (\Throwable $e) {

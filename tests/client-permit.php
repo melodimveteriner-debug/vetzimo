@@ -59,16 +59,25 @@ $gw->agentPair($gw->pair($actor,$now)['code'],'Tel','1','',$now);
 $a=$permits->create($actor,(object)['client'=>'c1','method'=>'sms'],$now);
 $job=$db->query("SELECT * FROM phone_outbox WHERE source='manual'")->fetch(PDO::FETCH_ASSOC);
 ok($a['sent']==='queued' && (int)$job['priority']===0 && str_contains($job['body'],$a['short']) && $job['phone']==='+905321112233','Onay bağlantısı SMS kuyruğuna girmedi');
-$b=$permits->create($actor,(object)['client'=>'c1','method'=>'link'],$now);
 $tokA=substr($a['url'],-10);
-try { $permits->open($tokA,$now); $accepted=true; } catch (RuntimeException) { $accepted=false; }
-ok(!$accepted,'Yeni form oluşturulunca eski bağlantı geçerli kaldı');
+// 10 dakika içinde aynı kişiye ikinci SMS kuyruğa alınamaz: yeni form geri alınır, ilk SMS'teki bağlantı çalışmaya devam eder.
+$pendingBefore=(int)$db->query("SELECT COUNT(*) FROM clinic_client_permit WHERE client_id='c1' AND status='pending'")->fetchColumn();
+try { $permits->create($actor,(object)['client'=>'c1','method'=>'sms'],$now+5); $accepted=true; } catch (RuntimeException $e) { $accepted=$e->getCode()!==429; }
+ok(!$accepted,'10 dakika sınırı uygulanmadı');
+ok((int)$db->query("SELECT COUNT(*) FROM clinic_client_permit WHERE client_id='c1' AND status='pending'")->fetchColumn()===$pendingBefore,'Gönderilemeyen form bekleyen olarak kaldı');
+ok($permits->open($tokA,$now+6)['hash']!=='','Reddedilen yeniden gönderim ilk SMS bağlantısını bozdu');
+$b=$permits->create($actor,(object)['client'=>'c1','method'=>'link'],$now);
+ok($permits->open($tokA,$now)['hash']!=='' && $permits->open(substr($b['url'],-10),$now)['hash']!=='','Yeni bağlantı oluşturulunca ilk SMS bağlantısı kapandı');
 $db->exec("UPDATE clinic_client_permit SET expires_at=".($now-1)." WHERE id='".$b['permit']['id']."'");
 try { $permits->open(substr($b['url'],-10),$now); $accepted=true; } catch (RuntimeException $e) { $accepted=$e->getCode()!==410; }
 ok(!$accepted,'Süresi dolan bağlantı açıldı');
 $c=$permits->create($actor,(object)['client'=>'c1','method'=>'clinic'],$now);
 $tokC=substr($c['url'],-10);
 $permits->decide($tokC,(object)['decision'=>'decline','signerName'=>'Ayşe Yılmaz','hash'=>$permits->open($tokC,$now)['hash']],$now+100,[]);
+try { $permits->open($tokA,$now+101); $accepted=true; } catch (RuntimeException $e) { $accepted=$e->getCode()!==410 || !str_contains($e->getMessage(),'başka bir bağlantıdan yanıtlandı'); }
+ok(!$accepted,'Müşteri yanıt verdikten sonra bekleyen diğer bağlantı açık kaldı veya mesaj anlaşılır değil');
+try { $permits->open($tokC,$now+102); $accepted=true; } catch (RuntimeException $e) { $accepted=$e->getCode()!==410 || !str_contains($e->getMessage(),'zaten yanıtlandı'); }
+ok(!$accepted,'Yanıtlanan bağlantı tekrar tıklanınca "zaten yanıtlandı" demedi');
 $clients=[(object)['id'=>'c1','sms'=>'Var','whatsapp'=>'Var']];
 $permits->overlay($actor['partner_id'],$clients);
 ok($clients[0]->sms==='Yok' && $clients[0]->whatsapp==='Yok','Onay vermeyen müşteriye mesaj izni kaldı');
