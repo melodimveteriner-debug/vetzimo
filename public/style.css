@@ -1278,6 +1278,7 @@ button.icu-dot{cursor:pointer}button.icu-dot:hover,button.icu-dot:focus-visible{
 .bp-modes button[aria-checked=true]{background:var(--accent,#5b43c2)!important;border-color:var(--accent,#5b43c2)!important;color:#fff!important;font-weight:700}
 .bp-import{border:1px dashed var(--line);border-radius:12px;padding:10px 12px}.bp-import summary{cursor:pointer;font-weight:700}
 .bp-import[open]{display:grid;gap:8px}
+.bp-import>*{min-width:0;max-width:100%}
 .bp-note{margin:0;padding:8px 12px;border-radius:10px;background:color-mix(in srgb,#d97706 13%,var(--paper));font-size:.88rem}
 .bp-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
 .bp-summary div{display:grid;gap:2px;padding:10px 12px;border:1px solid var(--line);border-radius:12px}.bp-summary span{color:var(--muted);font-size:.82rem}

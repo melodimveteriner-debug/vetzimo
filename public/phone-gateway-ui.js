@@ -7,20 +7,20 @@ const when=ts=>new Date(ts*1000).toLocaleString("tr-TR",{day:"numeric",month:"sh
 
 export function mountPhoneGateway(root,api){
  const tr=api.tr||(s=>s),toast=api.toast||(()=>{});
- const css="/phone-gateway.css?v=4";if(!document.querySelector(`link[href="${css}"]`))document.head.append(h("link",{rel:"stylesheet",href:css}));
+ const css="/phone-gateway.css?v=5";if(!document.querySelector(`link[href="${css}"]`))document.head.append(h("link",{rel:"stylesheet",href:css}));
  const get=async()=>{const r=await api.fetch("/api/phone");const d=await r.json();if(!r.ok)throw Error(d.error||tr("İşlem tamamlanamadı."));return d};
  const post=async body=>{const r=await api.fetch("/api/phone",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error||tr("İşlem tamamlanamadı."));return d};
  let data=null,tab="kurulum",code=null,filter="all",timer=0;
  let paid=null,notice=null;import("./agent-access.js?v=1").then(m=>{notice=m.paidNotice;return m.agentAccess()}).then(a=>{paid=a.paid;if(data)draw()}).catch(()=>{});
- root.classList.add("pg-root");
- const strip=h("div",{class:"pg-strip"}),tabs=h("div",{class:"pg-tabs",role:"tablist"}),body=h("div",{class:"pg-body"});
- fill(root,h("header",{class:"pg-head"},h("div",{},h("h2",{text:tr("Telefon Bağlantısı")}),h("p",{class:"pg-muted",text:tr("Hatırlatma, toplu mesaj ve sohbet yanıtları kliniğin kendi telefon numarasından gider. Ücretli SMS veya WhatsApp sağlayıcısı gerekmez.")}))),strip,tabs,body);
+ root.classList.add("pgw-root");
+ const strip=h("div",{class:"pgw-strip"}),tabs=h("div",{class:"pgw-tabs",role:"tablist"}),body=h("div",{class:"pgw-body"});
+ fill(root,h("header",{class:"pgw-head"},h("div",{},h("h2",{text:tr("Telefon Bağlantısı")}),h("p",{class:"pgw-muted",text:tr("Hatırlatma, toplu mesaj ve sohbet yanıtları kliniğin kendi telefon numarasından gider. Ücretli SMS veya WhatsApp sağlayıcısı gerekmez.")}))),strip,tabs,body);
  const netMsg=e=>e instanceof TypeError||/failed to fetch|networkerror|load failed/i.test(e?.message||"")?tr("Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin."):e.message;
  const act=async(payload,ok)=>{try{data=await post(payload);ok&&toast(ok);draw()}catch(e){toast(netMsg(e))}};
 
  function drawStrip(){
   const s=data.settings,online=data.devices.filter(d=>d.online).length,wa=data.whatsappAgent;
-  const pill=(cls,text)=>h("span",{class:"pg-pill "+cls,text});
+  const pill=(cls,text)=>h("span",{class:"pgw-pill "+cls,text});
   fill(strip,
    s.sms?pill(online?"ok":data.devices.length?"warn":"bad",online?tr("SMS: telefon bağlı")+" ("+online+")":data.devices.length?tr("SMS: telefon çevrimdışı"):tr("SMS: telefon bağlanmadı")):pill("",tr("SMS: kapalı")),
    s.whatsapp==="off"?pill("",tr("WhatsApp: kapalı")):s.whatsapp==="assist"?pill("ok",tr("WhatsApp: yarı otomatik")):
@@ -37,27 +37,27 @@ export function mountPhoneGateway(root,api){
  function setup(){
   if(paid===false&&notice)return[notice(tr)];
   const cmd=code?`curl -fsSL "${data.server}/telefon-ajani.sh?kod=${code.code}" | bash -s ${code.code}`:"";
-  const copyBtn=h("button",{type:"button",class:"pg-btn",text:tr("Kopyala"),onclick:async e=>{try{await navigator.clipboard.writeText(cmd);e.target.textContent=tr("Kopyalandı")}catch{}}});
-  const devices=data.devices.map(d=>h("article",{class:"pg-device "+(d.online?"on":"off")},
-   h("div",{},h("strong",{text:d.name||tr("Android telefon")}),h("span",{class:"pg-muted",text:(d.online?tr("Çevrimiçi"):tr("Son görülme")+": "+ago(d.lastSeen,tr))+(d.battery!=null?" · 🔋 %"+d.battery:"")+(d.version?" · v"+d.version:"")})),
-   d.error?h("p",{class:"pg-err",text:d.error}):null,
-   data.canManage?h("button",{type:"button",class:"pg-btn danger",text:tr("Bağlantıyı kaldır"),onclick:()=>{if(confirm(tr("Bu telefonun bağlantısı kaldırılsın mı?")))act({action:"revoke",id:d.id},tr("Telefon bağlantısı kaldırıldı."))}}):null));
+  const copyBtn=h("button",{type:"button",class:"pgw-btn",text:tr("Kopyala"),onclick:async e=>{try{await navigator.clipboard.writeText(cmd);e.target.textContent=tr("Kopyalandı")}catch{}}});
+  const devices=data.devices.map(d=>h("article",{class:"pgw-device "+(d.online?"on":"off")},
+   h("div",{},h("strong",{text:d.name||tr("Android telefon")}),h("span",{class:"pgw-muted",text:(d.online?tr("Çevrimiçi"):tr("Son görülme")+": "+ago(d.lastSeen,tr))+(d.battery!=null?" · 🔋 %"+d.battery:"")+(d.version?" · v"+d.version:"")})),
+   d.error?h("p",{class:"pgw-err",text:d.error}):null,
+   data.canManage?h("button",{type:"button",class:"pgw-btn danger",text:tr("Bağlantıyı kaldır"),onclick:()=>{if(confirm(tr("Bu telefonun bağlantısı kaldırılsın mı?")))act({action:"revoke",id:d.id},tr("Telefon bağlantısı kaldırıldı."))}}):null));
   return [
-   h("section",{class:"pg-card"},h("h3",{},"📱 "+tr("SMS için Android telefon")),
-    h("p",{class:"pg-muted",text:tr("Kliniğin hattının takılı olduğu Android telefona küçük bir ajan kurulur. SMS'ler bu hattan gider, gelen SMS'ler Sohbet'e düşer. Telefon şarjda ve internete bağlı kalmalıdır.")}),
-    devices.length?h("div",{class:"pg-devices"},devices):h("p",{class:"pg-muted",text:tr("Henüz telefon bağlanmadı.")}),
-    data.canManage?h("ol",{class:"pg-steps"},
+   h("section",{class:"pgw-card"},h("h3",{},"📱 "+tr("SMS için Android telefon")),
+    h("p",{class:"pgw-muted",text:tr("Kliniğin hattının takılı olduğu Android telefona küçük bir ajan kurulur. SMS'ler bu hattan gider, gelen SMS'ler Sohbet'e düşer. Telefon şarjda ve internete bağlı kalmalıdır.")}),
+    devices.length?h("div",{class:"pgw-devices"},devices):h("p",{class:"pgw-muted",text:tr("Henüz telefon bağlanmadı.")}),
+    data.canManage?h("ol",{class:"pgw-steps"},
      h("li",{},tr("Telefona F-Droid'den şu üç uygulamayı kurun: Termux, Termux:API, Termux:Boot (Google Play sürümleri eskidir).")),
      h("li",{},tr("Termux'u açın, aşağıdaki komutu yapıştırıp Enter'a basın. Android SMS izni sorarsa izin verin.")),
-     code?h("div",{class:"pg-cmd"},h("code",{text:cmd}),copyBtn):h("button",{type:"button",class:"pg-btn dark",text:tr("Eşleştirme kodu oluştur"),onclick:async()=>{try{code=await post({action:"pair"});draw()}catch(e){toast(netMsg(e))}}}),
-     code?h("p",{class:"pg-muted",text:tr("Kod 30 dakika geçerlidir")+": "+code.code}):null,
-     h("li",{},tr("Ayarlar › Pil bölümünden Termux ve Termux:API için pil optimizasyonunu kapatın; Termux:Boot uygulamasını bir kez açın (telefon yeniden başlayınca ajan kendiliğinden açılır)."))):h("p",{class:"pg-muted",text:tr("Telefon eklemek için klinik yöneticisi yetkisi gerekir.")})),
-   h("section",{class:"pg-card"},h("h3",{},"💬 "+tr("WhatsApp kliniğin kendi numarasından")),
+     code?h("div",{class:"pgw-cmd"},h("code",{text:cmd}),copyBtn):h("button",{type:"button",class:"pgw-btn dark",text:tr("Eşleştirme kodu oluştur"),onclick:async()=>{try{code=await post({action:"pair"});draw()}catch(e){toast(netMsg(e))}}}),
+     code?h("p",{class:"pgw-muted",text:tr("Kod 30 dakika geçerlidir")+": "+code.code}):null,
+     h("li",{},tr("Ayarlar › Pil bölümünden Termux ve Termux:API için pil optimizasyonunu kapatın; Termux:Boot uygulamasını bir kez açın (telefon yeniden başlayınca ajan kendiliğinden açılır)."))):h("p",{class:"pgw-muted",text:tr("Telefon eklemek için klinik yöneticisi yetkisi gerekir.")})),
+   h("section",{class:"pgw-card"},h("h3",{},"💬 "+tr("WhatsApp kliniğin kendi numarasından")),
     h("p",{},h("b",{text:tr("Yarı otomatik")+": "}),tr("Mesaj hazır metniyle WhatsApp'ta açılır, personel tek dokunuşla gönderir. Android ajanı bildirim gösterir; bilgisayardan da Gönderim kuyruğu sekmesindeki düğmeyle açılır. Hiçbir hesap riski yoktur.")),
     h("p",{},h("b",{text:tr("Otomatik")+": "}),tr("Klinik bilgisayarındaki VetZimo ajanı (Bakanlık Köprüsü ile aynı program) kliniğin WhatsApp numarasına QR kodla bağlı cihaz olarak bağlanır ve mesajları kendisi gönderir, gelen mesajları Sohbet'e aktarır.")),
-    h("p",{class:"pg-muted"},tr("Ajan kurulu değilse Bakanlık Köprüsü sayfasından indirip eşleştirin; ardından ajan panelinde (http://127.0.0.1:5199) \"WhatsApp'ı bağla\" düğmesiyle QR kodunu okutun."),
+    h("p",{class:"pgw-muted"},tr("Ajan kurulu değilse Bakanlık Köprüsü sayfasından indirip eşleştirin; ardından ajan panelinde (http://127.0.0.1:5199) \"WhatsApp'ı bağla\" düğmesiyle QR kodunu okutun."),
      " ",h("a",{href:"#bakanlik-koprusu",text:tr("Bakanlık Köprüsü sayfası")})),
-    h("p",{class:"pg-muted",text:tr("Bilgisayar ajanı durumu")+": "+(data.whatsappAgent.lastSeen?tr({ready:"WhatsApp bağlı",qr:"QR kodu bekleniyor",closed:"WhatsApp penceresi kapalı",offline:"çevrimdışı",error:"hata",off:"WhatsApp bağlanmadı"}[data.whatsappAgent.state]??data.whatsappAgent.state)+" · "+ago(data.whatsappAgent.lastSeen,tr):tr("henüz bağlanmadı"))}))];
+    h("p",{class:"pgw-muted",text:tr("Bilgisayar ajanı durumu")+": "+(data.whatsappAgent.lastSeen?tr({ready:"WhatsApp bağlı",qr:"QR kodu bekleniyor",closed:"WhatsApp penceresi kapalı",offline:"çevrimdışı",error:"hata",off:"WhatsApp bağlanmadı"}[data.whatsappAgent.state]??data.whatsappAgent.state)+" · "+ago(data.whatsappAgent.lastSeen,tr):tr("henüz bağlanmadı"))}))];
  }
 
  function settings(){
@@ -67,7 +67,7 @@ export function mountPhoneGateway(root,api){
    smsInterval:num(s.smsInterval,60,3600),smsPerDay:num(s.smsPerDay,1,1000),waInterval:num(s.waInterval,30,3600),waPerDay:num(s.waPerDay,1,400),
    sendStart:h("input",{type:"time",value:s.sendStart,disabled:dis}),sendHours:num(s.sendHours,1,16),both:h("input",{type:"checkbox",checked:s.both,disabled:dis}),ascii:h("input",{type:"checkbox",checked:s.smsAscii!==false,disabled:dis}),risk:h("input",{type:"checkbox",checked:s.waRiskAccepted,disabled:dis}),apps:h("input",{type:"checkbox",checked:!!s.apps,disabled:dis})};
   let mode=s.whatsapp;
-  const plan=h("div",{class:"pg-plan"});
+  const plan=h("div",{class:"pgw-plan"});
   const calc=()=>{
    const hours=Math.max(1,+f.sendHours.value||1),start=f.sendStart.value||"10:00",[hh,mm]=start.split(":").map(Number),endMin=(hh*60+mm+hours*60)%1440;
    const end=String(Math.floor(endMin/60)).padStart(2,"0")+":"+String(endMin%60).padStart(2,"0");
@@ -80,34 +80,34 @@ export function mountPhoneGateway(root,api){
    fill(plan,h("b",{text:tr("Her gün")+" "+start+"–"+end+" "+tr("arası gönderilir.")}),
     h("span",{text:"SMS: "+tr("ortalama")+" "+f.smsInterval.value+" "+tr("sn arayla (±%20 rastgele), günde en çok")+" "+smsCap}),
     mode!=="off"?h("span",{text:"WhatsApp: "+(mode==="auto"?tr("ortalama")+" "+f.waInterval.value+" "+tr("sn arayla (±%20 rastgele), günde en çok")+" "+waCap:tr("yarı otomatik, personel gönderir"))}):null,
-    ...warn.map(w=>h("span",{class:"pg-warnline",text:"⚠ "+w})));
+    ...warn.map(w=>h("span",{class:"pgw-warnline",text:"⚠ "+w})));
   };
   Object.values(f).forEach(i=>i.addEventListener("input",calc));
-  const riskBox=h("div",{class:"pg-risk",hidden:mode!=="auto"},h("p",{},h("b",{text:"⚠ "+tr("Otomatik WhatsApp hakkında")}),h("br"),
+  const riskBox=h("div",{class:"pgw-risk",hidden:mode!=="auto"},h("p",{},h("b",{text:"⚠ "+tr("Otomatik WhatsApp hakkında")}),h("br"),
     tr("WhatsApp, resmi olmayan otomatik gönderimi kullanım koşullarında yasaklar ve çok mesaj gönderen numaraları geçici ya da kalıcı olarak kısıtlayabilir. Riski azaltmak için mesajlar yalnızca izni olan müşterilere, günlük sınırla ve ayarladığınız aralıkla rastgele beklemelerle gönderilir. Kampanya ve toplu tanıtım için kullanmayın.")),
-   h("label",{class:"pg-check"},f.risk,h("span",{text:tr("Okudum; numaramın kısıtlanma riskini kabul ediyorum.")})));
-  const modes=h("div",{class:"pg-modes"},...[["off","Kapalı","Hatırlatmalar WhatsApp'tan gönderilmez."],["assist","Yarı otomatik","Personel tek dokunuşla gönderir. Önerilen."],["auto","Otomatik","Bilgisayardaki ajan gönderir. Risk onayı gerekir."]]
-   .map(([v,l,d])=>h("label",{class:"pg-mode"},h("input",{type:"radio",name:"pgwa",value:v,checked:mode===v,disabled:dis,onchange:()=>{mode=v;riskBox.hidden=v!=="auto";calc()}}),h("span",{},h("b",{text:tr(l)}),h("small",{text:tr(d)})))));
-  const field=(label,input,hint)=>h("label",{class:"pg-field"},h("span",{text:tr(label)}),input,hint?h("small",{class:"pg-muted",text:tr(hint)}):null);
+   h("label",{class:"pgw-check"},f.risk,h("span",{text:tr("Okudum; numaramın kısıtlanma riskini kabul ediyorum.")})));
+  const modes=h("div",{class:"pgw-modes"},...[["off","Kapalı","Hatırlatmalar WhatsApp'tan gönderilmez."],["assist","Yarı otomatik","Personel tek dokunuşla gönderir. Önerilen."],["auto","Otomatik","Bilgisayardaki ajan gönderir. Risk onayı gerekir."]]
+   .map(([v,l,d])=>h("label",{class:"pgw-mode"},h("input",{type:"radio",name:"pgwa",value:v,checked:mode===v,disabled:dis,onchange:()=>{mode=v;riskBox.hidden=v!=="auto";calc()}}),h("span",{},h("b",{text:tr(l)}),h("small",{text:tr(d)})))));
+  const field=(label,input,hint)=>h("label",{class:"pgw-field"},h("span",{text:tr(label)}),input,hint?h("small",{class:"pgw-muted",text:tr(hint)}):null);
   calc();
-  return [h("form",{class:"pg-card pg-settings",onsubmit:e=>{e.preventDefault();act({action:"settings",sms:f.sms.checked,simSlot:f.simSlot.value,smsInterval:+f.smsInterval.value,smsPerDay:+f.smsPerDay.value,
+  return [h("form",{class:"pgw-card pgw-settings",onsubmit:e=>{e.preventDefault();act({action:"settings",sms:f.sms.checked,simSlot:f.simSlot.value,smsInterval:+f.smsInterval.value,smsPerDay:+f.smsPerDay.value,
     whatsapp:mode,waRiskAccepted:f.risk.checked,waInterval:+f.waInterval.value,waPerDay:+f.waPerDay.value,sendStart:f.sendStart.value,sendHours:+f.sendHours.value,both:f.both.checked,smsAscii:f.ascii.checked,apps:f.apps.checked},tr("Ayarlar kaydedildi."))}},
-   h("p",{class:"pg-link"},h("span",{text:tr("Hangi mesajların (aşı, randevu, kontrol, doğum günü, borç) otomatik gideceğini ve kaç saat önce gideceğini seçmek için:")})," ",h("a",{class:"pg-btn",href:"#hatirlaticilar",text:tr("Otomatik SMS ve WhatsApp")})),
+   h("p",{class:"pgw-link"},h("span",{text:tr("Hangi mesajların (aşı, randevu, kontrol, doğum günü, borç) otomatik gideceğini ve kaç saat önce gideceğini seçmek için:")})," ",h("a",{class:"pgw-btn",href:"#hatirlaticilar",text:tr("Otomatik SMS ve WhatsApp")})),
    h("h3",{text:tr("Gönderim zamanı")}),
-   h("div",{class:"pg-grid"},field("Her gün başlangıç saati",f.sendStart),field("Kaç saat boyunca gönderilsin",f.sendHours,"Bitmeyen mesajlar ertesi gün aynı saatte devam eder.")),
-   h("p",{class:"pg-muted",text:tr("Hatırlatma ve toplu mesajlar sıraya alınır ve bu pencerede tek tek, aralıklı gönderilir. Sohbetten yazılan yanıtlar ve onay formu bağlantıları beklemeden gider. Randevu saati geçen hatırlatma gönderilmez.")}),
-   h("h3",{text:"SMS"}),h("label",{class:"pg-check"},f.sms,h("span",{text:tr("SMS'leri kliniğin telefonundan gönder (Netgsm gerekmez)")})),h("label",{class:"pg-check"},f.ascii,h("span",{text:tr("Türkçe karakterleri sadeleştir (ş→s, ğ→g, ı→i): mesaj 160 karakterlik tek SMS'e sığar; Türkçe karakterli SMS 70 karakterde bölünür.")})),
-   h("div",{class:"pg-grid"},field("SIM kartı",f.simSlot),field("Kaç saniyede bir (en az 60)",f.smsInterval,"Önerilen 75 sn: Android'in 30 dakikada 30 SMS sınırının altında kalır."),field("Günde en fazla",f.smsPerDay)),
+   h("div",{class:"pgw-grid"},field("Her gün başlangıç saati",f.sendStart),field("Kaç saat boyunca gönderilsin",f.sendHours,"Bitmeyen mesajlar ertesi gün aynı saatte devam eder.")),
+   h("p",{class:"pgw-muted",text:tr("Hatırlatma ve toplu mesajlar sıraya alınır ve bu pencerede tek tek, aralıklı gönderilir. Sohbetten yazılan yanıtlar ve onay formu bağlantıları beklemeden gider. Randevu saati geçen hatırlatma gönderilmez.")}),
+   h("h3",{text:"SMS"}),h("label",{class:"pgw-check"},f.sms,h("span",{text:tr("SMS'leri kliniğin telefonundan gönder (Netgsm gerekmez)")})),h("label",{class:"pgw-check"},f.ascii,h("span",{text:tr("Türkçe karakterleri sadeleştir (ş→s, ğ→g, ı→i): mesaj 160 karakterlik tek SMS'e sığar; Türkçe karakterli SMS 70 karakterde bölünür.")})),
+   h("div",{class:"pgw-grid"},field("SIM kartı",f.simSlot),field("Kaç saniyede bir (en az 60)",f.smsInterval,"Önerilen 75 sn: Android'in 30 dakikada 30 SMS sınırının altında kalır."),field("Günde en fazla",f.smsPerDay)),
    h("h3",{text:"WhatsApp"}),modes,riskBox,
-   h("div",{class:"pg-grid"},field("Kaç saniyede bir (otomatik, en az 30)",f.waInterval,"Önerilen 120 sn (saatte yaklaşık 30 mesaj)."),field("Günde en fazla (otomatik)",f.waPerDay,"Yeni numarada ilk hafta 20-50 ile başlayın.")),
-   h("label",{class:"pg-check"},f.both,h("span",{text:tr("Hatırlatmaları SMS ve WhatsApp'tan aynı anda gönder (müşterinin iki kanalda da izni varsa)")})),
+   h("div",{class:"pgw-grid"},field("Kaç saniyede bir (otomatik, en az 30)",f.waInterval,"Önerilen 120 sn (saatte yaklaşık 30 mesaj)."),field("Günde en fazla (otomatik)",f.waPerDay,"Yeni numarada ilk hafta 20-50 ile başlayın.")),
+   h("label",{class:"pgw-check"},f.both,h("span",{text:tr("Hatırlatmaları SMS ve WhatsApp'tan aynı anda gönder (müşterinin iki kanalda da izni varsa)")})),
    h("h3",{text:tr("Instagram, Facebook, Telegram ve WhatsApp mesajları")}),
-   h("label",{class:"pg-check"},f.apps,h("span",{text:tr("Uygulama mesajlarını Sohbet'e aktar (API ve ücret gerekmez)")})),
-   h("ol",{class:"pg-steps"},...["Bu telefonda klinik hesaplarınızla Instagram, Facebook Messenger, Telegram ve WhatsApp (Business) uygulamaları açık olsun.","Telefonda Ayarlar › Bildirimler › Bildirim erişimi bölümünden Termux:API'ye izin verin.","Gelen mesajlar bildirimden okunur ve Sohbet'e düşer. Yanıtınız telefonda \"Kopyala ve aç\" bildirimi olarak çıkar: dokunun, sohbete yapıştırıp gönderin. WhatsApp'ta numara biliniyorsa yanıt yukarıdaki WhatsApp ayarıyla gider."].map(x=>h("li",{text:tr(x)}))),
-   h("p",{class:"pg-muted",text:tr("Yalnızca bildirimi gelen yazılı mesajlar aktarılır; fotoğraf, sesli mesaj ve uygulama açıkken okunan mesajlar aktarılmaz.")}),
+   h("label",{class:"pgw-check"},f.apps,h("span",{text:tr("Uygulama mesajlarını Sohbet'e aktar (API ve ücret gerekmez)")})),
+   h("ol",{class:"pgw-steps"},...["Bu telefonda klinik hesaplarınızla Instagram, Facebook Messenger, Telegram ve WhatsApp (Business) uygulamaları açık olsun.","Telefonda Ayarlar › Bildirimler › Bildirim erişimi bölümünden Termux:API'ye izin verin.","Gelen mesajlar bildirimden okunur ve Sohbet'e düşer. Yanıtınız telefonda \"Kopyala ve aç\" bildirimi olarak çıkar: dokunun, sohbete yapıştırıp gönderin. WhatsApp'ta numara biliniyorsa yanıt yukarıdaki WhatsApp ayarıyla gider."].map(x=>h("li",{text:tr(x)}))),
+   h("p",{class:"pgw-muted",text:tr("Yalnızca bildirimi gelen yazılı mesajlar aktarılır; fotoğraf, sesli mesaj ve uygulama açıkken okunan mesajlar aktarılmaz.")}),
    plan,
-   h("p",{class:"pg-muted",text:tr("Not: Bilgilendirme amaçlı hatırlatmalar için izin gerekmez; kampanya ve tanıtım iletileri için müşterinin onayı (İYS) gerekir. Sistem yalnızca SMS/WhatsApp izni \"Var\" olan müşterilere gönderir.")}),
-   data.canManage?h("div",{class:"pg-actions"},h("button",{class:"pg-btn dark",text:tr("Kaydet")})):h("p",{class:"pg-muted",text:tr("Ayarları yalnızca klinik yöneticisi değiştirebilir.")})),
+   h("p",{class:"pgw-muted",text:tr("Not: Bilgilendirme amaçlı hatırlatmalar için izin gerekmez; kampanya ve tanıtım iletileri için müşterinin onayı (İYS) gerekir. Sistem yalnızca SMS/WhatsApp izni \"Var\" olan müşterilere gönderir.")}),
+   data.canManage?h("div",{class:"pgw-actions"},h("button",{class:"pgw-btn dark",text:tr("Kaydet")})):h("p",{class:"pgw-muted",text:tr("Ayarları yalnızca klinik yöneticisi değiştirebilir.")})),
    testForm()];
  }
  function testForm(){
@@ -117,12 +117,12 @@ export function mountPhoneGateway(root,api){
    phone.value=d?("0"+d).replace(/^(\d{4})(\d{0,3})(\d{0,2})(\d{0,2}).*$/,(m,a,b,c,e)=>[a,b,c,e].filter(Boolean).join(" ")):""});
   const paired=data.devices.length>0,s=data.settings;
   const hint=!paired?tr("Henüz telefon bağlanmadı: önce Kurulum sekmesinden telefonu eşleştirin."):!s.sms?tr("SMS gönderimi kapalı: yukarıda “SMS'leri kliniğin telefonundan gönder” kutusunu işaretleyip Kaydet'e basın."):"";
-  return h("form",{class:"pg-card",onsubmit:e=>{e.preventDefault();
+  return h("form",{class:"pgw-card",onsubmit:e=>{e.preventDefault();
     const d=phone.value.replace(/\D/g,"").replace(/^(0090|090|90|0)(?=5\d{9}$)/,"");
     if(!/^5\d{9}$/.test(d)){toast(tr("Telefon numarası 05XX XXX XX XX biçiminde, 0 ile birlikte 11 hane olmalı."));phone.focus();return}
     act({action:"test",channel:ch.value,phone:phone.value,text:text.value},tr("Deneme mesajı kuyruğa eklendi."))}},
-   h("h3",{text:tr("Deneme mesajı")}),hint?h("p",{class:"pg-warnline",text:"⚠ "+hint}):null,h("div",{class:"pg-grid"},h("label",{class:"pg-field"},h("span",{text:tr("Kanal")}),ch),h("label",{class:"pg-field"},h("span",{text:tr("Telefon")}),phone),h("label",{class:"pg-field wide"},h("span",{text:tr("Metin")}),text)),
-   h("div",{class:"pg-actions"},h("button",{class:"pg-btn",text:tr("Gönder")})));
+   h("h3",{text:tr("Deneme mesajı")}),hint?h("p",{class:"pgw-warnline",text:"⚠ "+hint}):null,h("div",{class:"pgw-grid"},h("label",{class:"pgw-field"},h("span",{text:tr("Kanal")}),ch),h("label",{class:"pgw-field"},h("span",{text:tr("Telefon")}),phone),h("label",{class:"pgw-field wide"},h("span",{text:tr("Metin")}),text)),
+   h("div",{class:"pgw-actions"},h("button",{class:"pgw-btn",text:tr("Gönder")})));
  }
  function queue(){
   const label={queued:"Bekliyor",claimed:"Gönderiliyor",sent:"Gönderildi",failed:"Gönderilemedi",unknown:"Belirsiz",cancelled:"İptal",expired:"Süresi geçti"};
@@ -130,19 +130,19 @@ export function mountPhoneGateway(root,api){
   const rows=data.outbox.filter(o=>filter==="all"||(filter==="wait"?["queued","claimed"].includes(o.status):filter==="problem"?["failed","unknown","expired"].includes(o.status):o.channel===filter));
   const assist=data.settings.whatsapp==="assist"?data.outbox.filter(o=>o.channel==="whatsapp"&&o.status==="queued"):[];
   return [
-   assist.length?h("section",{class:"pg-card pg-assist"},h("h3",{text:"💬 "+tr("Gönderilmeyi bekleyen WhatsApp mesajları")}),
-    h("p",{class:"pg-muted",text:tr("Düğmeye basınca WhatsApp hazır metinle açılır; Gönder'e dokunmanız yeterli.")}),
-    ...assist.slice(0,30).map(o=>h("div",{class:"pg-row"},h("div",{},h("b",{text:o.phone}),h("p",{text:o.body})),
-     h("a",{class:"pg-btn dark",href:o.link,target:"_blank",rel:"noopener",text:tr("Aç ve gönder"),onclick:()=>setTimeout(()=>act({action:"opened",id:o.id}),400)})))):null,
-   h("div",{class:"pg-filter"},...[["all","Tümü"],["wait","Bekleyen"],["problem","Sorunlu"],["sms","SMS"],["whatsapp","WhatsApp"]].map(([k,l])=>h("button",{type:"button",class:filter===k?"on":"",onclick:()=>{filter=k;draw()},text:tr(l)}))),
-   rows.length?h("div",{class:"pg-table-wrap"},h("table",{class:"pg-table"},h("thead",{},h("tr",{},...["Zaman","Kanal","Alıcı","Mesaj","Kaynak","Durum",""].map(t=>h("th",{text:tr(t)})))),
-    h("tbody",{},...rows.map(o=>h("tr",{},h("td",{text:when(o.at)}),h("td",{text:o.channel==="sms"?"SMS":o.channel==="whatsapp"?"WhatsApp":tr("Uygulama yanıtı")}),h("td",{text:o.channel==="app"?({whatsapp:"WhatsApp",instagram:"Instagram",facebook:"Facebook",telegram:"Telegram",messenger:"Messenger"}[o.phone]||o.phone):o.phone}),h("td",{class:"pg-msg",text:o.body,title:o.body}),
-     h("td",{text:tr(source[o.source]||o.source)}),h("td",{},h("span",{class:"pg-st "+o.status,text:tr(label[o.status]||o.status)}),o.error?h("small",{class:"pg-err",text:o.error}):null),
-     h("td",{class:"pg-row-actions"},o.status==="queued"?h("button",{type:"button",class:"pg-link",text:tr("İptal"),onclick:()=>act({action:"cancel",id:o.id})}):null,
-      o.status==="expired"?h("button",{type:"button",class:"pg-link",text:tr("Yeniden dene"),onclick:()=>act({action:"retry",id:o.id})}):null,
-      o.status==="failed"?h("button",{type:"button",class:"pg-link",text:tr("Yeniden dene"),onclick:()=>{if(confirm(tr("Telefon bu mesajı gönderilemedi olarak bildirdi; yine de alıcıya ulaşmış olabilir. Alıcıya gelmediğini kontrol ettiyseniz devam edin. Yeniden gönderilsin mi?")))act({action:"retry",id:o.id,checked:!0})}}):null,
-      o.status==="unknown"?h("button",{type:"button",class:"pg-link",text:tr("Yeniden dene"),onclick:()=>{if(confirm(tr("Bu mesajın alıcıya ulaşıp ulaşmadığı bilinmiyor. Yeniden gönderilirse iki kez gidebilir. Devam edilsin mi?")))act({action:"retry",id:o.id,checked:!0})}}):null,
-      o.link?h("a",{class:"pg-link",href:o.link,target:"_blank",rel:"noopener",text:tr("Aç ve gönder"),onclick:()=>setTimeout(()=>act({action:"opened",id:o.id}),400)}):null)))))):h("p",{class:"pg-muted pg-empty",text:tr("Kayıt yok.")})];
+   assist.length?h("section",{class:"pgw-card pgw-assist"},h("h3",{text:"💬 "+tr("Gönderilmeyi bekleyen WhatsApp mesajları")}),
+    h("p",{class:"pgw-muted",text:tr("Düğmeye basınca WhatsApp hazır metinle açılır; Gönder'e dokunmanız yeterli.")}),
+    ...assist.slice(0,30).map(o=>h("div",{class:"pgw-row"},h("div",{},h("b",{text:o.phone}),h("p",{text:o.body})),
+     h("a",{class:"pgw-btn dark",href:o.link,target:"_blank",rel:"noopener",text:tr("Aç ve gönder"),onclick:()=>setTimeout(()=>act({action:"opened",id:o.id}),400)})))):null,
+   h("div",{class:"pgw-filter"},...[["all","Tümü"],["wait","Bekleyen"],["problem","Sorunlu"],["sms","SMS"],["whatsapp","WhatsApp"]].map(([k,l])=>h("button",{type:"button",class:filter===k?"on":"",onclick:()=>{filter=k;draw()},text:tr(l)}))),
+   rows.length?h("div",{class:"pgw-table-wrap"},h("table",{class:"pgw-table"},h("thead",{},h("tr",{},...["Zaman","Kanal","Alıcı","Mesaj","Kaynak","Durum",""].map(t=>h("th",{text:tr(t)})))),
+    h("tbody",{},...rows.map(o=>h("tr",{},h("td",{text:when(o.at)}),h("td",{text:o.channel==="sms"?"SMS":o.channel==="whatsapp"?"WhatsApp":tr("Uygulama yanıtı")}),h("td",{text:o.channel==="app"?({whatsapp:"WhatsApp",instagram:"Instagram",facebook:"Facebook",telegram:"Telegram",messenger:"Messenger"}[o.phone]||o.phone):o.phone}),h("td",{class:"pgw-msg",text:o.body,title:o.body}),
+     h("td",{text:tr(source[o.source]||o.source)}),h("td",{},h("span",{class:"pgw-st "+o.status,text:tr(label[o.status]||o.status)}),o.error?h("small",{class:"pgw-err",text:o.error}):null),
+     h("td",{class:"pgw-row-actions"},o.status==="queued"?h("button",{type:"button",class:"pgw-link",text:tr("İptal"),onclick:()=>act({action:"cancel",id:o.id})}):null,
+      o.status==="expired"?h("button",{type:"button",class:"pgw-link",text:tr("Yeniden dene"),onclick:()=>act({action:"retry",id:o.id})}):null,
+      o.status==="failed"?h("button",{type:"button",class:"pgw-link",text:tr("Yeniden dene"),onclick:()=>{if(confirm(tr("Telefon bu mesajı gönderilemedi olarak bildirdi; yine de alıcıya ulaşmış olabilir. Alıcıya gelmediğini kontrol ettiyseniz devam edin. Yeniden gönderilsin mi?")))act({action:"retry",id:o.id,checked:!0})}}):null,
+      o.status==="unknown"?h("button",{type:"button",class:"pgw-link",text:tr("Yeniden dene"),onclick:()=>{if(confirm(tr("Bu mesajın alıcıya ulaşıp ulaşmadığı bilinmiyor. Yeniden gönderilirse iki kez gidebilir. Devam edilsin mi?")))act({action:"retry",id:o.id,checked:!0})}}):null,
+      o.link?h("a",{class:"pgw-link",href:o.link,target:"_blank",rel:"noopener",text:tr("Aç ve gönder"),onclick:()=>setTimeout(()=>act({action:"opened",id:o.id}),400)}):null)))))):h("p",{class:"pgw-muted pgw-empty",text:tr("Kayıt yok.")})];
  }
  function draw(){if(!data)return;drawStrip();drawTabs();fill(body,...(tab==="kurulum"?setup():tab==="ayarlar"?settings():queue()))}
  // Anlık bağlantı kopmasında (fetch TypeError) ekrandaki bilgi korunur; küçük bir not gösterilip sonraki turda yeniden denenir.
@@ -150,8 +150,8 @@ export function mountPhoneGateway(root,api){
  async function load(){try{data=await get();offline?.remove();offline=null;draw()}catch(e){
   const net=e instanceof TypeError||/fetch|network|load failed/i.test(e.message||"");
   const msg=net?tr("Sunucuya şu an ulaşılamadı; internet bağlantısı kontrol ediliyor ve 15 saniye içinde yeniden denenecek."):e.message;
-  if(data&&net){if(!offline){offline=h("p",{class:"pg-warnline",role:"status"});body.before(offline)}offline.textContent="⚠ "+msg;return}
-  fill(body,h("p",{class:"pg-err",text:msg}))}}
+  if(data&&net){if(!offline){offline=h("p",{class:"pgw-warnline",role:"status"});body.before(offline)}offline.textContent="⚠ "+msg;return}
+  fill(body,h("p",{class:"pgw-err",text:msg}))}}
  const loop=()=>{if(!root.isConnected)return;if(!document.hidden&&tab!=="ayarlar"&&!root.querySelector("form :focus"))load();timer=setTimeout(loop,15000)};
  load();timer=setTimeout(loop,15000);
  return()=>clearTimeout(timer);

@@ -505,7 +505,7 @@ export async function mountClinicAccounts(ui,params) {
     appUsage(usage,data,openMember,resendTools).catch(e=>usage.replaceChildren(el("h2","Uygulamayı kullananlar"),el("p",e.message,{className:"suite-muted"})));
     // Şifremi unuttum istekleri (SMS gidemediyse tek dokunuşla SMS/WhatsApp) — yalnız istek varsa görünür.
     const resets=el("div");usage.before(resets);
-    import("./password-resets-clinic.js?v=1").then(m=>m.mountResetList(resets,{api:clinicFetch,tr:s=>s})).catch(()=>{});
+    import("./password-resets-clinic.js?v=5").then(m=>m.mountResetList(resets,{api:clinicFetch,tr:s=>s})).catch(()=>{});
   }
 
   await management();

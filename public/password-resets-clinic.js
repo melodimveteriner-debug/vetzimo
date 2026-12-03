@@ -2,21 +2,21 @@
 // Hasta sahibi kartında (portal bölümünün altında) ve bayinin Hesaplar sayfasında durum + tek dokunuşla gönderim:
 // SMS sırada → SMS gönderildi / bağlantı paylaşıldı (şifre bekleniyor) → Şifre yenilendi. SMS gidemezse kırmızı uyarı.
 const CSS = `
-.pr-box .pr-body{padding:0 15px 15px;display:grid;gap:10px}
+.pr-box .prs-body{padding:0 15px 15px;display:grid;gap:10px}
 .pr-row{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;border:1px solid var(--line,#e6e0f5);border-radius:14px;padding:10px 12px;background:var(--paper,#fff)}
 .pr-row.is-bad{border-color:#f2b8c6;box-shadow:0 0 0 3px #fdebef}
 .pr-row.is-done{border-color:#bfe6d4}
 .pr-info{display:grid;gap:3px;min-width:0;flex:1 1 280px}
 .pr-info strong{overflow-wrap:anywhere}
 .pr-info small{opacity:.75;font-size:.78rem}
-.pr-pill{justify-self:start;font-size:.74rem;font-weight:800;border-radius:999px;padding:3px 10px;background:#efeaff;color:#4b2fa8}
-.pr-pill.done{background:#e3f6ee;color:#0b5c43}.pr-pill.bad{background:#fdebef;color:#8c2240}.pr-pill.wait{background:#fff3d6;color:#8a5a00}
-.pr-acts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;flex:0 1 auto}
+.prs-pill{justify-self:start;font-size:.74rem;font-weight:800;border-radius:999px;padding:3px 10px;background:#efeaff;color:#4b2fa8}
+.prs-pill.done{background:#e3f6ee;color:#0b5c43}.prs-pill.bad{background:#fdebef;color:#8c2240}.prs-pill.wait{background:#fff3d6;color:#8a5a00}
+.prs-acts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;flex:0 1 auto}
 .pr-msg{font-size:.82rem;flex-basis:100%;text-align:right}
 .pr-qr{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:12px;border:1px dashed var(--line,#e6e0f5);border-radius:14px;background:#fff}
 .pr-qr svg{flex:0 0 auto;border-radius:10px}
 .pr-qr-side{display:grid;gap:8px;max-width:340px}.pr-qr-side p{margin:0;font-size:.86rem;color:#1b1f2a}
-@media (max-width:560px){.pr-acts{justify-content:flex-start}.pr-msg{text-align:left}}
+@media (max-width:560px){.prs-acts{justify-content:flex-start}.pr-msg{text-align:left}}
 `;
 const css = () => { if (!document.getElementById("pr-clinic-css")) document.head.append(Object.assign(document.createElement("style"), {id: "pr-clinic-css", textContent: CSS})); };
 const el = (tag, text, props = {}) => { const n = Object.assign(document.createElement(tag), props); if (text) n.textContent = text; return n; };
@@ -28,11 +28,11 @@ function row(item, {api, tr, onChange}) {
   const info = el("div", "", {className: "pr-info"});
   const cls = item.status === "done" ? "done" : BAD.includes(item.status) ? "bad" : WAIT.includes(item.status) ? "wait" : "";
   info.append(el("strong", (item.name || item.phone) + (item.name ? " · " + item.phone : "")),
-    el("span", tr(item.label), {className: "pr-pill " + cls}),
+    el("span", tr(item.label), {className: "prs-pill " + cls}),
     el("small", tr("İstek") + ": " + fmt(item.createdAt) + (item.doneAt ? " · " + tr("Yenilendi") + ": " + fmt(item.doneAt) : "") + (item.by ? " · " + item.by : "")));
   r.append(info);
   if (item.canSend) {
-    const acts = el("div", "", {className: "pr-acts"}), msg = el("small", "", {className: "pr-msg", role: "status"});
+    const acts = el("div", "", {className: "prs-acts"}), msg = el("small", "", {className: "pr-msg", role: "status"});
     const send = async (channel, button) => {
       button.disabled = true; msg.textContent = "";
       // WhatsApp penceresi tıklama anında açılır (açılır pencere engeline takılmaz); bağlantı sunucudan gelince yönlendirilir.
@@ -92,7 +92,7 @@ export function mountResetCard(main, client, {api, tr = s => s}) {
     const head = el("header", "", {className: "panel-head"}), title = el("div");
     title.append(el("h2", tr("Şifre yenileme istekleri")), el("p", tr("Hasta sahibi “Şifremi unuttum” dedi. SMS gidemezse buradan tek dokunuşla SMS veya WhatsApp ile gönderin; şifresini yenileyince “Şifre yenilendi” görünür.")));
     head.append(title);
-    const body = el("div", "", {className: "pr-body"});
+    const body = el("div", "", {className: "prs-body"});
     for (const it of items.slice(0, 5)) body.append(row(it, {api, tr, onChange: draw}));
     box.replaceChildren(head, body); box.hidden = false;
   };
@@ -110,8 +110,8 @@ export async function mountResetList(container, {api, tr = s => s}) {
     if (!items || !items.length) { box.hidden = true; return; }
     const open = items.filter(i => BAD.includes(i.status)).length;
     const title = el("h2", tr("Şifre yenileme istekleri"));
-    if (open) title.append(" ", el("span", open + " " + tr("gönderilemedi"), {className: "pr-pill bad"}));
-    const body = el("div", "", {className: "pr-body"});
+    if (open) title.append(" ", el("span", open + " " + tr("gönderilemedi"), {className: "prs-pill bad"}));
+    const body = el("div", "", {className: "prs-body"});
     for (const it of items) body.append(row(it, {api, tr, onChange: draw}));
     box.replaceChildren(title, el("p", tr("Son 7 gündeki “Şifremi unuttum” istekleri ve durumları."), {className: "suite-muted"}), body); box.hidden = false;
   };
