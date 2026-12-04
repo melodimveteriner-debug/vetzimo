@@ -343,3 +343,4 @@ a.lv-kpi:hover,a.lv-kpi:focus-visible{transform:translateY(-3px);box-shadow:0 14
   .lv-qb,.lv-kpi,.lv-card,.lv .button{transition:none}
 }
 @media (max-width:760px){.lv-compact .lv-hero{padding-bottom:96px}}
+.lv-udder .lv-checks{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}.lv-udder .lv-checks .lv-check{display:inline-flex;align-items:center;gap:6px;width:auto}.lv-udder .lv-checks input{width:20px;height:20px;min-height:0}

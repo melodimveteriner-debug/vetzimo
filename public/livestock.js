@@ -509,8 +509,8 @@ export function mountLivestock(root, ctx) {
         ["html", "", "html", {html: `<div class="lv-udder">${Object.entries(QUARTERS).map(([k, l]) => `<fieldset><legend>${T(l)}</legend>
           <label>${T("Tırnak")}<select name="h_${k}_claw"><option value="">—</option><option value="ic">${T("İç")}</option><option value="dis">${T("Dış")}</option><option value="ikisi">${T("İkisi")}</option></select></label>
           <label>${T("Lezyon")}<input name="h_${k}_lesion" list="lv-lesions"></label><label>${T("Bölge")}<input name="h_${k}_zone" maxlength="20"></label>
-          <label>${T("Uygulama")}<input name="h_${k}_treatment"></label><label class="lv-check"><input type="checkbox" name="h_${k}_block"><span>${T("Blok")}</span></label>
-          <label class="lv-check"><input type="checkbox" name="h_${k}_bandage"><span>${T("Bandaj")}</span></label></fieldset>`).join("")}</div>
+          <label>${T("Uygulama")}<input name="h_${k}_treatment"></label><div class="lv-checks"><label class="lv-check"><input type="checkbox" name="h_${k}_block"><span>${T("Blok")}</span></label>
+          <label class="lv-check"><input type="checkbox" name="h_${k}_bandage"><span>${T("Bandaj")}</span></label></div></fieldset>`).join("")}</div>
           <datalist id="lv-lesions">${["Taban ülseri", "Beyaz çizgi hastalığı", "Dijital dermatit", "İnterdijital flegmon", "Sole hemorajisi", "Tırnak çatlağı", "Topuk erozyonu"].map(x => `<option>${T(x)}</option>`).join("")}</datalist>`}],
         ["trimmer", "Tırnak bakımı yapan", "text"], ["recheck", "Kontrol tarihi", "date"]],
       bcs: [["score", "BCS (1–5)", "number", {required: true, step: "0.25", min: 1, max: 5}]],
