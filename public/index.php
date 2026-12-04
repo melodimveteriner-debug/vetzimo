@@ -353,6 +353,14 @@ try {
         if (!is_readable($file)) throw new RuntimeException('VetZimo arayüz dosyaları eksik.', 503);
         header("Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; frame-src 'self' https://www.paytr.com; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
         header('Content-Type: text/html; charset=utf-8');
+        // Yüklü uygulamalar (Android/iOS/masaüstü/PWA) sürüm etiketi aynı kalıp içeriği değişen dosyaları "değişmez" önbellekte
+        // tutabiliyor; bu beyaz ekrana yol açar. Her cihaz dönem değişince bir kez HTTP önbelleğini temizler.
+        // Yalnız "cache": oturum, çerezler ve cihazdaki şifreli çalışma alanı önbelleği silinmez.
+        $cacheEpoch = '20261204b';
+        if (($_COOKIE['vz_cv'] ?? '') !== $cacheEpoch) {
+            header('Clear-Site-Data: "cache"');
+            setcookie('vz_cv',$cacheEpoch,['expires'=>time()+400*86400,'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Lax']);
+        }
         $html = marketAndPanelFavicon(file_get_contents($file),$config['assets']);
         $pwa = '<link rel="manifest" href="/vetzimo.webmanifest"><link rel="apple-touch-icon" href="/vetzimo-pwa-192.png"><script defer src="/pwa-install.js?v=68"></script>';
         echo VetNet\Cpanel\UiLocale::page(str_ireplace('</head>',$pwa.'</head>',$html),$config);

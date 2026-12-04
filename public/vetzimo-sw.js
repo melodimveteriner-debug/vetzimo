@@ -1,13 +1,15 @@
-const CACHE = 'vetzimo-public-offline-r83';
+const CACHE = 'vetzimo-public-offline-r84';
 // Bağlantısız çalışma: klinik uygulama kabuğu (kullanıcı verisi içermeyen HTML) ve sürümlü statik dosyalar önbelleğe alınır;
 // kayıtlar tarayıcıdaki şifreli önbellekten gösterilir. API yanıtları asla önbelleğe alınmaz.
-const APP = 'vetzimo-app-shell-r1';
+const APP = 'vetzimo-app-shell-r2';
 const SHELL = new Set(['/clinic', '/klinik']);
 const ASSET = /\.(?:js|css|svg|png|webp|woff2|json|onnx|txt)$/;
 const OFFLINE = '/vetzimo-offline.html';
 const PANELS = new Set(['/app', '/giris', '/clinic', '/klinik', '/hasta-sahibi', '/yonetim', '/uygulama']);
 
 self.addEventListener('install', event => {
+  // Yeni sürüm beklemeden devreye girer; eski önbellekler activate'te silinir.
+  self.skipWaiting();
   event.waitUntil(caches.open(CACHE).then(cache => cache.add(new Request(OFFLINE, {cache: 'reload'}))));
 });
 self.addEventListener('activate', event => {
@@ -22,14 +24,19 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  // Sürümlü statik dosyalar (?v=): önbellekten hızlı, arka planda güncellenir; API ve diğer istekler dokunulmaz.
+  // Sürümlü statik dosyalar (?v=): önce ağ (tarayıcının HTTP önbelleği zaten hızlı yanıtlar), bağlantı yoksa bu önbellek.
+  // Önbellek-önce kullanılmaz: etiketi değişmeden güncellenen bir dosya yüklü uygulamalarda eski kalıp beyaz ekrana yol açıyordu.
   if (request.mode !== 'navigate') {
     if (url.pathname.startsWith('/api/') || !ASSET.test(url.pathname) || !url.search.includes('v=') && !url.pathname.startsWith('/ui-copy/')) return;
     event.respondWith((async () => {
       const cache = await caches.open(APP);
-      const hit = await cache.match(request);
-      const fresh = fetch(request).then(r => { if (r.ok && r.type === 'basic') cache.put(request, r.clone()).catch(() => {}); return r; }).catch(() => hit || Response.error());
-      return hit || fresh;
+      try {
+        const r = await fetch(request);
+        if (r.ok && r.type === 'basic') cache.put(request, r.clone()).catch(() => {});
+        return r;
+      } catch {
+        return (await cache.match(request)) || Response.error();
+      }
     })());
     return;
   }

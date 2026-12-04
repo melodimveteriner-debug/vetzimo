@@ -82,7 +82,7 @@ export async function mountDevices(root, ctx) {
         const a = h("a", "dv-file", (r.data?.file?.type === "application/dicom" ? "🩻 " + tr("Görüntüyü aç") : "📎 ") + " " + (r.data?.file?.name || tr("Dosya")), {href: "/api/clinic/devices/file/" + r.file, target: "_blank", rel: "noopener"});
         if (r.data?.file?.type === "application/dicom") a.addEventListener("click", async e => {
           e.preventDefault();
-          try { const blob = await (await ctx.api("/api/clinic/devices/file/" + r.file)).blob(); const m = await import("./dicom-viewer.js?v=1"); m.openViewer(new File([blob], r.data.file.name, {type: "application/dicom"}), {esc: s => String(s)}); }
+          try { const blob = await (await ctx.api("/api/clinic/devices/file/" + r.file)).blob(); const m = await import("./dicom-viewer.js?v=2"); m.openViewer(new File([blob], r.data.file.name, {type: "application/dicom"}), {esc: s => String(s)}); }
           catch (er) { say(er.message, true); }
         });
         card.append(a);

@@ -1,6 +1,6 @@
 import {opsFetch} from "./center-ops.js";
 import {paginate} from "./paged.js?v=2";
-import {saasTerms,termValue} from "./saas-market.js?v=2";
+import {saasTerms,termValue} from "./saas-market.js?v=3";
 import {termDate,termStatus} from "./saas-subscription.js";
 
 const money=value=>new Intl.NumberFormat("tr-TR",{style:"currency",currency:"TRY"}).format(value/100);

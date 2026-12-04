@@ -841,7 +841,7 @@ export async function mountCenterSuite(ui,session){
  }
  async function marketEditor(){
   // Satış Sitesi Stüdyosu: sayfalar (canlı önizleme, SEO, ek bölüm), uygulama indirmeleri ve QR, otomatik demo.
-  const module=await import('./center-market.js?v=8');
+  const module=await import('./center-market.js?v=11');
   await module.mountMarketStudio(content,{call,url,params});
  }
  async function notifications(){

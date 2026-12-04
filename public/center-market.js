@@ -44,7 +44,7 @@ export async function mountMarketStudio(root, {call, url, params}) {
 // ───────────────────────────── Sayfalar ─────────────────────────────
 async function pages(body, {call, url, params}) {
   const [list, editedPages] = await Promise.all([
-    fetch("/cpanel-market-pages.json?v=2").then(r => { if (!r.ok) throw Error("Satış sitesi sayfa listesi yüklenemedi."); return r.json(); }),
+    fetch("/cpanel-market-pages.json?v=3").then(r => { if (!r.ok) throw Error("Satış sitesi sayfa listesi yüklenemedi."); return r.json(); }),
     call("market-status").catch(() => ({pages: []})),
   ]);
   const edited = new Map(editedPages.pages.map(p => [p.path, p]));
