@@ -25,7 +25,7 @@ export async function mountCreditShop(ui,{section=""}={}) {
   const state=data.subscription;
   const current=state.current||state.terms.find(t=>t.status==="scheduled")||state.terms[0];
   const trial=state.current?.kind==="trial";
-  const daysLeft=current?Math.max(0,Math.ceil((new Date(current.ends_on+"T23:59:59+03:00")-Date.now())/864e5)):0;
+  const daysLeft=current?Math.max(0,Math.round((Date.parse(current.ends_on)-Date.parse(new Date(Date.now()+108e5).toISOString().slice(0,10)))/864e5)):0;
   heading("Abonelik mağazası","Paketinizi seçin, kartla anında ya da havaleyle ödeyin.");
   if (section==="odeme-tamam") view.append(el("p","Ödemeniz alındı. Banka onayı birkaç saniye içinde gelir; aboneliğiniz otomatik açılır ve aşağıdaki siparişlerde “Ödendi” olarak görünür.",{className:"store-preview store-ok",role:"status"}));
   if (section==="odeme-hata") view.append(el("p","Ödeme tamamlanmadı. Kartınızdan para çekilmedi; tekrar deneyebilir veya havale seçebilirsiniz.",{className:"store-preview store-bad",role:"alert"}));

@@ -41,7 +41,7 @@ if (form) {
   // Satış sitesinden "Satın Alın": hesap açma adımları + ödeme (kart / havale) bilgisi; mevcut hesabı olan giriş yapar.
   if (query.get("satin-al")==="1") {
     const plan=String(query.get("plan")||"").replace(/[^a-z0-9-]/g,"");
-    const name={pro:"Pro",plus:"Plus"}[plan]||plan.toUpperCase();
+    const name=String(query.get("ad")||"").replace(/[\u0000-\u001f<>]/g,"").trim().slice(0,120)||{pro:"Pro",plus:"Plus"}[plan]||plan;
     const h1=document.querySelector("main h1"); if (h1) h1.textContent=name+" paketini satın alın";
     const intro=h1?.parentElement?.querySelector("p"); if (intro) intro.textContent="Üç kısa adımda kliniğiniz VetZimo’da: hesabınızı açın, sözleşmeyi onaylayın, kartla ya da havaleyle ödeyin.";
     const steps=document.createElement("ol");steps.className="buy-steps";

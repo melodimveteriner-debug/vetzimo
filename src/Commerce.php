@@ -94,6 +94,23 @@ final class Commerce
         } catch (\PDOException) { if ($this->db->inTransaction()) $this->db->rollBack(); /* tablolar henüz yoksa sonraki istekte denenir */ }
     }
 
+    /** Bir kez çalışır: önceki kurulumda Kurumsal pakette kapalı kalan büyükbaş yetkisini açar (en üst paket her alanı kapsar). */
+    private function enterpriseLivestock(): void
+    {
+        try {
+            $q=$this->db->prepare("SELECT 1 FROM center_management WHERE id=? AND kind='livestock_enterprise'");
+            $q->execute(['0000000000000000000000000000a005']);
+            if ($q->fetchColumn()) return;
+            $json=$this->db->query("SELECT settings FROM clinic_package_settings WHERE plan_id='ozel'")->fetchColumn();
+            $s=$json===false?null:json_decode((string)$json,true);
+            if (is_array($s) && isset($s['capabilities']) && ($s['capabilities']['livestock'] ?? null)===false) {
+                $s['capabilities']['livestock']=true;
+                $this->db->prepare("UPDATE clinic_package_settings SET settings=? WHERE plan_id='ozel'")->execute([json_encode($s,JSON_THROW_ON_ERROR)]);
+            }
+            $this->db->prepare("INSERT IGNORE INTO center_management(id,kind,payload) VALUES (?,'livestock_enterprise','{\"done\":true}')")->execute(['0000000000000000000000000000a005']);
+        } catch (\PDOException) { /* tablolar henüz yoksa sonraki istekte denenir */ }
+    }
+
     /** Bir kez çalışır: büyükbaş paketlerinin kapsamını Plus paketinin modüllerinden kurar (fiyat merkezde girilir, "fiyat sorunuz"). */
     private function seedLivestockPlans(): void
     {
@@ -121,7 +138,8 @@ final class Commerce
                 $s=json_decode((string)$json,true);
                 if (!is_array($s) || !isset($s['capabilities']) || array_key_exists('livestock',$s['capabilities'])) continue;
                 // Ücretsiz paket = demo paketi: kedi-köpek ve büyükbaş birlikte görünür (ajanlar demoda zaten kapalı).
-                $s['capabilities']=['petClinic'=>true,'livestock'=>$id==='ucretsiz']+$s['capabilities'];
+                // Kurumsal en üst pakettir: büyükbaş da dahildir (Kedi-Köpek + Büyükbaş'tan geçişte panel kaybolmaz).
+                $s['capabilities']=['petClinic'=>true,'livestock'=>in_array($id,['ucretsiz','ozel'],true)]+$s['capabilities'];
                 $this->db->prepare('UPDATE clinic_package_settings SET settings=? WHERE plan_id=?')->execute([json_encode($s,JSON_THROW_ON_ERROR),$id]);
             }
             $this->db->prepare("INSERT IGNORE INTO center_management(id,kind,payload) VALUES (?,'livestock_plans','{\"done\":true}')")->execute(['0000000000000000000000000000a003']);
@@ -133,6 +151,7 @@ final class Commerce
         $this->retireLegacyPlans();
         $this->seedLivestockPlans();
         $this->fillLivestockFeatures();
+        $this->enterpriseLivestock();
         $plans=self::plans();
         foreach ($this->db->query('SELECT plan_id,settings FROM clinic_package_settings') as $row) {
             $id=$row['plan_id'];

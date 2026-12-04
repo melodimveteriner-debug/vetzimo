@@ -105,7 +105,7 @@ export async function mountCenterSuite(ui,session){
  // Her sayfanın ne işe yaradığı başlığın altında görünür.
  const descriptions={genel:'Bugün müdahale etmeniz gerekenler, eksik kurulumlar ve temel göstergeler.',analiz:'Bayi, gelir ve kullanım eğilimleri.',
   bayiler:'Bayi hesapları, yetkiler, abonelik ve kullanım ayrıntıları.',basvurular:'Demo istekleri: değerlendirme, onay ve dönüşüm.',abonelikler:'Bayi paket dönemleri; atama, yenileme ve bitiş tarihleri.',destek:'Bayilerden gelen destek talepleri ve yanıtlar.',
-  paketler:'Ücretsiz, Pro, Plus ve Kurumsal paketlerin özellik, modül, sınır ve fiyatları.','ek-paketler':'SMS, WhatsApp ve diğer sınırlı haklar için ek paketler; gizleme ve elle kredi.','evde-hizmet':'Evde hizmet paket şablonları.',
+  paketler:'Pet, Büyükbaş ve Pet + Büyükbaş paketlerinin özellik, modül, sınır ve fiyatları.','ek-paketler':'SMS, WhatsApp ve diğer sınırlı haklar için ek paketler; gizleme ve elle kredi.','evde-hizmet':'Evde hizmet paket şablonları.',
   odemeler:'Bayi ödeme bildirimleri ve onaylar.','odeme-kanallari':'PayTR kart ödemesi ayarı; abonelik ve ek paket siparişleri, havale onayı.','magaza-banka':'Havale/EFT ile satış için IBAN ve alıcı bilgisi.',
   muhasebe:'Tüm bayilerin kasa hareketleri.',satislar:'Bayilerin satışlarda aldığı ödemeler.',tahsilatlar:'Bayilerin ek tahsilatları.',raporlar:'Dönemsel mali özet.',
   iletisim:'Satış sitesindeki iletişim formundan gelen mesajlar; buradan yazdığınız yanıt kişiye e-posta ile gider.',bildirimler:'E-posta (SMTP) ve bildirim kanalları.','merkez-iletisim':'Merkezin SMS/WhatsApp hattı ve yöneticiye giden uyarılar.',duyurular:'Bayi panelinde görünen duyurular.',reklam:'Bayi panelindeki tanıtım alanları.',

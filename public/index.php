@@ -226,12 +226,16 @@ try {
         $buyPeriod=($_GET['donem'] ?? '')==='monthly' ? 'monthly' : 'yearly';
         if (!preg_match('/\A[a-z0-9][a-z0-9-]{0,31}\z/',$buyPlan)) { header('Location: /platform/paketler',true,302); exit; }
         $buyDb=Database::connect($config['dsn'],$config['username'],$config['password']);
+        // Yalnız satışta (yayında, silinmemiş) olan paket satın alınabilir; ad katalogdan gelir (merkezde değiştirilen ad da görünür).
+        $buyInfo=(new VetNet\Cpanel\Commerce($buyDb))->catalog()[$buyPlan] ?? null;
+        if (!is_array($buyInfo) || ($buyInfo['published'] ?? true)===false || ($buyInfo['deleted'] ?? false)===true || $buyPlan==='ucretsiz') { header('Location: /platform/paketler',true,302); exit; }
+        $buyName=mb_substr(trim((string)($buyInfo['name'] ?? $buyPlan)),0,120);
         $buyActor=(new SessionRepository($buyDb))->resolve($_COOKIE,time());
         $buyHash='#kredi-magazasi/paket-'.$buyPlan.'-'.$buyPeriod;
         if (($buyActor['role'] ?? '')==='dealer') { header('Location: /clinic'.$buyHash,true,302); exit; }
         // Hesabı olmayan: telefon doğrulama + sözleşme + şifre ile hesap açılır; girişten sonra seçilen paketin ödeme adımı açılır.
         setcookie('vz_buy',$buyPlan.'-'.$buyPeriod,['expires'=>time()+7*86400,'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Lax']);
-        header('Location: /platform/deneme?plan='.rawurlencode($buyPlan).'&donem='.$buyPeriod.'&satin-al=1',true,302);
+        header('Location: /platform/deneme?plan='.rawurlencode($buyPlan).'&donem='.$buyPeriod.'&satin-al=1&ad='.rawurlencode($buyName),true,302);
         exit;
     }
     if (!$externalWeb && in_array($method,['GET','HEAD'],true) && preg_match('~\A/(?:yandex_[0-9a-f]{6,40}|google[0-9a-f]{8,40})\.html\z~',$path)) {
