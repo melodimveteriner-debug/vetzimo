@@ -1871,3 +1871,11 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
   .top-menu .nav-item{padding:5px;font-size:12px}
   .top-menu .nav-item svg{display:none}
 }
+/* Telefonda üst arama: dokununca tam genişlikte açılır, 16px yazı (iOS yakınlaştırmasız), sonuçlar her şeyin üstünde */
+@media (max-width:760px){
+ .topbar .clinic-search .global-search input{font-size:16px}
+ .topbar .clinic-search .global-search{cursor:text}
+ .topbar .clinic-search:is(:focus-within,:has(#finder:not([hidden]))){position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:8px;right:8px;max-width:none;z-index:2147483000}
+ .topbar .clinic-search:is(:focus-within,:has(#finder:not([hidden]))) .global-search{height:46px;padding-inline:12px;gap:8px;border-radius:14px;background:var(--paper);box-shadow:0 10px 30px #15253b55}
+ .clinic-search:is(:focus-within,:has(#finder:not([hidden]))) .search-popover{position:fixed;inset:calc(env(safe-area-inset-top,0px) + 62px) 8px auto;max-height:calc(100dvh - 80px);overflow:auto;z-index:2147483001}
+}

@@ -344,3 +344,12 @@ a.lv-kpi:hover,a.lv-kpi:focus-visible{transform:translateY(-3px);box-shadow:0 14
 }
 @media (max-width:760px){.lv-compact .lv-hero{padding-bottom:96px}}
 .lv-udder .lv-checks{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}.lv-udder .lv-checks .lv-check{display:inline-flex;align-items:center;gap:6px;width:auto}.lv-udder .lv-checks input{width:20px;height:20px;min-height:0}
+/* Alan geçişi: tek simge (tema düğmesi gibi); diğer alanın logosu görünür, tıklayınca geçer */
+.vz-seg.vz-seg-one{padding:0;border:0;background:none;gap:0;flex:0 0 auto}
+.vz-seg.vz-seg-one button{display:grid;place-items:center;width:42px;height:42px;min-height:0;padding:0;border-radius:50%;background:rgba(255,255,255,.92);border:1px solid rgba(255,255,255,.6);box-shadow:0 4px 12px rgba(20,10,60,.18);cursor:pointer;transition:transform .2s,box-shadow .2s}
+.vz-seg.vz-seg-one button:hover,.vz-seg.vz-seg-one button:focus-visible{transform:scale(1.08);box-shadow:0 6px 18px rgba(20,10,60,.28)}
+.vz-seg.vz-seg-one button i{width:34px;height:34px;background:none;animation:vz-seg-flip .45s cubic-bezier(.2,.8,.3,1.2)}
+.vz-seg.vz-seg-one button i img{width:32px;height:32px}
+@keyframes vz-seg-flip{from{transform:rotateY(90deg) scale(.7);opacity:0}}
+@media (max-width:760px){.vz-seg.vz-seg-one button{width:36px;height:36px}.vz-seg.vz-seg-one button i{width:30px;height:30px}.vz-seg.vz-seg-one button i img{width:28px;height:28px}}
+@media (prefers-reduced-motion:reduce){.vz-seg.vz-seg-one button i{animation:none}.vz-seg.vz-seg-one button{transition:none}}
