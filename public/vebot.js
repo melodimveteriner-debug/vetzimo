@@ -11,6 +11,9 @@ import {suggestCases, SYMPTOM_STATS} from "./vet-symptoms.js?v=3";
 import {exoticAnswer, EXOTIC_STATS, exoticSpecies} from "./vet-exotic.js?v=2";
 import {chatAnswer, stripGreeting, firstName, dayPart, HEALTH} from "./vet-chat.js?v=1";
 import {extractSymptoms} from "./vet-symptoms.js?v=3";
+// Büyükbaş, koyun ve keçi bilgi tabanı VeBot açılışını yavaşlatmasın diye arka planda yüklenir (birkaç ms içinde hazır olur).
+let LV = null;
+import("./vet-livestock.js?v=1").then(m => { LV = m; }).catch(() => {});
 
 const TZ = "Europe/Istanbul";
 const isoDay = new Intl.DateTimeFormat("en-CA", {timeZone:TZ, year:"numeric", month:"2-digit", day:"2-digit"});
@@ -509,9 +512,9 @@ export function createEngine(ctx) {
   const rawUser = () => savedName() || (() => { try { return typeof ctx.user === "function" ? ctx.user() : ""; } catch { return ""; } })();
   const userName = () => firstName(rawUser());
   ctx.__name = rawUser;
-  const hasSpeciesWord = f => /\b(kedi\w*|kope[kg]\w*|cat|dog|yavru)\b/.test(f) || !!exoticSpecies(f);
+  const hasSpeciesWord = f => /\b(kedi\w*|kope[kg]\w*|cat|dog|yavru)\b/.test(f) || !!exoticSpecies(f) || !!LV?.isLivestockText(f);
   const SYMPTOM_CHIPS = [["Kusma", "kusma"], ["İshal", "ishal"], ["İştahsızlık", "iştahsızlık"], ["Halsizlik", "halsizlik"], ["Öksürük", "öksürük"], ["Kaşıntı", "kaşıntı"], ["Topallık", "topallık"], ["İdrar sorunu", "idrar yapamıyor"]];
-  const SPECIES_CHIPS = [["Kedi", "kedi"], ["Köpek", "köpek"], ["Tavşan", "tavşan"], ["Kuş", "muhabbet kuşu"], ["Kobay", "kobay"], ["Sürüngen", "iguana"]];
+  const SPECIES_CHIPS = [["Kedi", "kedi"], ["Köpek", "köpek"], ["Tavşan", "tavşan"], ["Kuş", "muhabbet kuşu"], ["Kobay", "kobay"], ["Sürüngen", "iguana"], ["İnek", "inek"], ["Koyun", "koyun"], ["Keçi", "keçi"]];
   const DETAIL_Q = ["Yaşı, cinsiyeti ve kısırlaştırılmış mı?", "Belirtiler ne zamandır var, artıyor mu?", "İştahı, su tüketimi, dışkı ve idrarı nasıl?", "Aşıları ve parazit uygulamaları güncel mi?", "Ateş, kilo, mukoza rengi gibi muayene bulguları var mı?"];
   function clarify(kind, text, preview) {
     const n = userName();
@@ -563,6 +566,9 @@ export function createEngine(ctx) {
       const named = findPatients(text);
       const pet = named.length === 1 ? named[0] : null;
       const petCtx = pet ? {species: /kedi/i.test(pet.species || "") ? "cat" : /k[öo]pek/i.test(pet.species || "") ? "dog" : "", weight: pet.weight, name: pet.name} : {};
+      // Büyükbaş, koyun, keçi sorusu: sürü sağlığı, doz ve arınma, ihbarı mecburi hastalıklar
+      const lv = LV?.livestockAnswer(text);
+      if (lv) return answer(lv.text, {...lv, urgent: lv.urgent || isUrgent(text)});
       // Egzotik hayvan (tavşan, kobay, kuş, sürüngen…) sorusu ya da kayıtlı hastanın türü egzotikse önce egzotik bilgi tabanı
       const exo = exoticAnswer(pet && !/kedi|k[öo]pek/i.test(pet.species || "") && pet.species ? pet.species + " " + text : text);
       if (exo) return answer(exo.text, {...exo, urgent: exo.urgent || isUrgent(text)});
@@ -698,6 +704,12 @@ export function mountVeBot(ctx) {
           EXOTIC_STATS.drugs + " ilaç için türe göre doz (gram/kg ile toplam miktar ve mL), türde tehlikeli ilaçlar (ör. tavşanda ağızdan penisilin, kaplumbağada ivermektin)",
           "Normal yaşamsal değerler, ömür, beslenme ve barınma uyarıları"],
           ["Tavşan yemiyor dışkı yapmıyor", "35 g muhabbet kuşu enrofloksasin", "Kobay C vitamini dozu", "İguana çenesi yumuşadı titriyor", "Kaplumbağaya ivermektin verilir mi", "Papağan tüy yolma"]),
+        section("Büyükbaş, koyun ve keçi", [
+          "Sığır (inek, düve, buzağı, boğa, manda) · koyun (koç, kuzu) · keçi (teke, oğlak)",
+          (LV?.LIVESTOCK_STATS.cases || 65) + " hastalık kartı: metabolik, üreme, meme sağlığı, topallık, yenidoğan, solunum, paraziter ve ihbarı mecburi hastalıklar (belirti, tanı, tedavi, korunma)",
+          (LV?.LIVESTOCK_STATS.drugs || 38) + " ilaç için türe göre doz, kiloya göre toplam miktar ve mL, et ve süt arınma süresi; gıda hayvanında yasak ilaçlar",
+          "Belirtiden olası hastalıkları sıralama, normal değerler, gebelik ve kızgınlık bilgileri, aşı takvimi"],
+          ["İnek doğumdan sonra kalkamıyor titriyor", "600 kg inek oksitetrasiklin dozu", "Keçi aşı takvimi", "Koyunda enterotoksemi tedavisi", "Kuzu kanlı ishal ıkınıyor", "Arınma süresi"]),
         section("İlaç ve dozlar", [
           (KNOWLEDGE_STATS.drugs + (CLINICAL_STATS.drugs || 0)) + "'i aşkın veteriner ve beşeri ilaç için kiloya göre doz, uygulama yolu ve uyarılar",
           "Tablet / mL hesabı, kedi-köpek farkları ve kontrendikasyonlar"],
@@ -850,7 +862,7 @@ export function mountVeBot(ctx) {
       if (!greeted) {
         greeted = true;
         const nm = (() => { try { return firstName(ctx.__name ? ctx.__name() : ctx.user?.() || ""); } catch { return ""; } })();
-        bubble("bot", renderAnswer({text: dayPart() + (nm ? " " + nm : "") + ", ben VeBot. Hasta, ilaç, belirti ya da kliniğinizle ilgili her şeyi sorabilir, benimle sohbet de edebilirsiniz.", note:"Kedi ve köpek hastalıkları, belirtilerden olası tanılar, ilaç dozları, zehirlenmeler ve klinik verileriniz hakkında soru sorabilirsiniz. Yanıtlar yalnızca bu cihazda hazırlanır; veriler dışarı gönderilmez.", links:[["Neler biliyorum?", "about:"]]}));
+        bubble("bot", renderAnswer({text: dayPart() + (nm ? " " + nm : "") + ", ben VeBot. Hasta, ilaç, belirti ya da kliniğinizle ilgili her şeyi sorabilir, benimle sohbet de edebilirsiniz.", note:"Kedi-köpek, egzotik hayvanlar ile büyükbaş, koyun ve keçi hastalıkları; belirtilerden olası tanılar, ilaç dozları ve arınma süreleri, zehirlenmeler ve klinik verileriniz hakkında soru sorabilirsiniz. Yanıtlar yalnızca bu cihazda hazırlanır; veriler dışarı gönderilmez.", links:[["Neler biliyorum?", "about:"]]}));
       }
       requestAnimationFrame(() => input.focus({preventScroll:true}));
     } else {
