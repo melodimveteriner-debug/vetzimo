@@ -34,6 +34,7 @@ fresh test_rtpl empty; run reminder-templates.php env VETNET_TEST_DSN='mysql:hos
 run agent-download.php php tests/agent-download.php
 fresh test_vc empty; run vaccine-continuation.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_vc' php tests/vaccine-continuation.php
 fresh test_saledisc empty; run sale-discounts.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_saledisc' php tests/sale-discounts.php
+fresh test_lv empty; run livestock.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_lv' php tests/livestock.php
 fresh test_pintake empty; run partner-intake.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_pintake;charset=utf8mb4' php tests/partner-intake.php
 fresh test_salecorr empty; run sale-correction.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_salecorr' php tests/sale-correction.php
 fresh test_taskalert empty; run task-alerts.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_taskalert' php tests/task-alerts.php

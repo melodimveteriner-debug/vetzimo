@@ -80,7 +80,7 @@ final class Livestock
             PRIMARY KEY(partner_id,product_id,species,route)) $t");
         $this->db->exec("CREATE TABLE IF NOT EXISTS lv_plan (
             partner_id CHAR(32) NOT NULL, id CHAR(24) NOT NULL, version INT NOT NULL DEFAULT 1, case_id CHAR(24) NULL, animal_id CHAR(24) NOT NULL,
-            product_id VARCHAR(80) NOT NULL DEFAULT '', product_name VARCHAR(200) NOT NULL, route VARCHAR(20) NOT NULL DEFAULT '', dose VARCHAR(80) NOT NULL DEFAULT '',
+            product_id VARCHAR(80) NOT NULL DEFAULT '', product_name VARCHAR(200) NOT NULL, route VARCHAR(80) NOT NULL DEFAULT '', dose VARCHAR(80) NOT NULL DEFAULT '',
             qty_each INT NOT NULL DEFAULT 1, doses INT NOT NULL DEFAULT 1, every_h INT NOT NULL DEFAULT 24, starts DATETIME NOT NULL,
             status VARCHAR(10) NOT NULL DEFAULT 'onayli', approved_by VARCHAR(120) NOT NULL DEFAULT '', note VARCHAR(400) NOT NULL DEFAULT '', created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL,
             PRIMARY KEY(partner_id,id), KEY lv_plan_a(partner_id,animal_id,status)) $t");
@@ -88,7 +88,7 @@ final class Livestock
             partner_id CHAR(32) NOT NULL, id CHAR(24) NOT NULL, op_key VARCHAR(64) NOT NULL, animal_id CHAR(24) NOT NULL, farm_id CHAR(24) NOT NULL,
             case_id CHAR(24) NULL, plan_id CHAR(24) NULL, plan_version INT NULL, batch_id CHAR(24) NULL, product_id VARCHAR(80) NOT NULL DEFAULT '', product_name VARCHAR(200) NOT NULL,
             lot_id VARCHAR(80) NOT NULL DEFAULT '', lot_serial VARCHAR(80) NOT NULL DEFAULT '', lot_expiry VARCHAR(10) NOT NULL DEFAULT '', qty INT NOT NULL DEFAULT 0, dose VARCHAR(80) NOT NULL DEFAULT '',
-            route VARCHAR(20) NOT NULL DEFAULT '', site VARCHAR(80) NOT NULL DEFAULT '', at DATETIME NOT NULL, author VARCHAR(120) NOT NULL DEFAULT '', device VARCHAR(64) NOT NULL DEFAULT '',
+            route VARCHAR(80) NOT NULL DEFAULT '', site VARCHAR(80) NOT NULL DEFAULT '', at DATETIME NOT NULL, author VARCHAR(120) NOT NULL DEFAULT '', device VARCHAR(64) NOT NULL DEFAULT '',
             skipped TINYINT(1) NOT NULL DEFAULT 0, skip_reason VARCHAR(300) NOT NULL DEFAULT '',
             milk_h INT NULL, meat_h INT NULL, milk_until DATETIME NULL, meat_until DATETIME NULL, wd_source VARCHAR(300) NOT NULL DEFAULT '',
             stock_move VARCHAR(64) NOT NULL DEFAULT '', review TINYINT(1) NOT NULL DEFAULT 0, review_note VARCHAR(300) NOT NULL DEFAULT '',
@@ -100,7 +100,7 @@ final class Livestock
             reason VARCHAR(300) NOT NULL, test VARCHAR(200) NOT NULL DEFAULT '', author VARCHAR(120) NOT NULL DEFAULT '', PRIMARY KEY(partner_id,id), KEY lv_rel_a(partner_id,animal_id)) $t");
         $this->db->exec("CREATE TABLE IF NOT EXISTS lv_batch (
             partner_id CHAR(32) NOT NULL, id CHAR(24) NOT NULL, farm_id CHAR(24) NOT NULL, title VARCHAR(160) NOT NULL, product_id VARCHAR(80) NOT NULL DEFAULT '',
-            product_name VARCHAR(200) NOT NULL, route VARCHAR(20) NOT NULL DEFAULT '', dose VARCHAR(80) NOT NULL DEFAULT '', qty_each INT NOT NULL DEFAULT 1, lot_id VARCHAR(80) NOT NULL DEFAULT '',
+            product_name VARCHAR(200) NOT NULL, route VARCHAR(80) NOT NULL DEFAULT '', dose VARCHAR(80) NOT NULL DEFAULT '', qty_each INT NOT NULL DEFAULT 1, lot_id VARCHAR(80) NOT NULL DEFAULT '',
             criteria TEXT NULL, snapshot MEDIUMTEXT NOT NULL, approved_by VARCHAR(120) NOT NULL DEFAULT '', booster_days INT NULL, status VARCHAR(10) NOT NULL DEFAULT 'acik',
             created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, PRIMARY KEY(partner_id,id), KEY lv_batch_f(partner_id,farm_id)) $t");
         $this->db->exec("CREATE TABLE IF NOT EXISTS lv_event (
@@ -128,6 +128,18 @@ final class Livestock
             partner_id CHAR(32) NOT NULL, at DATETIME(3) NOT NULL, author VARCHAR(120) NOT NULL DEFAULT '', action VARCHAR(40) NOT NULL, ref VARCHAR(64) NOT NULL DEFAULT '',
             detail VARCHAR(600) NOT NULL DEFAULT '', KEY lv_audit_p(partner_id,at)) $t");
         $this->db->exec("CREATE TABLE IF NOT EXISTS lv_settings (partner_id CHAR(32) NOT NULL PRIMARY KEY, data TEXT NOT NULL) $t");
+        $this->db->exec("CREATE TABLE IF NOT EXISTS lv_meta (k VARCHAR(40) NOT NULL PRIMARY KEY, v VARCHAR(200) NOT NULL) $t");
+        if ($this->db->query("SELECT v FROM lv_meta WHERE k='schema'")->fetchColumn() !== '2') {
+            // Birden çok uygulama yolu (ör. "IM, SC") için yol alanı genişletildi; kayıtlar değişmez.
+            // Bakanlık kataloğundan seçilen ilacın kimliği plan, toplu işlem ve uygulamada saklanır.
+            foreach (['lv_plan', 'lv_admin', 'lv_batch'] as $tb) {
+                $this->db->exec("ALTER TABLE $tb MODIFY route VARCHAR(80) NOT NULL DEFAULT ''");
+                $has = $this->db->prepare('SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=\'catalog_id\'');
+                $has->execute([$tb]);
+                if (!(int)$has->fetchColumn()) $this->db->exec("ALTER TABLE $tb ADD COLUMN catalog_id VARCHAR(40) NOT NULL DEFAULT ''");
+            }
+            $this->db->exec("REPLACE INTO lv_meta(k,v) VALUES ('schema','2')");
+        }
         self::$ready = true;
     }
 
@@ -157,6 +169,22 @@ final class Livestock
         if ($v < $min || $v > $max) throw new RuntimeException($label.' '.$min.'–'.$max.' aralığında olmalıdır.', 422);
         return $v;
     }
+    /** Uygulama yolu: tek değer veya dizi (aynı uygulamada birden çok yol seçilebilir). "IM, SC" biçiminde saklanır. */
+    private static function routes(object $b): string
+    {
+        $v = $b->route ?? '';
+        $list = is_array($v) ? $v : preg_split('/\s*[,+]\s*/u', (string)$v);
+        $out = [];
+        foreach ($list as $r) {
+            $r = trim((string)$r);
+            if ($r === '') continue;
+            if (!preg_match('/^[\p{L}\p{N} .\/\-]{1,20}$/u', $r)) throw new RuntimeException('Uygulama yolu geçersiz.', 422);
+            if (!in_array($r, $out, true)) $out[] = $r;
+        }
+        if (count($out) > 6) throw new RuntimeException('En fazla 6 uygulama yolu seçilebilir.', 422);
+        return mb_substr(implode(', ', $out), 0, 80);
+    }
+
     private static function hours(object $b, string $k, string $label): ?int
     {
         $v = $b->$k ?? null;
@@ -264,10 +292,21 @@ final class Livestock
         return $out;
     }
 
+    /** Birden çok yolda her yolun kuralı aranır; en uzun süre ve en sıkı kısıt geçerlidir. Bir yolun süresi bilinmiyorsa sonuç bilinmiyor olur. */
     private function ruleFor(string $p, string $product, string $species, string $route): ?array
     {
         if ($product === '') return null;
-        return $this->one('SELECT * FROM lv_rule WHERE partner_id=? AND product_id=? AND species=? AND route IN (?,\'\') ORDER BY route DESC LIMIT 1', [$p, $product, $species, $route]);
+        $routes = array_values(array_filter(array_map('trim', explode(',', $route)), 'strlen')) ?: [''];
+        $out = null; $missing = false;
+        foreach ($routes as $rt) {
+            $r = $this->one('SELECT * FROM lv_rule WHERE partner_id=? AND product_id=? AND species=? AND route IN (?,\'\') ORDER BY route DESC LIMIT 1', [$p, $product, $species, $rt]);
+            if (!$r) { $missing = true; continue; }
+            if ($out === null) { $out = $r; continue; }
+            foreach (['milk_h', 'meat_h'] as $k) $out[$k] = $out[$k] === null || $r[$k] === null ? null : max((int)$out[$k], (int)$r[$k]);
+            $out['lactating_ok'] = min((int)$out['lactating_ok'], (int)$r['lactating_ok']); $out['pregnant_ok'] = min((int)$out['pregnant_ok'], (int)$r['pregnant_ok']);
+            $out['source'] .= ' · '.$r['source'];
+        }
+        return $missing ? null : $out;
     }
 
     /* ------------------------------------------------------------ stok */
@@ -369,6 +408,9 @@ final class Livestock
             'reviews' => ['reviews' => $this->reviews($p, $branch)],
             'settings' => ['settings' => $this->settings($p), 'species' => self::SPECIES],
             'export' => $this->export($p, $a, $branch, (string)($q['farm'] ?? '')),
+            'drugs' => (new VetDrugCatalog($this->db))->search(mb_substr((string)($q['q'] ?? ''), 0, 80), (string)($q['species'] ?? ''), (int)($q['limit'] ?? 30)),
+            'drug' => ['drug' => (new VetDrugCatalog($this->db))->get(mb_substr((string)($q['id'] ?? ''), 0, 40))],
+            'druginfo' => ['info' => (new VetDrugCatalog($this->db))->info()],
             default => throw new RuntimeException('Görünüm bulunamadı.', 404),
         };
     }
@@ -1041,16 +1083,16 @@ final class Livestock
         $starts = self::when($b, 'starts', true, 'Başlangıç');
         $id = (string)($b->id ?? '');
         $now = self::now();
-        $vals = [self::str($b, 'product', 80), self::str($b, 'productName', 200, true, 'Ürün'), self::str($b, 'route', 20), self::str($b, 'dose', 80, true, 'Doz'), $qty, $doses, $every, $starts, self::str($b, 'note', 400)];
+        $vals = [self::str($b, 'product', 80), self::str($b, 'productName', 200, true, 'Ürün'), self::routes($b), self::str($b, 'dose', 80, true, 'Doz'), $qty, $doses, $every, $starts, self::str($b, 'note', 400), self::str($b, 'catalog', 40)];
         if ($id === '') {
             $id = self::id();
-            $this->db->prepare("INSERT INTO lv_plan(partner_id,id,version,case_id,animal_id,product_id,product_name,route,dose,qty_each,doses,every_h,starts,note,status,approved_by,created_at,updated_at) VALUES (?,?,1,?,?,?,?,?,?,?,?,?,?,?,'onayli',?,?,?)")
+            $this->db->prepare("INSERT INTO lv_plan(partner_id,id,version,case_id,animal_id,product_id,product_name,route,dose,qty_each,doses,every_h,starts,note,catalog_id,status,approved_by,created_at,updated_at) VALUES (?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,'onayli',?,?,?)")
                 ->execute([$p, $id, $case ?: null, $an['id'], ...$vals, self::who($a), $now, $now]);
         } else {
             // Protokol değişikliği geçmiş uygulamaların kayıtlı sürümünü değiştirmez: sürüm artar, eski uygulamalar eski sürümü taşır.
             $cur = $this->one('SELECT * FROM lv_plan WHERE partner_id=? AND id=? AND animal_id=?', [$p, $id, $an['id']]);
             if (!$cur) throw new RuntimeException('Plan bulunamadı.', 404);
-            $this->db->prepare('UPDATE lv_plan SET version=version+1,product_id=?,product_name=?,route=?,dose=?,qty_each=?,doses=?,every_h=?,starts=?,note=?,approved_by=?,updated_at=? WHERE partner_id=? AND id=?')
+            $this->db->prepare('UPDATE lv_plan SET version=version+1,product_id=?,product_name=?,route=?,dose=?,qty_each=?,doses=?,every_h=?,starts=?,note=?,catalog_id=?,approved_by=?,updated_at=? WHERE partner_id=? AND id=?')
                 ->execute([...$vals, self::who($a), $now, $p, $id]);
         }
         $this->audit($p, $a, 'plan.save', $id, $vals[1].' '.$vals[3]);
@@ -1092,7 +1134,7 @@ final class Livestock
         $productId = self::str($b, 'product', 80) ?: (string)($pl['product_id'] ?? '');
         $productName = self::str($b, 'productName', 200) ?: (string)($pl['product_name'] ?? '');
         if ($productName === '') throw new RuntimeException('Ürün seçin.', 422);
-        $route = self::str($b, 'route', 20) ?: (string)($pl['route'] ?? '');
+        $route = self::routes($b) ?: (string)($pl['route'] ?? '');
         $qty = (int)($b->qty ?? ($pl['qty_each'] ?? 0));
         if ($qty < 0 || $qty > 10000) throw new RuntimeException('Kullanılan miktar geçersiz.', 422);
         $id = self::id();
@@ -1108,6 +1150,7 @@ final class Livestock
             // Arınma: ürün kuralı (tür + yol) öncelikli; kural yoksa hekimin bu uygulama için yazdığı süre; ikisi de yoksa bilinmiyor (sıfır sayılmaz).
             $rule = $this->ruleFor($p, $productId, $an['species'], $route);
             $repro = $this->reproState($p, $an['id'], $an);
+            $catalog = mb_substr((string)($b->catalog ?? ''), 0, 40) ?: (string)($pl['catalog_id'] ?? ($batch['catalog_id'] ?? ''));
             if ($rule) {
                 $milkH = $rule['milk_h'] !== null ? (int)$rule['milk_h'] : null; $meatH = $rule['meat_h'] !== null ? (int)$rule['meat_h'] : null; $src = 'Ürün kuralı: '.$rule['source'];
                 $lact = $an['sex'] === 'D' && $repro['lastCalving'] && !$repro['dry'];
@@ -1119,6 +1162,21 @@ final class Livestock
             } else {
                 $milkH = self::hours($b, 'milkH', 'Süt arınması'); $meatH = self::hours($b, 'meatH', 'Et arınması');
                 if ($milkH !== null || $meatH !== null) $src = self::str($b, 'wdSource', 300, true, 'Arınma bilgisinin kaynağı');
+                // Bakanlık ÜÖÖ'den otomatik okunan süre, hekim prospektüs metniyle karşılaştırdığını onaylamadan kullanılmaz.
+                if ($catalog !== '' && ($milkH !== null || $meatH !== null) && str_starts_with($src, 'Bakanlık ÜÖÖ') && empty($b->wdConfirmed))
+                    throw new RuntimeException('Prospektüsten okunan arınma süresini metinle karşılaştırıp onaylayın.', 422);
+            }
+            if ($catalog !== '') {
+                $cf = (new VetDrugCatalog($this->db))->flags($catalog, $an['species']);
+                $lact = $an['sex'] === 'D' && $repro['lastCalving'] && !$repro['dry'];
+                $bad = !$cf ? '' : (!$cf['licensed'] ? (self::SPECIES[$an['species']] ?? $an['species']).' için ruhsatlı değildir (ruhsat dışı kullanım)'
+                    : (!empty($cf['foodBanned']) ? 'gıda değeri olan hayvanlarda kullanılmaz'
+                    : ($cf['milkBanned'] && $lact ? 'sağmal hayvanda kullanılmaz' : ($cf['pregnantBanned'] && $repro['pregnant'] ? 'gebe hayvanda kullanılmaz' : ''))));
+                if ($bad !== '' && !str_contains($src, 'Hekim gerekçesi')) {
+                    $why = self::str($b, 'override', 300);
+                    if ($why === '') throw new RuntimeException('Bakanlık ürün bilgisine göre bu ilaç '.$bad.'. Hekim gerekçesi yazmadan kaydedilemez.', 409);
+                    $src = trim($src.' · Prospektüs uyarısı ('.$bad.') · Hekim gerekçesi: '.$why, ' ·');
+                }
             }
             $base = new \DateTimeImmutable($at, new \DateTimeZone(self::TZ));
             $mu = $milkH === null ? null : $base->modify("+$milkH hours")->format('Y-m-d H:i:s');
@@ -1133,10 +1191,10 @@ final class Livestock
             $near = $this->one('SELECT id,device,author FROM lv_admin WHERE partner_id=? AND animal_id=? AND product_id=? AND voided=0 AND skipped=0 AND ABS(TIMESTAMPDIFF(MINUTE,at,?))<=120 LIMIT 1', [$p, $an['id'], $productId, $at]);
             if ($near && (!$pl || $near['device'] !== $device)) { $review = 1; $rnote = 'Olası mükerrer: 2 saat içinde aynı ürün başka kayıtla da girildi ('.$near['author'].').'; }
         }
-        $this->db->prepare('INSERT INTO lv_admin(partner_id,id,op_key,animal_id,farm_id,case_id,plan_id,plan_version,batch_id,product_id,product_name,lot_id,lot_serial,lot_expiry,qty,dose,route,site,at,author,device,skipped,skip_reason,milk_h,meat_h,milk_until,meat_until,wd_source,stock_move,review,review_note,created_at,synced_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        $this->db->prepare('INSERT INTO lv_admin(partner_id,id,op_key,animal_id,farm_id,case_id,plan_id,plan_version,batch_id,product_id,product_name,lot_id,lot_serial,lot_expiry,qty,dose,route,site,at,author,device,skipped,skip_reason,milk_h,meat_h,milk_until,meat_until,wd_source,stock_move,review,review_note,created_at,synced_at,catalog_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
             ->execute([$p, $id, $op, $an['id'], $an['farm_id'], $case ?: null, $pl['id'] ?? null, $pl['version'] ?? null, $batch['id'] ?? null, $productId, $productName,
                 $skipped ? '' : $lot, $stock['serial'], $stock['expiry'], $qty, self::str($b, 'dose', 80) ?: (string)($pl['dose'] ?? ''), $route, self::str($b, 'site', 80), $at, self::who($a), $device,
-                $skipped ? 1 : 0, $reason, $milkH, $meatH, $mu, $tu, $src, $stock['move'], $review, $rnote, self::when($b, 'createdAt', false) ?? $now, $now]);
+                $skipped ? 1 : 0, $reason, $milkH, $meatH, $mu, $tu, mb_substr($src, 0, 300), $stock['move'], $review, $rnote, self::when($b, 'createdAt', false) ?? $now, $now, $catalog ?? '']);
         $this->audit($p, $a, $skipped ? 'admin.skip' : 'admin.record', $id, $productName.' '.($an['tag'] ?? ''));
         return ['id' => $id, 'withdrawal' => $this->withdrawal($p, $an['id']), 'review' => (bool)$review];
     }
@@ -1235,9 +1293,9 @@ final class Livestock
         $id = self::id();
         $now = self::now();
         $booster = isset($b->boosterDays) && is_numeric($b->boosterDays) && (int)$b->boosterDays > 0 ? (int)$b->boosterDays : null;
-        $this->db->prepare('INSERT INTO lv_batch(partner_id,id,farm_id,title,product_id,product_name,route,dose,qty_each,lot_id,criteria,snapshot,approved_by,booster_days,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-            ->execute([$p, $id, $farm['id'], self::str($b, 'title', 160, true, 'Başlık'), self::str($b, 'product', 80), self::str($b, 'productName', 200, true, 'Ürün'), self::str($b, 'route', 20),
-                self::str($b, 'dose', 80, true, 'Doz'), max(0, min(10000, (int)($b->qtyEach ?? 1))), self::str($b, 'lot', 80), json_encode($crit, JSON_UNESCAPED_UNICODE), json_encode($snap, JSON_UNESCAPED_UNICODE), self::who($a), $booster, $now, $now]);
+        $this->db->prepare('INSERT INTO lv_batch(partner_id,id,farm_id,title,product_id,product_name,route,dose,qty_each,lot_id,criteria,snapshot,approved_by,booster_days,created_at,updated_at,catalog_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+            ->execute([$p, $id, $farm['id'], self::str($b, 'title', 160, true, 'Başlık'), self::str($b, 'product', 80), self::str($b, 'productName', 200, true, 'Ürün'), self::routes($b),
+                self::str($b, 'dose', 80, true, 'Doz'), max(0, min(10000, (int)($b->qtyEach ?? 1))), self::str($b, 'lot', 80), json_encode($crit, JSON_UNESCAPED_UNICODE), json_encode($snap, JSON_UNESCAPED_UNICODE), self::who($a), $booster, $now, $now, self::str($b, 'catalog', 40)]);
         $this->audit($p, $a, 'batch.create', $id, count($snap).' aday');
         return ['id' => $id, 'candidates' => count($snap), 'flagged' => count(array_filter($snap, static fn($s) => $s['flags']))];
     }
@@ -1260,7 +1318,10 @@ final class Livestock
             if ($snap[$aid]['flags'] && empty($it->confirmFlags)) { $errors[] = ['animal' => $aid, 'tag' => $snap[$aid]['tag'], 'error' => 'İşaretli hayvan: '.implode(', ', $snap[$aid]['flags']).' — ayrıca onay gerekir.']; continue; }
             $req = (object)['opKey' => $it->opKey ?? '', 'animal' => $aid, 'at' => $it->at ?? '', 'product' => $bt['product_id'], 'productName' => $bt['product_name'], 'route' => $bt['route'], 'dose' => $bt['dose'],
                 'qty' => $it->qty ?? (int)$bt['qty_each'], 'lot' => $it->lot ?? $bt['lot_id'], 'skipped' => !empty($it->skipped), 'skipReason' => $it->skipReason ?? '', 'device' => $b->device ?? '',
-                'milkH' => $b->milkH ?? null, 'meatH' => $b->meatH ?? null, 'wdSource' => $b->wdSource ?? '', 'override' => $it->override ?? ''];
+                'milkH' => $b->milkH ?? null, 'meatH' => $b->meatH ?? null, 'wdSource' => $b->wdSource ?? '', 'wdConfirmed' => !empty($b->wdConfirmed), 'override' => ($it->override ?? '') ?: ($b->override ?? '')];
+            // Türe göre arınma (katalogdan önerilip hekimce doğrulanan): sığır, koyun, keçi, manda için ayrı süreler.
+            $ws = is_object($b->wdBySpecies ?? null) ? ($b->wdBySpecies->{$snap[$aid]['species']} ?? null) : null;
+            if (is_object($ws)) { $req->milkH = $ws->milkH ?? null; $req->meatH = $ws->meatH ?? null; }
             $this->db->exec('SAVEPOINT lvb');
             try { $r = $this->adminRecord($p, $a, $req, $bt); $done[] = ['animal' => $aid] + $r; $this->db->exec('RELEASE SAVEPOINT lvb'); }
             catch (RuntimeException $e) { $this->db->exec('ROLLBACK TO SAVEPOINT lvb'); $errors[] = ['animal' => $aid, 'tag' => $snap[$aid]['tag'], 'error' => $e->getMessage()]; }

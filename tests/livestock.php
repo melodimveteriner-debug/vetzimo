@@ -227,4 +227,55 @@ $cat2=(new VetNet\Cpanel\Commerce($db))->catalog();
 
 $order=array_keys(array_filter($cat2,fn($p)=>($p['published'] ?? true)!==false)); usort($order,fn($x,$y)=>(int)($cat2[$x]['rank'] ?? 50)<=>(int)($cat2[$y]['rank'] ?? 50));
 ok(array_search('buyukbas',$order)===array_search('plus',$order)+1 && array_search('pet-buyukbas',$order)===array_search('plus',$order)+2,'Paket sırası Plus sonrası değil: '.implode(',',$order));
+
+// Bakanlık ilaç kataloğu: yükleme, arama, ayrıntı, hekim onayı, ruhsat/sağmal uyarısı, çoklu yol, eşzamanlı yükleme
+$di=$G(['view'=>'druginfo'])['info']; ok($di['count']===1751 && $di['withSpc']>=1390,'Katalog yüklenmedi: '.json_encode($di));
+$sr=$G(['view'=>'drugs','q'=>'oksitetrasiklin','species'=>'sigir','limit'=>20])['drugs'];
+ok(count($sr)>=5 && $sr[0]['forSpecies'] && !array_filter($sr,fn($x)=>stripos($x['name'].$x['actives'],'oksitetra')===false && stripos(VetNet\Cpanel\VetDrugCatalog::norm($x['name'].' '.$x['actives']),'oksitetra')===false),'Katalog araması hatalı');
+ok(count($G(['view'=>'drugs','q'=>'İVERMEKTİN'])['drugs'])>=5,'Türkçe büyük harf araması çalışmadı');
+$adv=$G(['view'=>'drug','id'=>'013567a4-e908-461e-97e0-8c49c2ec3949'])['drug'];
+ok($adv['name']==='Advocine 180' && $adv['routes']===['SC','IV'] && $adv['wd']['sigir']['meat']===192 && !empty($adv['txt']['dosage']) && !empty($adv['dose']),'Katalog ayrıntısı eksik');
+fails(fn()=>$G(['view'=>'drug','id'=>'yok-boyle-ilac']),'Olmayan ilaç bulundu',404);
+$c3=$P(['op'=>'animal.save','farm'=>$farm,'species'=>'sigir','sex'=>'D','tag'=>'TR00009001','birth'=>'2023-04-04'])['id'];
+$cb=['op'=>'admin.record','animal'=>$c3,'productName'=>'Advocine 180','catalog'=>'013567a4-e908-461e-97e0-8c49c2ec3949','route'=>['SC','IV'],'dose'=>'2 mg/kg · 1,1 mL (100 kg)','qty'=>0,'at'=>$T('-3 minutes'),'milkH'=>96,'meatH'=>192,'wdSource'=>'Bakanlık ÜÖÖ 4.11 · Advocine 180'];
+fails(fn()=>$P($cb+['opKey'=>$op()]),'Katalog arınması hekim onayı olmadan kaydedildi',422);
+$ra=$P($cb+['opKey'=>$op(),'wdConfirmed'=>true]);
+$row=$db->query("SELECT route,catalog_id,milk_h,meat_h FROM lv_admin WHERE id=".$db->quote($ra['id']))->fetch(PDO::FETCH_ASSOC);
+ok($row['route']==='SC, IV' && $row['catalog_id']==='013567a4-e908-461e-97e0-8c49c2ec3949' && (int)$row['milk_h']===96 && (int)$row['meat_h']===192,'Çoklu yol / katalog kaydı hatalı: '.json_encode($row));
+// Ruhsat dışı tür (atlar için ruhsatlı, gıda hayvanında kullanılmaz) ve sağmal inekte "sütü tüketilen hayvanda kullanılmaz"
+$ad=['op'=>'admin.record','animal'=>$c3,'productName'=>'Adokain','catalog'=>'c4b7f3d9-f1a2-438f-a750-dece3355411e','route'=>'SC','qty'=>0,'at'=>$T('-2 minutes')];
+$m=fails(fn()=>$P($ad+['opKey'=>$op()]),'Ruhsat dışı türde gerekçesiz kaydedildi',409); ok(str_contains($m,'ruhsatlı değil'),'Ruhsat uyarısı metni yok: '.$m);
+$P($ad+['opKey'=>$op(),'override'=>'Hekim kararı: test, kaskad kullanım']);
+$al=['op'=>'admin.record','animal'=>$cow,'productName'=>'Allerfen','catalog'=>'8cc7c40f-12cb-481c-ad1a-7c164f38b79d','route'=>'IM','qty'=>0,'at'=>$T('-2 minutes')];
+$m=fails(fn()=>$P($al+['opKey'=>$op()]),'Sağmal inekte süt yasağı gerekçesiz geçildi',409); ok(str_contains($m,'sağmal'),'Sağmal uyarısı metni yok: '.$m);
+$ok=$P($al+['opKey'=>$op(),'override'=>'Kuru dönemine 2 gün kala; süt tanka verilmeyecek']);
+ok(str_contains((string)$db->query("SELECT wd_source FROM lv_admin WHERE id=".$db->quote($ok['id']))->fetchColumn(),'Hekim gerekçesi'),'Gerekçe kayda yazılmadı');
+// Çoklu yol: iki yolun kuralı varsa en uzunu; bir yolun kuralı yoksa süre bilinmiyor sayılır
+$P(['op'=>'rule.save','product'=>'peni','species'=>'sigir','route'=>'SC','milkH'=>10,'meatH'=>100,'source'=>'Prospektüs (sentetik test değeri)']);
+$c4=$P(['op'=>'animal.save','farm'=>$farm,'species'=>'sigir','sex'=>'E','tag'=>'TR00009002','birth'=>'2023-04-04'])['id'];
+$w2=$P(['op'=>'admin.record','opKey'=>$op(),'animal'=>$c4,'product'=>'peni','productName'=>'Penisilin-Streptomisin','route'=>'IM, SC','qty'=>1,'lot'=>'L-PS1','at'=>$T('-4 minutes')]);
+$rw=$db->query("SELECT milk_h,meat_h,route FROM lv_admin WHERE id=".$db->quote($w2['id']))->fetch(PDO::FETCH_ASSOC);
+ok((int)$rw['milk_h']===120 && (int)$rw['meat_h']===14*24 && $rw['route']==='IM, SC','Çoklu yolda en uzun arınma seçilmedi: '.json_encode($rw));
+$c5=$P(['op'=>'animal.save','farm'=>$farm,'species'=>'sigir','sex'=>'E','tag'=>'TR00009003','birth'=>'2023-04-04'])['id'];
+$w3=$P(['op'=>'admin.record','opKey'=>$op(),'animal'=>$c5,'product'=>'peni','productName'=>'Penisilin-Streptomisin','route'=>['IM','IV'],'qty'=>1,'lot'=>'L-PS1','at'=>$T('-4 minutes')]);
+ok($w3['withdrawal']['meat']['active'] && $w3['withdrawal']['meat']['until']===null,'Kuralı olmayan yol varken süre bilinir sayıldı');
+fails(fn()=>$P(['op'=>'admin.record','opKey'=>$op(),'animal'=>$c5,'productName'=>'X','route'=>['IM','XYZ<script>'],'qty'=>0,'at'=>$T('-1 minutes')]),'Geçersiz yol kabul edildi',422);
+// Toplu uygulama: türe göre arınma (wdBySpecies) + hekim onayı
+$bb=$P(['op'=>'batch.create','farm'=>$farm,'title'=>'Katalog toplu','productName'=>'Advocine 180','catalog'=>'013567a4-e908-461e-97e0-8c49c2ec3949','route'=>['SC'],'dose'=>'1 mL/45 kg','qtyEach'=>0,'criteria'=>['species'=>'sigir','group'=>'Besi']]);
+$bs=$G(['view'=>'batch','id'=>$bb['id']])['batch']; ok($bs['catalog_id']==='013567a4-e908-461e-97e0-8c49c2ec3949' && $bs['route']==='SC','Toplu işlem katalog/yol saklamadı');
+$bi=array_map(fn($x)=>['animal'=>$x['id'],'opKey'=>bin2hex(random_bytes(8)),'at'=>$T('now'),'confirmFlags'=>true],$bs['snapshot']);
+$br=$P(['op'=>'batch.apply','id'=>$bb['id'],'items'=>$bi,'wdBySpecies'=>['sigir'=>['milkH'=>96,'meatH'=>192]],'wdSource'=>'Bakanlık ÜÖÖ 4.11 · Advocine 180']);
+ok(!$br['done'] && $br['errors'],'Toplu katalog arınması onaysız geçti');
+$br=$P(['op'=>'batch.apply','id'=>$bb['id'],'items'=>$bi,'wdBySpecies'=>['sigir'=>['milkH'=>96,'meatH'=>192]],'wdSource'=>'Bakanlık ÜÖÖ 4.11 · Advocine 180','wdConfirmed'=>true]);
+ok(count($br['done'])===count($bi) && (int)$db->query("SELECT MIN(meat_h) FROM lv_admin WHERE batch_id=".$db->quote($bb['id']))->fetchColumn()===192,'Toplu türe göre arınma yazılmadı: '.json_encode($br['errors']));
+// Eşzamanlı ilk yükleme: 6 süreç aynı anda; tek yükleme, eksiksiz tablo
+$db->exec('DELETE FROM vet_drug_meta'); $db->exec('DELETE FROM vet_drug');
+$cw=__DIR__.'/livestock-catalog-worker.php';
+file_put_contents($cw,'<?php require __DIR__."/bootstrap.php"; $db=VetNet\Cpanel\Database::connect(getenv("VETNET_TEST_DSN"),"root",""); try { $i=(new VetNet\Cpanel\VetDrugCatalog($db))->info(); $n=(new VetNet\Cpanel\VetDrugCatalog($db))->search("advocine","sigir",5)["drugs"]; echo $i["count"].":".count($n); } catch (Throwable $e) { echo "hata:".$e->getMessage(); }');
+$procs=[]; $out=[];
+for($i=0;$i<6;$i++){ $procs[$i]=proc_open([PHP_BINARY,$cw],[1=>['pipe','w'],2=>['pipe','w']],$pipes); $out[$i]=$pipes[1]; }
+$res4=[]; foreach($procs as $i=>$p){ $res4[]=stream_get_contents($out[$i]); proc_close($p); }
+unlink($cw);
+ok(count(array_filter($res4,fn($x)=>preg_match('/^1751:[1-9]/',$x)))===6,'Eşzamanlı katalog yüklemesi hatalı: '.implode(',',$res4));
+ok((int)$db->query('SELECT COUNT(*) FROM vet_drug')->fetchColumn()===1751,'Katalog satır sayısı hatalı');
 echo "büyükbaş: tamam\n";

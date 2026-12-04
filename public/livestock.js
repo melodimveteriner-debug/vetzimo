@@ -9,7 +9,15 @@ const KINDS = {heat: "Kızgınlık", insemination: "Tohumlama", pregcheck: "Gebe
 const DEVICES = {sunger: "Vajinal sünger", cidr: "CIDR", diger: "Diğer progesteron aygıtı"};
 const QUARTERS = {SO: "Sol ön", SA: "Sol arka", RO: "Sağ ön", RA: "Sağ arka"};
 const TABS = [["", "Pano"], ["hayvanlar", "Hayvanlar"], ["isletmeler", "İşletmeler"], ["toplu", "Toplu uygulama"], ["ureme", "Üreme"], ["lab", "Laboratuvar"], ["ziyaret", "Saha ziyaretleri"], ["rapor", "Raporlar"], ["ayarlar", "Ayarlar"]];
-const ROUTES = ["IM", "IV", "SC", "PO", "IMM", "Intrauterin", "Topikal", "Pour-on"];
+/* Uygulama yolları: kısa kod (kayıtta saklanır) → okunur ad. Bakanlık ÜÖÖ metninden okunan yollar aynı kodları kullanır. */
+const ROUTE_LABEL = {IM: "Kas içi (IM)", SC: "Deri altı (SC)", IV: "Damar içi (IV)", PO: "Ağızdan (oral)", IMM: "Meme içi", Intrauterin: "Rahim içi",
+  Intravajinal: "Vajina içi", "Pour-on": "Sırta dökme (pour-on)", "Spot-on": "Damla (spot-on)", ID: "Deri içi (ID)", IP: "Karın içi (IP)", "Intraartiküler": "Eklem içi",
+  Intranazal: "Burun içi", "Göz": "Göze", Kulak: "Kulağa", Topikal: "Deri üzerine / haricen"};
+const ROUTES = Object.keys(ROUTE_LABEL);
+const SP_NAME = {sigir: "Sığır", manda: "Manda", koyun: "Koyun", keci: "Keçi", at: "At", kanatli: "Kanatlı", domuz: "Domuz", diger: "Diğer"};
+const normTr = s => String(s || "").replace(/İ/g, "i").replace(/I/g, "ı").toLocaleLowerCase("tr").replace(/ç/g, "c").replace(/ğ/g, "g").replace(/ı/g, "i").replace(/ö/g, "o").replace(/ş/g, "s").replace(/ü/g, "u").replace(/[^a-z0-9%]+/g, " ").trim();
+const fmtN = (n, d = 2) => Number(n).toLocaleString("tr-TR", {maximumFractionDigits: d});
+const wdDays = h => h == null ? null : h % 24 === 0 ? `${fmtN(h / 24)} gün` : `${fmtN(h)} saat`;
 
 /* Gebelik görsel cetveli: döllenmeden bugüne geçen gün, türün gebelik süresine göre 11 gelişim evresine (0–10) ve doğuma (11) yansıtılır. */
 const GEST_IMG = {sigir: "sigir", manda: "sigir", koyun: "koyun", keci: "keci"};
@@ -197,21 +205,36 @@ export function mountLivestock(root, ctx) {
       d => post({op: "animal.save", id: a.id || "", dam: a.dam_id || "", ...d}).then(r => { if (!a.id && r.id) setTimeout(() => go("hayvan/" + r.id)); return r; }));
   }
 
-  /** Doz hesabı: mg/kg × kg = mg; mg ÷ (mg/mL) = mL. Ağırlığın kaynağı ve tarihi gösterilir, eski ağırlık uyarılır. Birim dönüşümü yapılmaz. */
+  /** Doz hesabı: mg/kg × kg = mg; mg ÷ (mg/mL) = mL. Prospektüste mL/kg varsa mL doğrudan hesaplanır. Ağırlığın kaynağı ve tarihi gösterilir, eski ağırlık uyarılır. */
   function doseHelper(weight) {
     const old = weight && (Date.now() - new Date(weight.at.replace(" ", "T")).getTime()) / 864e5 > 30;
-    return `<div class="lv-dose"><b>${T("Doz hesabı")}</b><div class="lv-dose-row">
+    return `<div class="lv-dose"><b>${T("Doz hesabı (kg canlı ağırlığa göre)")}</b><div class="lv-dose-row">
       <label>${T("Canlı ağırlık (kg)")}<input data-d-kg inputmode="decimal" value="${weight ? weight.kg : ""}"></label>
-      <label>${T("Doz (mg/kg)")}<input data-d-mgkg inputmode="decimal"></label>
-      <label>${T("Konsantrasyon (mg/mL)")}<input data-d-conc inputmode="decimal"></label><output data-d-out>—</output></div>
+      <label>${T("Doz")} (<span data-d-unit>mg</span>/kg)<input data-d-mgkg inputmode="decimal"></label>
+      <label>${T("Konsantrasyon")} (<span data-d-unit2>mg</span>/mL)<input data-d-conc inputmode="decimal"></label>
+      <label>${T("Hacim (mL/kg)")}<input data-d-mlkg inputmode="decimal"></label><output data-d-out>—</output></div>
+      <small class="lv-muted" data-d-src></small>
       <small class="${old || !weight ? "lv-warn" : ""}">${weight ? `${T("Ağırlık kaynağı")}: ${weight.estimated ? T("tahmini") : T("kayıt")} · ${fmtDT(weight.at)}${old ? " · " + T("30 günden eski, yeniden tartın") : ""}` : T("Kayıtlı ağırlık yok; tartım veya şerit ölçümü girin.")}</small>
-      <small class="lv-muted">${T("Hesap yalnız yardımcıdır; birimler otomatik çevrilmez, doz kararı hekimindir.")}</small></div>`;
+      <small class="lv-muted">${T("Hesap yalnız yardımcıdır; doz kararı hekimindir.")}</small></div>`;
   }
   function wireDose(f) {
     const kg = f.querySelector("[data-d-kg]"); if (!kg) return;
-    const calc = () => { const k = num(kg.value), m = num(f.querySelector("[data-d-mgkg]").value), c = num(f.querySelector("[data-d-conc]").value);
-      f.querySelector("[data-d-out]").textContent = k && m ? `${(k * m).toLocaleString()} mg` + (c ? ` = ${(k * m / c).toLocaleString(undefined, {maximumFractionDigits: 2})} mL` : "") : "—"; };
-    f.querySelectorAll("[data-d-kg],[data-d-mgkg],[data-d-conc]").forEach(i => i.oninput = calc);
+    const dose = f.querySelector("[name=dose]");
+    if (dose) dose.addEventListener("input", () => { dose.dataset.auto = ""; });
+    const calc = () => {
+      const k = num(kg.value), m = num(f.querySelector("[data-d-mgkg]").value), c = num(f.querySelector("[data-d-conc]").value), mk = num(f.querySelector("[data-d-mlkg]").value);
+      const unit = f.querySelector("[data-d-unit]")?.textContent || "mg";
+      const u2 = f.querySelector("[data-d-unit2]"); if (u2) u2.textContent = unit;
+      const total = k && m ? k * m : null;
+      const ml = k && mk ? k * mk : total != null && c ? total / c : null;
+      const out = [total != null ? `${fmtN(total, 1)} ${unit}` : "", ml != null ? `${fmtN(ml, 2)} mL` : ""].filter(Boolean).join(" = ");
+      f.querySelector("[data-d-out]").textContent = out || "—";
+      if (dose && out && (!dose.value || dose.dataset.auto === "1")) {
+        dose.value = `${m ? fmtN(m, 3) + " " + unit + "/kg" : fmtN(mk, 4) + " mL/kg"} · ${out} (${fmtN(k, 1)} kg)`.slice(0, 80);
+        dose.dataset.auto = "1";
+      }
+    };
+    f.querySelectorAll("[data-d-kg],[data-d-mgkg],[data-d-conc],[data-d-mlkg]").forEach(i => i.oninput = calc);
   }
   async function productPicker(f, {productField = "product", lotField = "lot", nameField = "productName", species, route} = {}) {
     const sel = f.querySelector(`[name=${productField}]`), lot = f.querySelector(`[name=${lotField}]`), info = f.querySelector("[data-wd-info]");
@@ -223,7 +246,8 @@ export function mountLivestock(root, ctx) {
       lot.innerHTML = !p || !p.tracked ? `<option value="">${T("Parti gerekmez")}</option>` : p.lots.length ? p.lots.map((l, i) => `<option value="${esc(l.id)}" ${l.expired || l.recalled ? "disabled" : ""} ${i === p.lots.findIndex(x => !x.expired && !x.recalled) ? "selected" : ""}>${esc(l.serial || l.id)} · SKT ${fmtD(l.expiry)} · ${l.remaining}${l.expired ? " · " + T("SKT geçti") : ""}${l.recalled ? " · " + T("geri çağrıldı") : ""}</option>`).join("") : `<option value="">${T("Stokta parti yok")}</option>`;
       if (info) {
         const sp = species || f.querySelector("[name=species]")?.value, rt = route || f.querySelector("[name=route]")?.value || "";
-        const rule = p?.rules.find(r => r.species === sp && (r.route === rt || r.route === "")) || null;
+        const rts = rt.split(/\s*,\s*/).filter(Boolean), hits = (p?.rules || []).filter(r => r.species === sp && (r.route === "" || rts.includes(r.route)));
+        const rule = !hits.length ? null : hits.reduce((a, r) => ({...a, milk_h: a.milk_h == null || r.milk_h == null ? a.milk_h ?? r.milk_h : Math.max(a.milk_h, r.milk_h), meat_h: a.meat_h == null || r.meat_h == null ? a.meat_h ?? r.meat_h : Math.max(a.meat_h, r.meat_h)}));
         info.innerHTML = !p ? T("Stok dışı ürün: arınma süresini ve kaynağını aşağıya yazın; boş bırakılırsa süre bilinmiyor sayılır ve kısıt doğrulanana kadar sürer.")
           : rule ? `${T("Kayıtlı arınma")}: ${T("süt")} ${rule.milk_h ?? "?"} ${T("saat")} · ${T("et")} ${rule.meat_h ?? "?"} ${T("saat")} <small>(${esc(rule.source)})</small>`
           : `<span class="lv-warn">${T("Bu ürün ve tür için arınma kuralı yok. Süreyi kaynağıyla yazın veya Ayarlar'dan kural ekleyin; boş bırakılırsa kısıt doğrulanana kadar sürer.")}</span>`;
@@ -231,26 +255,196 @@ export function mountLivestock(root, ctx) {
     };
     sel.onchange = paint; f.querySelector("[name=route]")?.addEventListener("change", paint); paint();
   }
+  /* ---------------- Bakanlık ilaç kataloğu ---------------- */
+  // 1.751 ruhsatlı veteriner ilacı (Bakanlık listesi) ve Ürün Özellikleri Özeti'nden okunan yol, doz, arınma ve uyarılar.
+  // Otomatik okunan sayılar yalnız öneridir: özgün prospektüs metni yanında gösterilir, arınma süresi hekim onayıyla kaydedilir.
+  const drugCache = new Map();
+  const drugGet = async id => { if (!drugCache.has(id)) drugCache.set(id, get({view: "drug", id}).then(r => r.drug).catch(e => { drugCache.delete(id); throw e; })); return drugCache.get(id); };
+  const spNames = list => (list || []).filter(x => x !== "diger").map(x => T(SP_NAME[x] || x)).join(", ");
+  const drugField = (label = "Bakanlık ilaç kataloğundan seç") => ["html", "", "html", {html: `<div class="lv-drug" data-drug>
+      <label class="lv-f wide"><span>${T(label)}</span><input type="search" data-drug-q autocomplete="off" placeholder="${T("İlaç adı, etken madde veya ATCvet (örn. oksitetrasiklin)")}" aria-autocomplete="list"></label>
+      <input type="hidden" name="catalog"><div class="lv-drug-res" data-drug-res hidden role="listbox"></div><div data-drug-card></div></div>`}];
+  const routeField = (label = "Uygulama yolu") => ["html", "", "html", {html: `<fieldset class="lv-routes" data-routes><legend>${T(label)} <small>${T("(uygulananların hepsini işaretleyin)")}</small></legend>
+      <div class="lv-route-list" data-route-list></div><button type="button" class="lv-link" data-route-more>${T("Diğer yollar")}</button><input type="hidden" name="route"></fieldset>`}];
+  /** Yol seçimi: önce ilacın prospektüsteki yolları, istenirse tüm yollar. Seçilenler "IM, SC" olarak gizli alana yazılır. */
+  function wireRoutes(f, list = [], selected = []) {
+    const box = f.querySelector("[data-routes]"); if (!box) return;
+    const hid = box.querySelector("[name=route]"), wrap = box.querySelector("[data-route-list]"), more = box.querySelector("[data-route-more]");
+    const sel = new Set(selected.length ? selected : hid.value ? hid.value.split(/\s*,\s*/) : (list.length === 1 ? list : []));
+    let all = !list.length;
+    const paint = () => {
+      const show = all ? ROUTES : [...new Set([...list, ...sel])];
+      wrap.innerHTML = show.map(r => `<label class="lv-route ${list.includes(r) ? "rec" : ""}"><input type="checkbox" value="${esc(r)}" ${sel.has(r) ? "checked" : ""}><span>${T(ROUTE_LABEL[r] || r)}</span></label>`).join("")
+        + (list.length ? `<small class="lv-muted">${T("Prospektüste geçen yollar vurgulanmıştır.")}</small>` : "");
+      more.hidden = all;
+      wrap.querySelectorAll("input").forEach(c => c.onchange = () => { c.checked ? sel.add(c.value) : sel.delete(c.value); sync(); });
+    };
+    const sync = () => { hid.value = [...sel].join(", "); hid.dispatchEvent(new Event("change", {bubbles: true})); };
+    more.onclick = () => { all = true; paint(); };
+    paint(); sync();
+    return {set: (l, s) => { list = l; all = !l.length; sel.clear(); (s?.length ? s : l.length === 1 ? l : []).forEach(x => sel.add(x)); paint(); sync(); }};
+  }
+  /** mg/mL konsantrasyon: tek etkenli üründe ilk etken; çok etkenlide yalnız doz satırındaki etkenle eşleşen. Birimler uyuşmazsa boş. */
+  function concFor(d, dose) {
+    const c = d.comp; if (!c || !c.items?.length) return null;
+    const per = String(c.per || "").toLowerCase();
+    let div = per === "ml" ? 1 : per === "100 ml" ? 100 : per === "l" || per === "litre" ? 1000 : null;
+    if (div == null) return null;
+    let it = c.items.length === 1 ? c.items[0] : null;
+    if (!it && dose?.active) { const a = normTr(dose.active).split(" ")[0]; it = c.items.find(x => normTr(x.name).includes(a)) || null; }
+    if (!it) return null;
+    const amt = Number(String(it.amount).replace(/\.(?=\d{3}\b)/g, "").replace(",", "."));
+    if (!Number.isFinite(amt)) return null;
+    const unit = String(it.unit).toLowerCase(), du = String(dose?.unit || "mg").toLowerCase();
+    let v = amt / div;
+    if (unit === "g" && du === "mg") v *= 1000; else if (unit === "mg" && du === "µg") v *= 1000; else if (unit !== du && !(unit.startsWith("i") && du === "iu")) return null;
+    return {value: v, unit: du, name: it.name};
+  }
+  const doseText = e => [e.mgkg ? `${fmtN(e.mgkg[0], 3)}${e.mgkg[1] !== e.mgkg[0] ? "–" + fmtN(e.mgkg[1], 3) : ""} ${esc(e.unit)}/kg` : "",
+    e.mlkg ? `${fmtN(e.mlkg[0] * 100, 2)}${e.mlkg[1] !== e.mlkg[0] ? "–" + fmtN(e.mlkg[1] * 100, 2) : ""} mL / 100 kg` : "",
+    e.perkg ? `${fmtN(e.perkg[0] * 100, 2)} ${esc(e.perkg[2])} / 100 kg` : "", e.fixed ? `${T("hayvan başına")} ${fmtN(e.fixed[0])}${e.fixed[1] !== e.fixed[0] ? "–" + fmtN(e.fixed[1]) : ""} ${esc(e.fixed[2])}` : ""].filter(Boolean).join(" · ");
+  /** mg/kg dozu, ürünün mL başına miktarıyla mL'ye çevrilir: "= 3 mL / 100 kg". */
+  const mlHint = (d, e) => { if (!e.mgkg || e.mlkg) return ""; const c = concFor(d, e); if (!c || !c.value) return ""; const a = e.mgkg[0] * 100 / c.value, b = e.mgkg[1] * 100 / c.value; return ` = ${fmtN(a, 2)}${b !== a ? "–" + fmtN(b, 2) : ""} mL / 100 kg`; };
+  const SECTIONS = [["indication", "Kullanım alanı"], ["dosage", "Dozaj ve kullanım yolu (tam metin)"], ["contra", "Kontrendikasyonlar"], ["warnSpecies", "Hedef türe özel uyarılar"],
+    ["warnUse", "Kullanıma ilişkin uyarılar ve önlemler"], ["adverse", "İstenmeyen etkiler"], ["pregnancy", "Gebelik ve laktasyon"], ["interaction", "Etkileşimler"],
+    ["overdose", "Doz aşımı ve antidot"], ["withdrawal", "Kalıntı arınma süresi (tam metin)"], ["incompat", "Geçimsizlikler"], ["storage", "Saklama"], ["shelf", "Raf ömrü"], ["comp", "Bileşim (tam metin)"], ["license", "Pazarlama izni no"]];
+  /** İlaç kartı: Bakanlık kaydındaki adıyla ürün, bileşim (mL başına), ambalaj, hedef tür, kg'a göre doz satırları, türe göre arınma ve bütün uyarılar. */
+  function drugCard(d, sp) {
+    const lic = !d.sp?.length || d.sp.includes(sp);
+    const w = sp ? d.wd?.[sp] : null;
+    const doses = (d.dose || []).filter(e => !sp || e.sp?.includes(sp));
+    const doseList = doses.length ? doses : (d.dose || []);
+    const comp = d.comp?.items?.length ? d.comp.items.map(x => `${esc(x.name)} <b>${esc(x.amount)} ${esc(x.unit)}</b>`).join(" · ") + (d.comp.per ? ` <small>/ ${esc(d.comp.per)}</small>` : "") : esc(d.actives || "—");
+    const wdBox = !sp ? "" : `<div class="lv-drug-wd ${w?.foodBanned || w?.milkBanned ? "bad" : ""}"><b>${T("Arınma")} · ${T(SP_NAME[sp] || sp)}</b>
+      ${w?.foodBanned ? `<p class="lv-bad">${T("Prospektüse göre gıda değeri olan (eti/sütü tüketilen) hayvanlarda kullanılmaz.")}</p>` : ""}
+      ${w && (w.meat != null || w.milk != null) ? `<p>${T("Et")}: <b>${w.meat != null ? wdDays(w.meat) : T("okunamadı")}</b> · ${T("Süt")}: <b>${w.milk != null ? wdDays(w.milk) : w.milkBanned ? T("sağmalda kullanılmaz") : T("okunamadı")}</b></p>` : !w?.foodBanned && !w?.milkBanned ? `<p class="lv-warn">${T("Bu tür için süre otomatik okunamadı; aşağıdaki prospektüs metninden okuyup girin.")}</p>` : ""}
+      ${w?.milkBanned && w?.milk == null ? `<p class="lv-bad">${T("Sütü insan tüketimine sunulan (sağmal) hayvanlarda kullanılmaz.")}</p>` : ""}
+      ${w?.pregnantBanned ? `<p class="lv-warn">${T("Gebelikte kullanım kısıtı var; prospektüsü okuyun.")}</p>` : ""}
+      ${w?.meatAll || w?.milkAll ? `<p class="lv-warn">${T("Prospektüste yola veya tedavi süresine göre farklı süreler var")}: ${[w.meatAll ? T("et") + " " + w.meatAll.map(wdDays).join(" / ") : "", w.milkAll ? T("süt") + " " + w.milkAll.map(wdDays).join(" / ") : ""].filter(Boolean).join("; ")}. ${T("Güvenli taraf için en uzunu önerildi.")}</p>` : ""}
+      ${d.txt?.withdrawal ? `<blockquote>${esc(d.txt.withdrawal)}</blockquote>` : ""}</div>`;
+    return `<section class="lv-drug-card">
+      <header><div><b>${esc(d.name)}</b><small>${esc(d.form || "")}${d.holder ? " · " + esc(d.holder) : ""}</small></div>
+        <a href="${esc(d.sourceUrl || "https://hbs.tarbil.gov.tr/Receipt/SearchProduct")}" target="_blank" rel="noopener">${T("Bakanlık kaydı")}</a></header>
+      <div class="lv-drug-tags">${d.atc ? chip("ATCvet " + esc(d.atc)) : ""}${d.group ? chip(esc(d.group)) : ""}${d.spc ? chip(T("Prospektüs özeti var"), "ok") : chip(T("Prospektüs özeti Bakanlıkta yok"), "warn")}${sp ? (lic ? chip(T(SP_NAME[sp]) + " " + T("için ruhsatlı"), "ok") : chip(T(SP_NAME[sp]) + " " + T("için ruhsatlı değil"), "danger")) : ""}</div>
+      <dl class="lv-drug-facts"><dt>${T("Etken madde")}</dt><dd>${comp}</dd>
+        ${d.pack?.length ? `<dt>${T("Ambalaj")}</dt><dd>${d.pack.map(esc).join(" · ")}</dd>` : ""}
+        <dt>${T("Hedef türler")}</dt><dd>${esc(d.speciesSite || spNames(d.sp) || "—")}</dd>
+        <dt>${T("Uygulama yolu")}</dt><dd>${(d.routes || []).map(r => T(ROUTE_LABEL[r] || r)).join(", ") || esc(d.routesSite || "—")}</dd></dl>
+      ${doseList.length ? `<div class="lv-drug-doses"><b>${T("Doz (canlı ağırlığa göre)")}</b>${!doses.length && sp ? `<small class="lv-warn">${T("Bu tür için ayrı doz satırı bulunamadı; tüm satırlar gösteriliyor.")}</small>` : ""}
+        ${doseList.map((e, i) => `<div class="lv-drug-dose"><span><b>${doseText(e)}${mlHint(d, e)}</b> <small>${spNames(e.sp)}${e.active ? " · " + esc(e.active) : ""}</small><small class="lv-muted">${esc(e.text)}</small></span>${e.mgkg || e.mlkg ? `<button type="button" class="button small" data-dose-use="${i}" data-dose-all="${doses.length ? 0 : 1}">${T("Hesaba aktar")}</button>` : ""}</div>`).join("")}</div>`
+        : d.spc ? `<p class="lv-warn">${T("Doz otomatik okunamadı; aşağıdaki 'Dozaj ve kullanım yolu' metnini kullanın.")}</p>` : ""}
+      ${wdBox}
+      ${d.txt ? `<div class="lv-drug-secs">${SECTIONS.filter(([k]) => d.txt[k] && !(k === "withdrawal" && sp)).map(([k, l]) => `<details ${k === "contra" ? "open" : ""}><summary>${T(l)}</summary><p>${esc(d.txt[k])}</p></details>`).join("")}</div>`
+        : `<p class="lv-muted">${T("Bu ürünün prospektüs özeti Bakanlık sisteminde yayımlanmamış. Yol, doz ve arınma süresini ürün prospektüsünden girin.")}</p>`}
+      <p class="lv-muted lv-small">${T("Kaynak: T.C. Tarım ve Orman Bakanlığı ruhsatlı veteriner ilaçları ve ürün özellikleri özeti. Değerler metinden otomatik okunmuştur; kullanmadan önce prospektüsle karşılaştırın.")}</p></section>`;
+  }
+  /**
+   * Katalog seçici. onPick(drug) seçimde çağrılır. Seçimde: ürün adı Bakanlık kaydındaki hâliyle yazılır, yollar işaretlenir,
+   * stokta aynı adlı ürün varsa o seçilir, doz hesabına konsantrasyon aktarılır; arınma alanları varsa önerilen süreyle dolar.
+   */
+  function wireDrug(f, {species, onPick, initial} = {}) {
+    const box = f.querySelector("[data-drug]"); if (!box) return;
+    const q = box.querySelector("[data-drug-q]"), res = box.querySelector("[data-drug-res]"), cardEl = box.querySelector("[data-drug-card]"), hid = box.querySelector("[name=catalog]");
+    const sp = () => species || f.querySelector("[name=species]")?.value || "";
+    let timer = 0, seq = 0, list = [];
+    const search = async () => {
+      const my = ++seq, term = q.value.trim();
+      if (term.length < 2) { res.hidden = true; return; }
+      try {
+        const r = await get({view: "drugs", q: term, species: sp(), limit: 25});
+        if (my !== seq) return;
+        list = r.drugs;
+        res.innerHTML = list.length ? list.map((d, i) => `<button type="button" role="option" data-i="${i}" class="${d.forSpecies ? "" : "off"}"><b>${esc(d.name)}</b><span>${esc(d.form)} · ${esc(d.actives || "—")}</span>
+          <small>${esc(d.holder)}${d.forSpecies ? "" : " · " + T("bu tür için ruhsatlı değil")}${d.spc ? "" : " · " + T("prospektüs özeti yok")}${d.wd && (d.wd.meat != null || d.wd.milk != null) ? ` · ${T("et")} ${d.wd.meat != null ? wdDays(d.wd.meat) : "?"} / ${T("süt")} ${d.wd.milk != null ? wdDays(d.wd.milk) : d.wd.milkBanned ? T("kullanılmaz") : "?"}` : ""}</small></button>`).join("")
+          : `<p class="lv-muted">${T("Katalogda bulunamadı. Adı elle yazabilirsiniz.")}</p>`;
+        res.hidden = false;
+        res.querySelectorAll("[data-i]").forEach(b => b.onclick = () => pick(list[+b.dataset.i].id));
+      } catch (e) { res.innerHTML = `<p class="lv-bad">${esc(e.message)}</p>`; res.hidden = false; }
+    };
+    q.oninput = () => { clearTimeout(timer); timer = setTimeout(search, 220); };
+    q.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); if (list[0] && !res.hidden) pick(list[0].id); } if (e.key === "Escape") res.hidden = true; };
+    async function pick(id) {
+      res.hidden = true;
+      cardEl.innerHTML = `<p class="lv-muted">${T("Yükleniyor…")}</p>`;
+      try {
+        const d = await drugGet(id);
+        hid.value = d.id; q.value = d.name;
+        const nm = f.querySelector("[name=productName]"); if (nm) nm.value = d.name;
+        cardEl.innerHTML = drugCard(d, sp());
+        f._routes?.set(d.routes || []);
+        // Stokta aynı ilaç varsa seç (ad eşleşmesi)
+        const ps = f.querySelector("[name=product]");
+        if (ps && !ps.value) { const n = normTr(d.name), o = [...ps.options].find(o => o.value && (normTr(o.textContent).startsWith(n) || n.startsWith(normTr(o.textContent.split(" · ")[0])))); if (o) { ps.value = o.value; ps.dispatchEvent(new Event("change")); if (nm) nm.value = d.name; } }
+        cardEl.querySelectorAll("[data-dose-use]").forEach(b => b.onclick = () => {
+          const pool = b.dataset.doseAll === "1" ? d.dose : d.dose.filter(e => !sp() || e.sp?.includes(sp()));
+          useDose(f, d, pool[+b.dataset.doseUse]);
+        });
+        const first = (d.dose || []).find(e => (!sp() || e.sp?.includes(sp())) && (e.mgkg || e.mlkg));
+        if (first) useDose(f, d, first, true);
+        onPick?.(d);
+      } catch (e) { cardEl.innerHTML = `<p class="lv-bad">${esc(e.message)}</p>`; }
+    }
+    if (initial) pick(initial);
+    return {pick, clear: () => { hid.value = ""; cardEl.innerHTML = ""; }};
+  }
+  function useDose(f, d, e, soft = false) {
+    const set = (sel, v) => { const i = f.querySelector(sel); if (i && (!soft || !i.value)) { i.value = v == null ? "" : String(+(+v).toFixed(4)).replace(".", ","); } };
+    const c = concFor(d, e);
+    set("[data-d-mgkg]", e.mgkg ? e.mgkg[0] : "");
+    set("[data-d-mlkg]", e.mlkg ? e.mlkg[0] : "");
+    set("[data-d-conc]", c ? c.value : "");
+    const u = f.querySelector("[data-d-unit]"); if (u) u.textContent = e.unit && e.unit !== "mg" ? e.unit : "mg";
+    const note = f.querySelector("[data-d-src]"); if (note) note.textContent = `${T("Kaynak")}: ${d.name} · ${doseText(e).replace(/<[^>]+>/g, "")}${c ? ` · ${T("konsantrasyon")} ${fmtN(c.value, 3)} ${c.unit}/mL (${c.name})` : e.mgkg && !e.mlkg ? " · " + T("konsantrasyonu prospektüsten girin") : ""}`;
+    f.querySelector("[data-d-kg]")?.dispatchEvent(new Event("input"));
+  }
+
+  /** Katalog seçilince: stokta kural yoksa arınmayı prospektüsten öner (en uzun değer), hekim onayı iste; sağmal/gebe/ruhsat uyarılarını göster. */
+  function catalogWd(f, d, a) {
+    const w = (d.wd || {})[a.species] || {}, conf = f.querySelector("[data-wd-confirm]"), flag = f.querySelector("[data-drug-flag]");
+    const ps = f.querySelector("[name=product]"), hasRule = /Kayıtlı arınma/.test(f.querySelector("[data-wd-info]")?.textContent || "") && ps?.value;
+    const mh = f.querySelector("[name=milkH]"), eh = f.querySelector("[name=meatH]"), src = f.querySelector("[name=wdSource]");
+    if (!hasRule && (w.milk != null || w.meat != null)) {
+      if (mh) mh.value = w.milk ?? ""; if (eh) eh.value = w.meat ?? "";
+      if (src) src.value = `Bakanlık ÜÖÖ 4.11 · ${d.name}`.slice(0, 300);
+      if (conf) { conf.hidden = false; conf.querySelector("input").checked = false; }
+    } else if (conf) conf.hidden = true;
+    const msgs = [];
+    if ((d.sp || []).length && !(d.sp || []).includes(a.species)) msgs.push(T("Bu ilaç bu tür için ruhsatlı değil."));
+    if (w.milkBanned && a.sex === "D") msgs.push(T("Prospektüse göre sütü insan tüketimine sunulan hayvanlarda kullanılmaz (hayvan sağmalsa)."));
+    if (w.pregnantBanned && a.sex === "D") msgs.push(T("Prospektüse göre gebe hayvanlarda kullanılmaz (hayvan gebeyse)."));
+    if (w.foodBanned) msgs.push(T("Prospektüse göre gıda değeri olan hayvanlarda kullanılmaz."));
+    if (flag) { flag.hidden = !msgs.length; flag.textContent = msgs.length ? msgs.join(" ") + " " + T("Kullanılacaksa hekim gerekçesi yazın.") : ""; }
+  }
   function adminForm(card, {plan = null, caseId = ""} = {}) {
     const a = card.animal;
     ask(plan ? `${T("Planlanan doz")} · ${plan.product}` : T("Fiili uygulama kaydı"), [
       ["at", "Uygulama zamanı", "datetime-local", {value: nowLocal(), required: true, max: nowLocal()}],
       ...(plan ? [] : [["product", "Ürün (stoktan)", "select", {items: []}], ["productName", "Ürün adı", "text", {required: true}],
-        ["route", "Uygulama yolu", "select", {items: ROUTES.map(r => [r, r])}], ["dose", "Doz", "text", {placeholder: "örn. 20 mg/kg"}]]),
+        drugField(), routeField(), ["dose", "Doz", "text", {placeholder: "örn. 20 mg/kg"}]]),
       ["lot", "Parti (SKT'ye göre ilk çıkacak seçili)", "select", {items: []}], ["qty", "Stoktan düşülecek miktar", "number", {value: plan ? plan.qty ?? 1 : 1, min: 0, step: "1"}],
       ["site", "Uygulama yeri", "text", {placeholder: T("örn. sol boyun, sağ arka lob")}],
       ["html", "", "html", {html: `<p class="lv-info" data-wd-info></p>`}],
       ["milkH", "Süt arınması (saat) – kural yoksa", "number", {min: 0, step: "1"}], ["meatH", "Et arınması (saat) – kural yoksa", "number", {min: 0, step: "1"}],
       ["wdSource", "Arınma bilgisinin kaynağı", "text", {placeholder: T("prospektüs, onaylı ürün bilgisi"), wide: true}],
+      ["html", "", "html", {html: `<label class="lv-check wide" data-wd-confirm hidden><input type="checkbox" name="wdConfirmed"><span>${T("Prospektüs metnini okudum; arınma sürelerini bu hayvan için doğruladım.")}</span></label><p class="lv-warn" data-drug-flag hidden></p>`}],
       ["override", "Uygun görünmeyen durum için hekim gerekçesi", "text", {wide: true}],
       ["html", "", "html", {html: doseHelper(card.lastWeight)}],
       ["skipped", "Bu doz uygulanmadı / ertelendi", "check", {wide: true}], ["skipReason", "Atlama / erteleme gerekçesi", "text", {wide: true}]],
       d => {
-        const b = {op: "admin.record", animal: a.id, at: when(d.at), lot: d.lot, qty: Number(d.qty || 0), site: d.site, milkH: d.milkH, meatH: d.meatH, wdSource: d.wdSource, override: d.override, skipped: d.skipped, skipReason: d.skipReason};
-        if (plan) b.plan = plan.plan; else Object.assign(b, {product: d.product, productName: d.productName, route: d.route, dose: d.dose, case: caseId});
+        const b = {op: "admin.record", animal: a.id, at: when(d.at), lot: d.lot, qty: Number(d.qty || 0), site: d.site, milkH: d.milkH, meatH: d.meatH, wdSource: d.wdSource, wdConfirmed: !!d.wdConfirmed, override: d.override, skipped: d.skipped, skipReason: d.skipReason};
+        if (plan) b.plan = plan.plan; else Object.assign(b, {product: d.product, productName: d.productName, route: d.route, dose: d.dose, case: caseId, catalog: d.catalog});
+        if (!plan && !d.skipped && !b.route) throw new Error(T("En az bir uygulama yolu işaretleyin."));
+        if (/^Bakanlık ÜÖÖ/.test(d.wdSource || "") && !d.wdConfirmed && !d.skipped) throw new Error(T("Kataloktan gelen arınma sürelerini doğruladığınızı işaretleyin."));
         return post(b, {queue: true}).then(r => { productsCache = null; if (r.review) toast(T("Olası mükerrer uygulama: inceleme listesine eklendi.")); return r; });
       }, {label: "Uygulandı olarak kaydet", after: f => {
         wireDose(f);
+        if (!plan) f._routes = wireRoutes(f);
+        const pl0 = plan ? card.plans.find(x => x.id === plan.plan) : null;
+        if (!plan || pl0?.catalog_id) {
+          if (plan) f.insertAdjacentHTML("afterbegin", `<div class="lv-f wide">${drugField("Bakanlık ürün bilgisi")[3].html}</div>`);
+          wireDrug(f, {species: a.species, initial: pl0?.catalog_id || "", onPick: d => catalogWd(f, d, a)});
+          if (plan) f.querySelector("[data-drug-q]").readOnly = true;
+        }
         if (plan) { const pl = card.plans.find(x => x.id === plan.plan); f.insertAdjacentHTML("afterbegin", `<input type="hidden" name="product" value="${esc(pl?.product_id || "")}"><input type="hidden" name="productName" value="${esc(pl?.product_name || "")}"><input type="hidden" name="route" value="${esc(pl?.route || "")}">`); }
         productPicker(f, {species: a.species, route: plan ? card.plans.find(x => x.id === plan.plan)?.route : undefined}).then(() => { if (plan) { const pl = card.plans.find(x => x.id === plan.plan); const s = f.querySelector("[name=product]"); s.value = pl?.product_id || ""; s.dispatchEvent(new Event("change")); } });
       }});
@@ -510,10 +704,11 @@ export function mountLivestock(root, ctx) {
         return post({op: "exam.save", animal: a.id, case: caseId || d.case, at: when(d.at), temp: d.temp, pulse: d.pulse, resp: d.resp, rumen: d.rumen, bcs: d.bcs, weight: d.weight, weightSrc: d.weightSrc, appetite: d.appetite, hydration: d.hydration, mucosa: d.mucosa, findings: f}); });
     const planForm = (caseId = "") => ask(T("Tedavi planı (stok düşmez)"), [
       ...(caseId ? [] : [caseField()]), ["product", "Ürün (stoktan)", "select", {items: []}], ["productName", "Ürün adı", "text", {required: true}],
-      ["route", "Uygulama yolu", "select", {items: ROUTES.map(r => [r, r])}], ["dose", "Doz", "text", {required: true, placeholder: "örn. 10 mg/kg"}], ["qtyEach", "Her dozda stoktan düşecek miktar", "number", {value: 1, min: 0}],
+      drugField(), routeField(), ["dose", "Doz", "text", {required: true, placeholder: "örn. 10 mg/kg"}], ["qtyEach", "Her dozda stoktan düşecek miktar", "number", {value: 1, min: 0}],
       ["doses", "Doz sayısı", "number", {value: 1, min: 1, max: 60}], ["everyH", "Doz aralığı (saat)", "number", {value: 24, min: 1}], ["starts", "İlk doz", "datetime-local", {value: nowLocal(), required: true}],
       ["html", "", "html", {html: `<p class="lv-info" data-wd-info></p>`}], ["html", "", "html", {html: doseHelper(c.lastWeight)}], ["note", "Not", "text", {wide: true}]],
-      d => post({op: "plan.save", animal: a.id, case: caseId || d.case, ...d, starts: when(d.starts)}), {after: f => { wireDose(f); f.querySelector("[name=lot]") || f.insertAdjacentHTML("beforeend", '<select name="lot" hidden></select>'); productPicker(f, {species: a.species}); }});
+      d => { if (!d.route) throw new Error(T("En az bir uygulama yolu işaretleyin.")); return post({op: "plan.save", animal: a.id, case: caseId || d.case, ...d, starts: when(d.starts)}); },
+      {after: f => { wireDose(f); f._routes = wireRoutes(f); f.querySelector("[name=lot]") || f.insertAdjacentHTML("beforeend", '<select name="lot" hidden></select>'); productPicker(f, {species: a.species}); wireDrug(f, {species: a.species}); }});
     const acts = {case: () => caseOpen(), exam: () => examForm(), plan: () => planForm(), admin: () => adminForm(c, {caseId: openCases[0]?.id || ""})};
     body.querySelectorAll("[data-act]").forEach(b => acts[b.dataset.act] && (b.onclick = acts[b.dataset.act]));
     body.querySelectorAll("[data-exam]").forEach(b => b.onclick = () => examForm(b.dataset.exam));
@@ -607,14 +802,14 @@ export function mountLivestock(root, ctx) {
     const fl = await farms();
     ask(T("Toplu uygulama oluştur"), [["farm", "İşletme", "select", {items: farmItems(fl), value: farmId}], ["title", "Başlık", "text", {required: true, wide: true, placeholder: T("örn. Şap aşısı – sağmal grup")}],
       ["product", "Ürün (stoktan)", "select", {items: []}], ["productName", "Ürün adı", "text", {required: true}], ["lot", "Parti", "select", {items: []}],
-      ["route", "Uygulama yolu", "select", {items: ROUTES.map(r => [r, r])}], ["dose", "Doz", "text", {required: true}], ["qtyEach", "Hayvan başına stoktan düşecek", "number", {value: 1, min: 0}],
+      drugField(), routeField(), ["dose", "Doz", "text", {required: true}], ["qtyEach", "Hayvan başına stoktan düşecek", "number", {value: 1, min: 0}],
       ["species", "Tür", "select", {items: [["", T("Tümü")], ...Object.entries(SPECIES).map(([k, l]) => [k, T(l)])]}], ["group", "Grup / padok", "text"], ["sex", "Cinsiyet", "select", {items: [["", T("Tümü")], ["D", T("Dişi")], ["E", T("Erkek")]]}],
       ["minAgeDays", "En küçük yaş (gün)", "number"], ["maxAgeDays", "En büyük yaş (gün)", "number"], ["excludePregnant", "Gebeleri ayır", "check"], ["needsWeight", "Güncel ağırlık gerektir (30 gün)", "check"],
       ["boosterDays", "Rapel (gün sonra, boş = yok)", "number"],
       ["html", "", "html", {html: `<p class="lv-info">${T("Aday listesi oluşturulduğu anki hâliyle saklanır; sonradan gruba giren hayvan bu uygulamaya girmez. Hasta, gebe, yaş dışı, arınmada veya ağırlığı bilinmeyen hayvanlar ayrı işaretlenir.")}</p>`}]],
-      d => post({op: "batch.create", farm: d.farm, title: d.title, product: d.product, productName: d.productName, lot: d.lot, route: d.route, dose: d.dose, qtyEach: Number(d.qtyEach || 0), boosterDays: d.boosterDays,
-        criteria: {species: d.species, group: d.group, sex: d.sex, minAgeDays: d.minAgeDays, maxAgeDays: d.maxAgeDays, excludePregnant: d.excludePregnant, needsWeight: d.needsWeight}}).then(r => { setTimeout(() => go("parti/" + r.id)); return false; }),
-      {label: "Aday listesini oluştur", after: f => productPicker(f)});
+      d => { if (!d.route) throw new Error(T("En az bir uygulama yolu işaretleyin.")); return post({op: "batch.create", farm: d.farm, title: d.title, product: d.product, productName: d.productName, lot: d.lot, route: d.route, dose: d.dose, catalog: d.catalog, qtyEach: Number(d.qtyEach || 0), boosterDays: d.boosterDays,
+        criteria: {species: d.species, group: d.group, sex: d.sex, minAgeDays: d.minAgeDays, maxAgeDays: d.maxAgeDays, excludePregnant: d.excludePregnant, needsWeight: d.needsWeight}}).then(r => { setTimeout(() => go("parti/" + r.id)); return false; }); },
+      {label: "Aday listesini oluştur", after: f => { f._routes = wireRoutes(f); productPicker(f); wireDrug(f); }});
   }
 
   async function viewBatches() {
@@ -634,17 +829,39 @@ export function mountLivestock(root, ctx) {
       ${b.snapshot.map(s => `<tr class="${s.admin ? "done" : ""}"><td>${open && !s.admin ? `<input type="checkbox" data-pick="${esc(s.id)}" ${s.include ? "checked" : ""}>` : ""}</td><td><a href="#buyukbas/hayvan/${esc(s.id)}">${esc(s.tag || s.name || "—")}</a></td><td>${esc(s.group || "—")}</td><td>${s.ageDays == null ? "—" : Math.floor(s.ageDays / 30) + " " + T("ay")}</td>
         <td>${s.flags.map(f => chip(T(f), "warn")).join("")}${open && !s.admin && s.flags.length ? `<label class="lv-check"><input type="checkbox" data-confirm="${esc(s.id)}"><span>${T("Onaylıyorum")}</span></label>` : ""}</td>
         <td>${s.admin ? (+s.admin.skipped ? chip(T("Atlandı") + ": " + esc(s.admin.skip_reason), "warn") : chip(T("Uygulandı") + " " + fmtDT(s.admin.at), "ok")) : "—"}</td></tr>`).join("")}</tbody></table></div>
+      ${open && b.catalog_id ? `<section class="lv-card lv-batch-wd" data-bwd><header><h2>${T("Arınma (türe göre) ve ürün bilgisi")}</h2></header><div data-bwd-card><p class="lv-muted">${T("Yükleniyor…")}</p></div></section>` : ""}
       ${open ? `<div class="lv-actions main"><label class="lv-f"><span>${T("Uygulama zamanı")}</span><input type="datetime-local" data-at value="${nowLocal()}" max="${nowLocal()}"></label>
         <button type="button" class="button primary" data-apply>${T("Seçilenlere uygulandı olarak kaydet")}</button><button type="button" class="button" data-close>${T("Toplu uygulamayı kapat")}</button></div><div data-result></div>` : ""}`;
     body.querySelector("[data-all]")?.addEventListener("change", e => body.querySelectorAll("[data-pick]").forEach(c => c.checked = e.target.checked));
+    // Katalog ürünü: anlık listedeki her tür için prospektüs arınması önerilir; hekim doğrular. Stokta kural varsa sunucu kuralı kullanır.
+    const bwd = body.querySelector("[data-bwd-card]");
+    if (bwd) drugGet(b.catalog_id).then(d => {
+      const sps = [...new Set((b.snapshot || []).map(s => s.species))].filter(Boolean);
+      bwd.innerHTML = `<div class="lv-grid">${sps.map(sp => { const w = (d.wd || {})[sp] || {}; return `<fieldset class="lv-f wide lv-bwd-sp" data-bwd-sp="${esc(sp)}"><legend>${T(SP_NAME[sp] || sp)}${(d.sp || []).length && !(d.sp || []).includes(sp) ? " · " + chip(T("ruhsatlı değil"), "warn") : ""}${w.milkBanned ? " · " + chip(T("Sağmalda kullanılmaz"), "warn") : ""}${w.pregnantBanned ? " · " + chip(T("Gebede kullanılmaz"), "warn") : ""}</legend>
+          <label class="lv-f"><span>${T("Süt arınması (saat)")}</span><input type="number" min="0" step="1" data-bwd-milk value="${w.milk ?? ""}"></label><label class="lv-f"><span>${T("Et arınması (saat)")}</span><input type="number" min="0" step="1" data-bwd-meat value="${w.meat ?? ""}"></label>
+          <small class="lv-muted">${w.milk != null || w.meat != null ? `${T("Prospektüs")}: ${T("et")} ${w.meat != null ? wdDays(w.meat) : "—"} · ${T("süt")} ${w.milk != null ? wdDays(w.milk) : "—"}` : T("Prospektüste bu tür için süre okunamadı; metinden girin.")}</small></fieldset>`; }).join("")}
+        <label class="lv-f wide"><span>${T("Arınma bilgisinin kaynağı")}</span><input data-bwd-src value="${esc(("Bakanlık ÜÖÖ 4.11 · " + d.name).slice(0, 300))}"></label>
+        <label class="lv-f wide"><span>${T("Uygun görünmeyen durum için hekim gerekçesi")}</span><input data-bwd-why></label>
+        <label class="lv-check wide"><input type="checkbox" data-bwd-ok><span>${T("Prospektüs metnini okudum; arınma sürelerini bu türler için doğruladım.")}</span></label></div>
+        <details class="lv-drug-more"><summary>${T("Ürün bilgisini göster")}</summary>${drugCard(d, sps[0] || "")}</details>`;
+    }).catch(e => { bwd.innerHTML = `<p class="lv-bad">${esc(e.message)}</p>`; });
+    const bwdBody = () => {
+      if (!bwd || !bwd.querySelector("[data-bwd-ok]")) return {};
+      const by = {}; let any = false;
+      bwd.querySelectorAll("[data-bwd-sp]").forEach(fs => { const m = fs.querySelector("[data-bwd-milk]").value, e = fs.querySelector("[data-bwd-meat]").value; by[fs.dataset.bwdSp] = {milkH: m, meatH: e}; if (m !== "" || e !== "") any = true; });
+      if (!any) return {override: bwd.querySelector("[data-bwd-why]").value.trim()};
+      if (!bwd.querySelector("[data-bwd-ok]").checked) throw new Error(T("Arınma sürelerini doğruladığınızı işaretleyin."));
+      return {wdBySpecies: by, wdSource: bwd.querySelector("[data-bwd-src]").value.trim(), wdConfirmed: true, override: bwd.querySelector("[data-bwd-why]").value.trim()};
+    };
     body.querySelector("[data-apply]")?.addEventListener("click", async ev => {
       const at = when(body.querySelector("[data-at]").value), items = [];
       body.querySelectorAll("[data-pick]:checked").forEach(c => items.push({animal: c.dataset.pick, at, opKey: `${b.id.slice(0, 12)}-${c.dataset.pick.slice(0, 12)}-${at.replace(/\D/g, "").slice(0, 12)}`, confirmFlags: !!body.querySelector(`[data-confirm="${c.dataset.pick}"]`)?.checked}));
       if (!items.length) return toast(T("Hayvan seçin."), true);
+      let extra; try { extra = bwdBody(); } catch (e) { return toast(e.message, true); }
       ev.target.disabled = true;
       try {
         const out = [];
-        for (let i = 0; i < items.length; i += 100) { const r = await post({op: "batch.apply", id: b.id, items: items.slice(i, i + 100)}, {queue: true}); if (r.queued) { toast(T("Bağlantı yok: kayıt bu cihazda bekliyor, bağlantı gelince gönderilecek.")); return; } out.push(r); }
+        for (let i = 0; i < items.length; i += 100) { const r = await post({op: "batch.apply", id: b.id, items: items.slice(i, i + 100), ...extra}, {queue: true}); if (r.queued) { toast(T("Bağlantı yok: kayıt bu cihazda bekliyor, bağlantı gelince gönderilecek.")); return; } out.push(r); }
         const done = out.flatMap(r => r.done), errs = out.flatMap(r => r.errors);
         productsCache = null; toast(`${done.length} ${T("hayvana uygulandı")}${errs.length ? ` · ${errs.length} ${T("hayvan atlandı")}` : ""}`, !!errs.length);
         await viewBatch();
@@ -759,10 +976,13 @@ export function mountLivestock(root, ctx) {
   }
 
   async function viewSettings() {
-    const [s, pr, rv] = await Promise.all([get({view: "settings"}), products(), get({view: "reviews"})]);
+    const [s, pr, rv, di] = await Promise.all([get({view: "settings"}), products(), get({view: "reviews"}), get({view: "druginfo"}).catch(() => null)]);
     const lim = {gestation: "Gebelik süresi", cycle: "Kızgınlık döngüsü", dryOff: "Doğumdan önce kuruya çıkış", pregCheck: "Tohumlamadan sonra gebelik muayenesi", vwp: "Doğum sonrası bekleme", sponge: "Sünger / CIDR kalış süresi"};
     body.innerHTML = `${rv.reviews.length ? card("İnceleme bekleyen uygulamalar", `<div class="lv-list">${rv.reviews.map(x => `<div class="lv-row"><a href="#buyukbas/hayvan/${esc(x.animal_id)}"><b>${esc(x.tag || "—")}</b></a><span>${esc(x.product_name)} · ${fmtDT(x.at)} · ${esc(x.author)}</span><span class="lv-warn">${esc(x.review_note)}</span>${canWrite ? `<button type="button" class="button small" data-keep="${esc(x.id)}">${T("Ayrı uygulama")}</button><button type="button" class="button small" data-drop="${esc(x.id)}">${T("Mükerrer – iptal et")}</button>` : ""}</div>`).join("")}</div>`) : ""}
       ${card("Tür ayarları (gün)", `<form data-sp class="lv-table-wrap"><table class="lv-table"><thead><tr><th></th>${Object.values(SPECIES).map(l => `<th>${T(l)}</th>`).join("")}</tr></thead><tbody>${Object.entries(lim).map(([k, l]) => `<tr><td>${T(l)}</td>${Object.keys(SPECIES).map(sp => `<td><input type="number" name="${sp}.${k}" value="${s.settings[sp][k]}" min="0" max="400" ${ctx.role === "staff" ? "disabled" : ""}></td>`).join("")}</tr>`).join("")}</tbody></table>${ctx.role !== "staff" ? `<button type="submit" class="button primary">${T("Kaydet")}</button>` : ""}</form><p class="lv-muted lv-pad">${T("Başlangıç değerleri genel kabul gören ortalamalardır; işletmenize göre düzenleyin.")}</p>`)}
+      ${di ? card("İlaç kataloğu (Bakanlık)", `<p class="lv-muted lv-pad">${T("T.C. Tarım ve Orman Bakanlığı ruhsatlı veteriner ürün listesi")}: <b>${di.info.count.toLocaleString()}</b> ${T("ürün")} · <b>${di.info.withSpc.toLocaleString()}</b> ${T("ürünün Ürün Özellikleri Özeti okundu")} · ${T("sürüm")} ${esc(di.info.version)} · <a href="${esc(di.info.sourceUrl)}" target="_blank" rel="noopener">${T("Kaynak")}</a></p>
+        <p class="lv-muted lv-pad">${T("Uygulama, tedavi planı ve toplu uygulama formlarında ilacı adından, etken maddesinden veya ATCvet kodundan arayıp seçebilirsiniz: uygulama yolları, kg başına doz (mg/kg, mL/kg), konsantrasyon, türe göre et-süt arınması, uyarılar ve prospektüs metni gelir. Otomatik okunan değerler öneridir; prospektüs metniyle doğrulayın.")}</p>
+        <form data-cat class="lv-pad">${field(drugField("Katalogda ara"))}<label class="lv-f"><span>${T("Tür")}</span><select name="species"><option value="">${T("Tümü")}</option>${Object.entries(SP_NAME).filter(([k]) => k !== "diger").map(([k, l]) => `<option value="${k}">${T(l)}</option>`).join("")}</select></label></form>`) : ""}
       ${card("Ürün arınma kuralları", `<p class="lv-muted lv-pad">${T("Kural, ürün + tür + uygulama yolu için süt ve et arınmasını saat olarak tutar. Kaynak (prospektüs / onaylı ürün bilgisi) zorunludur. Kuralı olmayan ürün uygulamasında süre yazılmazsa kısıt doğrulanana kadar sürer.")}</p>
         ${canWrite ? `<button type="button" class="button primary" data-rule>${T("Kural ekle / değiştir")}</button>` : ""}
         <div class="lv-table-wrap"><table class="lv-table"><thead><tr><th>${T("Ürün")}</th><th>${T("Tür")}</th><th>${T("Yol")}</th><th>${T("Süt (saat)")}</th><th>${T("Et (saat)")}</th><th>${T("Kaynak")}</th></tr></thead><tbody>${pr.flatMap(p => p.rules.map(r => `<tr><td>${esc(p.name)}</td><td>${T(SPECIES[r.species])}</td><td>${esc(r.route || T("Tümü"))}</td><td>${r.milk_h ?? T("bilinmiyor")}</td><td>${r.meat_h ?? T("bilinmiyor")}</td><td>${esc(r.source)}<small class="lv-muted"> · ${esc(r.author)}</small>${+r.lactating_ok ? "" : " · " + chip(T("Sağmalda kullanılmaz"), "warn")}${+r.pregnant_ok ? "" : " · " + chip(T("Gebede kullanılmaz"), "warn")}</td></tr>`)).join("") || `<tr><td colspan="6">${T("Kural yok.")}</td></tr>`}</tbody></table></div>`)}
@@ -772,12 +992,27 @@ export function mountLivestock(root, ctx) {
     body.querySelector("[data-sp]").onsubmit = async e => { e.preventDefault(); const o = {}; new FormData(e.target).forEach((v, k) => { const [sp, key] = k.split("."); (o[sp] ||= {})[key] = Number(v); }); try { await post({op: "settings.save", settings: o}); toast(T("Kaydedildi.")); } catch (x) { toast(x.message, true); } };
     body.querySelectorAll("[data-keep]").forEach(b => b.onclick = () => post({op: "admin.review", id: b.dataset.keep, decision: "keep"}).then(viewSettings).catch(e => toast(e.message, true)));
     body.querySelectorAll("[data-drop]").forEach(b => b.onclick = () => ask(T("Mükerrer kaydı iptal et"), [["note", "Not", "text", {wide: true}]], d => post({op: "admin.review", id: b.dataset.drop, decision: "void", note: d.note}).then(r => { productsCache = null; return r; })));
-    body.querySelector("[data-rule]")?.addEventListener("click", () => ask(T("Ürün arınma kuralı"), [["product", "Ürün", "select", {items: pr.map(p => [p.id, p.name]), required: true}],
-      ["species", "Tür", "select", {items: Object.entries(SPECIES).map(([k, l]) => [k, T(l)])}], ["route", "Uygulama yolu (boş = tümü)", "select", {items: [["", T("Tümü")], ...ROUTES.map(r => [r, r])]}],
+    const cf = body.querySelector("[data-cat]");
+    if (cf) { cf.onsubmit = e => e.preventDefault(); wireDrug(cf); cf.querySelector("[name=species]").onchange = () => { const id = cf.querySelector("[name=catalog]").value; if (id) cf.querySelector("[data-drug-card]").innerHTML = ""; if (id) drugGet(id).then(d => { cf.querySelector("[data-drug-card]").innerHTML = drugCard(d, cf.querySelector("[name=species]").value); }); }; }
+    body.querySelector("[data-rule]")?.addEventListener("click", () => ask(T("Ürün arınma kuralı"), [["product", "Ürün", "select", {items: pr.map(p => [p.id, p.name]), required: true}], drugField("Bakanlık kataloğundan doldur (isteğe bağlı)"),
+      ["species", "Tür", "select", {items: Object.entries(SPECIES).map(([k, l]) => [k, T(l)])}], ["route", "Uygulama yolu (boş = tümü)", "select", {items: [["", T("Tümü")], ...ROUTES.map(r => [r, T(ROUTE_LABEL[r])])]}],
       ["milkH", "Süt arınması (saat)", "number", {min: 0}], ["meatH", "Et arınması (saat)", "number", {min: 0}], ["active", "Etken madde", "text"], ["conc", "Konsantrasyon", "text"],
       ["source", "Kaynak (prospektüs / onaylı ürün bilgisi)", "text", {required: true, wide: true}], ["lactatingBlocked", "Sağmal hayvanda kullanılmaz", "check"], ["pregnantBlocked", "Gebe hayvanda kullanılmaz", "check"],
       ["html", "", "html", {html: `<p class="lv-info">${T("Süre boş bırakılırsa bilinmiyor sayılır ve uygulama sonrası kısıt doğrulanana kadar sürer. Sıfır yazmak, onaylı kaynakta sıfır olduğu anlamına gelir.")}</p>`}]],
-      d => post({op: "rule.save", ...d}).then(r => { productsCache = null; return r; })));
+      d => post({op: "rule.save", ...d}).then(r => { productsCache = null; return r; }), {after: f => {
+        let cur = null;
+        const fill = () => {
+          if (!cur) return; const sp = f.querySelector("[name=species]").value, w = (cur.wd || {})[sp] || {}, set = (n, v) => { const i = f.querySelector(`[name=${n}]`); if (i) i.value = v ?? ""; };
+          set("milkH", w.milk); set("meatH", w.meat);
+          const c0 = (cur.comp?.items || [])[0]; set("active", (cur.actives || "").slice(0, 160)); set("conc", c0 ? `${c0.amount} ${c0.unit}/${cur.comp.per || "mL"}`.slice(0, 60) : "");
+          set("source", `Bakanlık ÜÖÖ 4.11 · ${cur.name}${cur.txt?.revised ? " · " + cur.txt.revised.split("\n")[0].slice(0, 20) : ""} – prospektüsle doğrulandı`.slice(0, 200));
+          f.querySelector("[name=lactatingBlocked]").checked = !!w.milkBanned; f.querySelector("[name=pregnantBlocked]").checked = !!w.pregnantBanned;
+          const r = f.querySelector("[name=route]"); if ((cur.routes || []).length === 1 && [...r.options].some(o => o.value === cur.routes[0])) r.value = cur.routes[0];
+        };
+        wireDrug(f, {species: undefined, onPick: d => { cur = d; fill(); }});
+        f.querySelector("[name=species]").addEventListener("change", fill);
+        const ps = f.querySelector("[name=product]"); const q = f.querySelector("[data-drug-q]"); if (ps && q && !q.value) q.value = (ps.options[ps.selectedIndex]?.text || "").split(" ")[0];
+      }}));
     const out = body.querySelector("[data-recall-out]");
     const showRecall = r => out.innerHTML = `<p><b>${r.animals.length}</b> ${T("uygulama")}${r.recall ? ` · ${T("geri çağrıldı")} ${fmtDT(r.recall.at)}: ${esc(r.recall.reason)}` : ""}</p>${r.animals.length ? `<div class="lv-table-wrap"><table class="lv-table"><tbody>${r.animals.map(x => `<tr><td>${esc(x.farm)}</td><td><a href="#buyukbas/hayvan/${esc(x.animal_id)}">${esc(x.tag || x.name || "—")}</a></td><td>${fmtDT(x.at)}</td><td>${esc(x.product_name)}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
     body.querySelector("[data-recall-list]").onclick = () => get({view: "recall", lot: body.querySelector("[data-lot]").value}).then(showRecall).catch(e => toast(e.message, true));

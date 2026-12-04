@@ -192,3 +192,53 @@ a.lv-row:hover{background:var(--lv-soft)}
 .lv-gest-steps li.done{opacity:.8}.lv-gest-steps li.now{opacity:1;background:var(--paper);box-shadow:0 0 0 2px var(--accent)}
 .lv-gest-steps img{width:100%;max-width:56px;height:auto;aspect-ratio:1;object-fit:contain}.lv-gest-steps small{font-size:.7rem;color:var(--muted)}
 @media (max-width:640px){.lv-gest-steps{grid-template-columns:repeat(6,minmax(0,1fr));overflow:visible}}
+/* Bakanlık ilaç kataloğu: arama, ilaç kartı, çoklu uygulama yolu */
+.lv-dialog{--lv-ok:var(--mint-ink,#0f7a55);--lv-warn:#a15c00;--lv-bad:var(--coral-ink,#b42318);--lv-soft:color-mix(in srgb,var(--ink,#16202a) 5%,transparent)}
+.lv-drug{position:relative;display:grid;gap:8px;min-width:0}
+.lv-drug-res{display:grid;max-height:min(340px,50vh);overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:0 10px 30px color-mix(in srgb,var(--ink,#000) 14%,transparent)}
+.lv-drug-res button{display:grid;gap:2px;text-align:left;padding:10px 12px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font:inherit;cursor:pointer;min-height:44px}
+.lv-drug-res button:last-child{border-bottom:0}
+.lv-drug-res button:hover,.lv-drug-res button:focus-visible{background:var(--lv-soft);outline:none}
+.lv-drug-res button span{font-size:.84rem;color:var(--muted)}
+.lv-drug-res button small{font-size:.76rem;color:var(--muted)}
+.lv-drug-res button.off b{color:var(--muted)}
+.lv-drug-res button.off small{color:var(--lv-warn)}
+.lv-drug-res>p{margin:0;padding:12px}
+.lv-drug-card{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:14px;background:color-mix(in srgb,var(--accent,#2563eb) 4%,var(--paper));min-width:0}
+.lv-drug-card>header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:8px}
+.lv-drug-card>header div{display:grid;gap:2px;min-width:0}
+.lv-drug-card>header b{font-size:1.02rem;overflow-wrap:anywhere}
+.lv-drug-card>header small{color:var(--muted);font-size:.8rem}
+.lv-drug-card>header a{font-weight:600;font-size:.84rem;color:var(--accent)}
+.lv-drug-tags{display:flex;flex-wrap:wrap;gap:6px}
+.lv-drug-tags .lv-chip{white-space:normal}
+.lv-drug-facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:0;font-size:.88rem}
+.lv-drug-facts dt{color:var(--muted);font-weight:600}
+.lv-drug-facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.lv-drug-doses{display:grid;gap:6px}
+.lv-drug-dose{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+.lv-drug-dose>span{display:grid;gap:2px;min-width:0;flex:1 1 260px}
+.lv-drug-dose small{font-size:.78rem;overflow-wrap:anywhere}
+.lv-drug-wd{display:grid;gap:4px;padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--lv-ok) 40%,var(--line));background:color-mix(in srgb,var(--lv-ok) 6%,var(--paper))}
+.lv-drug-wd.bad{border-color:color-mix(in srgb,var(--lv-bad) 50%,var(--line));background:color-mix(in srgb,var(--lv-bad) 6%,var(--paper))}
+.lv-drug-wd p{margin:0}
+.lv-drug-card blockquote{margin:4px 0 0;padding:8px 10px;border-left:3px solid var(--line);background:var(--lv-soft);border-radius:0 8px 8px 0;font-size:.82rem;white-space:pre-line;max-height:180px;overflow:auto}
+.lv-drug-secs{display:grid;gap:4px}
+.lv-drug-secs details{border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+.lv-drug-secs summary{padding:9px 12px;cursor:pointer;font-weight:600;font-size:.88rem;min-height:40px}
+.lv-drug-secs details p{margin:0;padding:0 12px 10px;font-size:.84rem;white-space:pre-line;max-height:320px;overflow:auto;overflow-wrap:anywhere}
+.lv-drug-more summary{cursor:pointer;font-weight:600;padding:8px 0}
+.lv-routes{display:grid;gap:8px;margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;min-width:0}
+.lv-routes legend{padding:0 4px;font-weight:600;font-size:.9rem}
+.lv-routes legend small{font-weight:400;color:var(--muted)}
+.lv-route-list{display:flex;flex-wrap:wrap;gap:6px}
+.lv-route-list>small{flex-basis:100%}
+.lv-route{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;cursor:pointer;font-size:.86rem;min-height:38px;background:var(--paper)}
+.lv-route.rec{border-color:color-mix(in srgb,var(--accent,#2563eb) 55%,var(--line));background:color-mix(in srgb,var(--accent,#2563eb) 7%,var(--paper))}
+.lv-route:has(input:checked){border-color:var(--accent,#2563eb);box-shadow:inset 0 0 0 1px var(--accent,#2563eb)}
+.lv-route input{margin:0}
+.lv-small{font-size:.76rem}
+.lv-bwd-sp{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:0}
+.lv-bwd-sp legend{font-weight:600;padding:0 4px}
+.lv-bwd-sp small{grid-column:1/-1}
+@media (max-width:560px){.lv-drug-facts{grid-template-columns:1fr}.lv-drug-facts dt{margin-top:4px}}
