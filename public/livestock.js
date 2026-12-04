@@ -9,6 +9,23 @@ const KINDS = {heat: "Kızgınlık", insemination: "Tohumlama", pregcheck: "Gebe
 const DEVICES = {sunger: "Vajinal sünger", cidr: "CIDR", diger: "Diğer progesteron aygıtı"};
 const QUARTERS = {SO: "Sol ön", SA: "Sol arka", RO: "Sağ ön", RA: "Sağ arka"};
 const TABS = [["", "Pano"], ["hayvanlar", "Hayvanlar"], ["isletmeler", "İşletmeler"], ["toplu", "Toplu uygulama"], ["ureme", "Üreme"], ["lab", "Laboratuvar"], ["ziyaret", "Saha ziyaretleri"], ["rapor", "Raporlar"], ["ayarlar", "Ayarlar"]];
+const TAB_ICON = {"": "grid", hayvanlar: "tag", isletmeler: "barn", toplu: "syringe", ureme: "heart", lab: "flask", ziyaret: "pin", rapor: "chart", ayarlar: "gear"};
+const ICONS = {grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", tag: "M3 12V4h8l9 9-8 8zM7.5 7.5h.01", barn: "M3 21V10l9-6 9 6v11M9 21v-6h6v6M3 10h18",
+  syringe: "M18 2l4 4M17 7l-3-3M15 5L5 15l4 4L19 9M7 17l-3 3M10 10l2 2M13 7l2 2", heart: "M12 20s-7-4.4-9-9a5 5 0 0 1 9-4 5 5 0 0 1 9 4c-2 4.6-9 9-9 9z",
+  flask: "M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7.5 15h9", pin: "M12 21s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12zM12 11.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5",
+  chart: "M4 20V10M10 20V4M16 20v-7M22 20H2", gear: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
+  case: "M4 8h16v12H4zM9 8V5h6v3M12 12v4M10 14h4", drop: "M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z", clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
+  herd: "M4 14c0-3 2-5 5-5h4c3 0 5 2 5 5v2H4zM18 11l3-2M6 16v4M16 16v4M8 9V7M14 9V7", alert: "M12 3l10 18H2zM12 10v5M12 18h.01", info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01"};
+const countUp = el => {
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  el.querySelectorAll("[data-count]").forEach(b => {
+    const to = +b.dataset.count; if (still || !to) return;
+    const t0 = performance.now(), d = 900;
+    const step = t => { const k = Math.min(1, (t - t0) / d); b.textContent = Math.round(to * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(step); };
+    b.textContent = "0"; requestAnimationFrame(step);
+  });
+};
+const icon = (k, z = 18) => `<svg class="lv-ic" width="${z}" height="${z}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[k] || ICONS.grid}"/></svg>`;
 /* Uygulama yolları: kısa kod (kayıtta saklanır) → okunur ad. Bakanlık ÜÖÖ metninden okunan yollar aynı kodları kullanır. */
 const ROUTE_LABEL = {IM: "Kas içi (IM)", SC: "Deri altı (SC)", IV: "Damar içi (IV)", PO: "Ağızdan (oral)", IMM: "Meme içi", Intrauterin: "Rahim içi",
   Intravajinal: "Vajina içi", "Pour-on": "Sırta dökme (pour-on)", "Spot-on": "Damla (spot-on)", ID: "Deri içi (ID)", IP: "Karın içi (IP)", "Intraartiküler": "Eklem içi",
@@ -109,9 +126,43 @@ export function mountLivestock(root, ctx) {
 
   /* ---------------- iskelet ---------------- */
   const tab = ["hayvan"].includes(sub) ? "hayvanlar" : sub === "isletme" ? "isletmeler" : sub === "parti" ? "toplu" : sub;
-  root.innerHTML = `<div class="lv">
-    <header class="lv-head"><div><span class="lv-kicker">${T("Büyükbaş, koyun, keçi")}</span><h1>${T(TABS.find(t => t[0] === tab)?.[1] || "Pano")}</h1></div><div data-lv-sync class="lv-sync"></div></header>
-    <nav class="lv-tabs" aria-label="${T("Büyükbaş bölümleri")}">${TABS.map(([k, l]) => `<a href="#buyukbas${k ? "/" + k : ""}" ${k === tab ? 'aria-current="page"' : ""}>${T(l)}</a>`).join("")}</nav>
+  const now = new Date(), hr = now.getHours();
+  const hello = T(hr < 5 ? "İyi geceler" : hr < 12 ? "Günaydın" : hr < 18 ? "İyi günler" : "İyi akşamlar");
+  const hill = (y, a, n) => { let d = `M0 ${y}`; for (let i = 0; i < n; i++) { const x = i * 300; d += ` Q${x + 75} ${y - a} ${x + 150} ${y} T${x + 300} ${y}`; } return d + ` L${n * 300} 200 L0 200Z`; };
+  root.innerHTML = `<div class="lv${tab ? " lv-compact" : ""}">
+    <header class="lv-hero" data-lv-hero>
+      <svg class="lv-scape" viewBox="0 0 1200 200" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+        <defs><radialGradient id="lvSun"><stop offset="0" stop-color="#fff7d6"/><stop offset=".55" stop-color="#fde68a" stop-opacity=".9"/><stop offset="1" stop-color="#fbbf24" stop-opacity="0"/></radialGradient></defs>
+        <circle class="lv-sun" cx="820" cy="96" r="50" fill="url(#lvSun)"/>
+        <g class="lv-clouds"><path d="M80 60a18 18 0 0 1 34-8a14 14 0 0 1 24 10h-58z"/><path d="M420 38a14 14 0 0 1 26-6a11 11 0 0 1 19 8h-45z"/><path d="M700 74a16 16 0 0 1 30-7a12 12 0 0 1 21 9h-51z"/>
+          <path d="M1280 60a18 18 0 0 1 34-8a14 14 0 0 1 24 10h-58z"/><path d="M1620 38a14 14 0 0 1 26-6a11 11 0 0 1 19 8h-45z"/><path d="M1900 74a16 16 0 0 1 30-7a12 12 0 0 1 21 9h-51z"/></g>
+        <path class="lv-hill h1" d="${hill(128, 30, 8)}"/>
+        <path class="lv-hill h2" d="${hill(150, 22, 8)}"/>
+        <path class="lv-hill h3" d="M0 178 C220 160 420 170 640 176 S1020 164 1200 180 L1200 200 L0 200Z"/>
+        <g class="lv-herd">
+          <g class="lv-cow" transform="translate(470 160)"><ellipse cx="0" cy="0" rx="30" ry="15"/><rect x="-24" y="8" width="6" height="18" rx="2"/><rect x="-12" y="8" width="6" height="18" rx="2"/><rect x="10" y="8" width="6" height="18" rx="2"/><rect x="20" y="8" width="6" height="18" rx="2"/>
+            <g class="lv-graze"><path d="M24 -6 L38 4 L44 16 Q46 22 40 22 L34 20 L26 4Z"/><path d="M30 -2 l6 -8 M34 0 l9 -5" class="lv-horn"/></g><path d="M-30 -4 q-8 6 -6 18" class="lv-tail"/><circle cx="-8" cy="-2" r="5" class="lv-spot"/><circle cx="8" cy="3" r="4" class="lv-spot"/></g>
+          <g class="lv-sheep" transform="translate(600 172)"><g class="lv-wool"><circle cx="-12" cy="0" r="9"/><circle cx="-3" cy="-5" r="10"/><circle cx="8" cy="-3" r="9"/><circle cx="14" cy="3" r="7"/><circle cx="-2" cy="5" r="9"/></g>
+            <rect x="-10" y="8" width="3.5" height="11" rx="1.5"/><rect x="7" y="8" width="3.5" height="11" rx="1.5"/><g class="lv-graze"><ellipse cx="22" cy="8" rx="6" ry="8" transform="rotate(25 22 8)" class="lv-face"/></g></g>
+          <g class="lv-sheep s2" transform="translate(650 176) scale(.8)"><g class="lv-wool"><circle cx="-12" cy="0" r="9"/><circle cx="-3" cy="-5" r="10"/><circle cx="8" cy="-3" r="9"/><circle cx="14" cy="3" r="7"/><circle cx="-2" cy="5" r="9"/></g>
+            <rect x="-10" y="8" width="3.5" height="11" rx="1.5"/><rect x="7" y="8" width="3.5" height="11" rx="1.5"/><g class="lv-graze"><ellipse cx="22" cy="8" rx="6" ry="8" transform="rotate(25 22 8)" class="lv-face"/></g></g>
+          <g class="lv-goat" transform="translate(760 164)"><path d="M-20 -6 Q0 -12 18 -6 L18 6 Q0 10 -20 6Z"/><rect x="-17" y="4" width="3.5" height="16" rx="1.5"/><rect x="-8" y="4" width="3.5" height="16" rx="1.5"/><rect x="8" y="4" width="3.5" height="16" rx="1.5"/><rect x="14" y="4" width="3.5" height="16" rx="1.5"/>
+            <g class="lv-graze"><path d="M16 -6 L26 -16 L32 -12 L28 -2 L22 2Z"/><path d="M26 -16 q-4 -10 -12 -10" class="lv-horn"/><path d="M29 -3 l-1 7" class="lv-horn"/></g><path d="M-20 -6 l-5 -6" class="lv-horn"/></g>
+          <g class="lv-cow c2" transform="translate(900 172) scale(.72)"><ellipse cx="0" cy="0" rx="30" ry="15"/><rect x="-24" y="8" width="6" height="18" rx="2"/><rect x="-12" y="8" width="6" height="18" rx="2"/><rect x="10" y="8" width="6" height="18" rx="2"/><rect x="20" y="8" width="6" height="18" rx="2"/>
+            <g class="lv-graze"><path d="M24 -6 L38 4 L44 16 Q46 22 40 22 L34 20 L26 4Z"/><path d="M30 -2 l6 -8 M34 0 l9 -5" class="lv-horn"/></g><path d="M-30 -4 q-8 6 -6 18" class="lv-tail"/></g>
+        </g>
+      </svg>
+      <div class="lv-hero-txt">
+        <span class="lv-eyebrow"><i class="lv-beat"></i>${T("Sürü nabzı")} · ${T("Büyükbaş, koyun, keçi")}</span>
+        <h1>${tab ? T(TABS.find(t => t[0] === tab)?.[1] || "Pano") : `${hello}`}</h1>
+        <p>${esc(now.toLocaleDateString(undefined, {weekday: "long", day: "numeric", month: "long", year: "numeric"}))}</p>
+        <div class="lv-quick">${[["hayvanlar", "tag", "Hayvanlar"], ["toplu", "syringe", "Toplu uygulama"], ["ureme", "heart", "Üreme"], ["ziyaret", "pin", "Saha ziyaretleri"]].map(([k, ic, l]) => `<a class="lv-qb" href="#buyukbas/${k}">${icon(ic)}<span>${T(l)}</span></a>`).join("")}</div>
+      </div>
+      <div class="lv-ring" data-lv-ring hidden><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" class="bg"/><circle cx="60" cy="60" r="52" class="fg" pathLength="100"/></svg>
+        <div><b data-lv-ring-pct>—</b><span>${T("Satışa uygun")}</span><small data-lv-ring-sub></small></div></div>
+      <div data-lv-sync class="lv-sync"></div>
+    </header>
+    <nav class="lv-tabs" aria-label="${T("Büyükbaş bölümleri")}">${TABS.map(([k, l]) => `<a href="#buyukbas${k ? "/" + k : ""}" ${k === tab ? 'aria-current="page"' : ""}>${icon(TAB_ICON[k] || "grid")}<span>${T(l)}</span></a>`).join("")}</nav>
     <div class="lv-body" data-lv-body><p class="lv-muted">${T("Yükleniyor…")}</p></div></div>
     <dialog class="lv-dialog" data-lv-dialog><form method="dialog" data-lv-form></form></dialog>`;
   const body = root.querySelector("[data-lv-body]");
@@ -521,14 +572,15 @@ export function mountLivestock(root, ctx) {
     const total = Object.values(sp).reduce((a, b) => a + b, 0);
     const late = s.doses.filter(d => d.late).length;
     body.innerHTML = `
-      ${s.alerts.length ? `<div class="lv-alerts">${s.alerts.map(a => `<div class="lv-alert ${a.level}"><b>${a.level === "danger" ? "!" : "i"}</b><span>${esc(a.text)}<small>${T("Kaynak")}: ${esc(a.source)}</small></span></div>`).join("")}</div>` : ""}
+      ${s.alerts.length ? `<div class="lv-alerts">${s.alerts.map(a => `<div class="lv-alert ${a.level}"><b>${icon(a.level === "danger" || a.level === "warn" ? "alert" : "info", 16)}</b><span>${esc(a.text)}<small>${T("Kaynak")}: ${esc(a.source)}</small></span></div>`).join("")}</div>` : ""}
       <div class="lv-kpis">
-        <div class="lv-kpi"><span>${T("İşletme")}</span><b>${s.farms}</b></div>
-        <div class="lv-kpi"><span>${T("Aktif hayvan")}</span><b>${total}</b><small>${Object.entries(SPECIES).map(([k, l]) => sp[k] ? `${T(l)} ${sp[k]}` : "").filter(Boolean).join(" · ") || "—"}</small></div>
-        <div class="lv-kpi"><span>${T("Açık vaka")}</span><b>${s.openCases.length}</b></div>
-        <div class="lv-kpi ${s.withdrawals.length ? "warn" : ""}"><span>${T("Arınmadaki hayvan")}</span><b>${s.withdrawals.length}</b></div>
-        <div class="lv-kpi ${late ? "danger" : ""}"><span>${T("Bugünkü / geciken doz")}</span><b>${s.doses.length}${late ? ` <small>(${late} ${T("gecikti")})</small>` : ""}</b></div>
-        <div class="lv-kpi"><span>${T("Bekleyen laboratuvar")}</span><b>${s.labs.length}</b></div>
+        ${[["barn", "İşletme", s.farms, "", "", "#buyukbas/isletmeler"],
+          ["herd", "Aktif hayvan", total, "", Object.entries(SPECIES).map(([k, l]) => sp[k] ? `${T(l)} ${sp[k]}` : "").filter(Boolean).join(" · ") || "—", "#buyukbas/hayvanlar"],
+          ["case", "Açık vaka", s.openCases.length, "", "", ""],
+          ["drop", "Arınmadaki hayvan", s.withdrawals.length, s.withdrawals.length ? "warn" : "", "", ""],
+          ["clock", "Bugünkü / geciken doz", s.doses.length, late ? "danger" : "", late ? `${late} ${T("gecikti")}` : "", "#buyukbas/toplu"],
+          ["flask", "Bekleyen laboratuvar", s.labs.length, "", "", "#buyukbas/lab"]].map(([ic, l, n, lv, sub, href], i) =>
+          `<${href ? `a href="${href}"` : "div"} class="lv-kpi k${i} ${lv}" style="--i:${i}"><i class="lv-kpi-ic">${icon(ic, 20)}</i><span>${T(l)}</span><b data-count="${+n || 0}">${+n || 0}</b>${sub ? `<small>${sub}</small>` : ""}</${href ? "a" : "div"}>`).join("")}
       </div>
       ${!s.farms ? `<div class="lv-empty"><b>${T("Henüz işletme yok")}</b><p>${T("İlk işletmeyi ekleyin, ardından hayvanları küpe numarasıyla kaydedin.")}</p>${canWrite ? `<button type="button" class="button primary" data-new-farm>${T("İşletme ekle")}</button>` : ""}</div>` : ""}
       <div class="lv-cols">
@@ -549,6 +601,15 @@ export function mountLivestock(root, ctx) {
       </div>
       ${s.reviews ? card("İnceleme bekleyen uygulamalar", `<p class="lv-pad">${s.reviews} ${T("olası mükerrer uygulama kontrol bekliyor.")} <a class="lv-link" href="#buyukbas/ayarlar">${T("İncele")}</a></p>`) : ""}
       <p class="lv-muted lv-foot">${T("Uyarılar kural tabanlıdır ve kaynağıyla gösterilir; tanı, doz ve arınma kararı hekimindir.")}</p>`;
+    countUp(body);
+    const ring = root.querySelector("[data-lv-ring]");
+    if (ring && total) {
+      const ok = Math.max(0, total - s.withdrawals.length), pc = Math.round(ok / total * 100);
+      ring.hidden = false; ring.style.setProperty("--p", pc);
+      ring.classList.toggle("warn", pc < 90);
+      ring.querySelector("[data-lv-ring-pct]").textContent = `%${pc}`;
+      ring.querySelector("[data-lv-ring-sub]").textContent = `${ok} / ${total}`;
+    }
     body.querySelector("[data-new-farm]")?.addEventListener("click", () => farmForm());
     body.querySelectorAll("[data-dose]").forEach(b => b.onclick = async () => {
       const [aid, plan] = b.dataset.dose.split("|"); const c = await get({view: "animal", id: aid});
