@@ -1590,7 +1590,7 @@ try {
         try {
             if ($op==='pair') {
                 (new DealerLogin($db,$config['rateSecret']))->throttle('phone-pair:'.($_SERVER['REMOTE_ADDR']??''),$now);
-                reply($gateway->agentPair($body->code??null,$body->name??null,$body->version??null,$body->info??null,$now));
+                reply($gateway->agentPair($body->code??null,$body->name??null,$body->version??null,$body->info??null,$now,$body->replaces??null));
             }
             $auth=(string)($_SERVER['HTTP_AUTHORIZATION']??$_SERVER['REDIRECT_HTTP_AUTHORIZATION']??'');
             if ($auth==='' && is_string($_SERVER['HTTP_X_PHONE_TOKEN']??null)) $auth='Bearer '.$_SERVER['HTTP_X_PHONE_TOKEN'];

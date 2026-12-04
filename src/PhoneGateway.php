@@ -396,7 +396,7 @@ final class PhoneGateway
         return $exp !== false && (int)$exp >= $now;
     }
 
-    public function agentPair(mixed $code, mixed $name, mixed $version, mixed $info, int $now): array
+    public function agentPair(mixed $code, mixed $name, mixed $version, mixed $info, int $now, mixed $replaces = null): array
     {
         $code = is_string($code) ? strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $code) ?? '') : '';
         if (!preg_match('/\A[A-Z0-9]{10}\z/', $code)) throw new RuntimeException('Eşleştirme kodu geçersiz.', 422);
@@ -407,6 +407,11 @@ final class PhoneGateway
         $token = bin2hex(random_bytes(32));
         $this->db->prepare('UPDATE phone_device SET token_hash=?,pair_hash=NULL,pair_expires=NULL,name=?,version=?,info=?,last_seen=? WHERE id=?')
             ->execute([self::hash($token), self::text($name, 80) ?: 'Android telefon', self::text($version, 20), self::text($info, 300), $now, $device['id']]);
+        // Aynı telefon yeniden eşleştirildiyse eski kaydı kapanır (çevrimdışı görünen kopyalar ve 10 cihaz sınırı birikmez).
+        if (is_string($replaces) && preg_match('/\A[a-f0-9]{64}\z/', $replaces)) {
+            $this->db->prepare('UPDATE phone_device SET revoked_at=?,token_hash=NULL WHERE partner_id=? AND token_hash=? AND id<>?')
+                ->execute([$now, $device['partner_id'], self::hash($replaces), $device['id']]);
+        }
         $this->channel($device['partner_id'], 'sms', $now);
         return ['token' => $token];
     }

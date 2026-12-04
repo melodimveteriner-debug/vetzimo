@@ -7,12 +7,13 @@
 # Kullanım:  python vetzimo-telefon.py eslestir KOD [SUNUCU]   ·   python vetzimo-telefon.py   ·   python vetzimo-telefon.py durum
 import hashlib, json, os, random, shutil, subprocess, sys, time, urllib.error, urllib.request
 
-VERSION = "1.3.6"
+VERSION = "1.4.0"
 HOME = os.environ.get("VZ_PHONE_HOME") or os.path.join(os.path.expanduser("~"), ".vetzimo-telefon")
 CONFIG = os.path.join(HOME, "config.json")
 STATE = os.path.join(HOME, "durum.json")
 OPENED = os.path.join(HOME, "acilan.txt")
 REPLIES = os.path.join(HOME, "yanitlar")
+WATCHDOG = os.path.join(HOME, "bekci.sh")  # Android ajanı kapatırsa 15 dk içinde yeniden başlatır
 RETRY = os.path.join(HOME, "bildirim-dene")  # "Yeniden dene" düğmesi bu dosyayı yazar; ajan beklemeden yeniden dener
 # Bildirimleri okunan uygulamalar (paket adı → kanal)
 APPS = {"com.whatsapp": "whatsapp", "com.whatsapp.w4b": "whatsapp", "com.instagram.android": "instagram", "com.instagram.lite": "instagram",
@@ -178,14 +179,16 @@ def pair(code, server):
     config["server"] = (server or config.get("server") or DEFAULT_SERVER).rstrip("/")
     if not config["server"].startswith("https://") and "127.0.0.1" not in config["server"] and "localhost" not in config["server"]:
         sys.exit("Sunucu adresi https:// ile başlamalı.")
+    old = config.get("token") or config.get("oldToken") or ""
     config["token"] = ""
     model = ""
     try:
         model = subprocess.run(["getprop", "ro.product.model"], capture_output=True, text=True, timeout=5).stdout.strip()
     except Exception:
         pass
-    result = api(config, "pair", {"code": code, "name": model or "Android telefon", "version": VERSION, "info": model})
+    result = api(config, "pair", {"code": code, "name": model or "Android telefon", "version": VERSION, "info": model, "replaces": old})
     config["token"] = result["token"]
+    config.pop("oldToken", None)
     save(CONFIG, config)
     save(STATE, {"seen": [], "baseline": False, "notified": []})
     log("Eşleştirme tamamlandı. Telefon artık kliniğin SMS hattı olarak çalışabilir.")
@@ -203,6 +206,8 @@ def run():
     # Açılışta bekleyen WhatsApp/uygulama yanıtı bildirimleri yeniden gösterilir (kapatılmış olsalar bile).
     state["notified"], state["replied"] = [], []
     results, last_battery, battery_at, wait, error = [], None, 0, 2, ""
+    denied, denied_count = 0, 0
+    watchdog()
     log("VetZimo Telefon Ajanı " + VERSION + " çalışıyor · sunucu: " + config["server"])
     apps_on, apps_seen = bool(state.get("apps")), set(state.get("appsSeen", []))
     # Bildirim okuma başarısız olursa her döngüde tekrar denenmez (her deneme telefonda hata bildirimi üretir):
@@ -210,130 +215,159 @@ def run():
     apps_fail, apps_retry = int(state.get("appsFail", 0)), (float("inf") if int(state.get("appsFail", 0)) >= 3 else min(float(state.get("appsRetry", 0)), time.time() + 60))  # açılışta en geç 1 dk içinde dener; 3 hatadan sonra yalnız elle
     while True:
         time.sleep(wait)
-        inbound = []
         try:
-            current = read_inbox()
-            seen = set(state.get("seen", []))
-            if not state.get("baseline"):
-                # İlk çalıştırmada telefondaki eski SMS'ler aktarılmaz; yalnız bundan sonra gelenler.
-                seen.update(m["id"] for m in current)
-                state["baseline"] = True
-            else:
-                inbound = [m for m in current if m["id"] not in seen]
-            error = ""
-        except Exception as e:
-            current, error = [], "Gelen SMS okunamadı: " + str(e)
-        apps_in = []
-        manual = False
-        if os.path.exists(RETRY):
+            inbound = []
             try:
-                os.remove(RETRY)
-            except OSError:
-                pass
-            apps_retry, manual = 0, True
-            log("Uygulama bildirimleri hemen yeniden deneniyor (Yeniden dene).")
-        if apps_on and time.time() >= apps_retry:
-            try:
-                found = read_apps()
-                if not state.get("appsBaseline"):
-                    apps_seen.update(m["key"] for m in found)
-                    state["appsBaseline"] = True
+                current = read_inbox()
+                seen = set(state.get("seen", []))
+                if not state.get("baseline"):
+                    # İlk çalıştırmada telefondaki eski SMS'ler aktarılmaz; yalnız bundan sonra gelenler.
+                    seen.update(m["id"] for m in current)
+                    state["baseline"] = True
                 else:
-                    apps_in = [m for m in found if m["key"] not in apps_seen]
-                if apps_fail:
-                    log("Uygulama bildirimleri yeniden okunabiliyor.")
-                    try:
-                        termux("termux-notification-remove", "vzaccess", timeout=10)
-                    except Exception:
-                        pass
-                apps_fail, apps_retry = 0, 0
+                    inbound = [m for m in current if m["id"] not in seen]
+                error = ""
             except Exception as e:
-                apps_fail += 1
-                # 3 başarısız denemeden sonra kendiliğinden denemeyi bırakır (her deneme telefonda Termux:API hata bildirimi çıkarır);
-                # yalnız bildirimdeki "Yeniden dene" ya da VetZimo'da özelliğin kapatılıp açılmasıyla yeniden dener.
-                apps_retry = time.time() + (60, 600)[apps_fail - 1] if apps_fail < 3 else float("inf")
-                log("Uygulama bildirimleri okunamadı (" + str(apps_fail) + ". kez), " + ("otomatik deneme durduruldu; 'Yeniden dene' bekleniyor" if apps_fail >= 3 else str(int((apps_retry - time.time()) / 60)) + " dk sonra yeniden denenecek") + ": " + str(e)[:120])
-                if apps_fail == 1 or manual:
-                    access_help()
-            state["appsFail"], state["appsRetry"] = apps_fail, min(apps_retry, 4102444800)
-        if apps_on and apps_fail:
-            error = (error + " · " if error else "") + ("Uygulama bildirimleri okunamıyor (" + str(apps_fail) + " deneme; " + ("otomatik deneme durdu" if apps_retry == float("inf") else "sonraki deneme " + time.strftime("%H:%M", time.localtime(apps_retry))) + "). SMS normal çalışıyor. "
-                     "Telefonda: Ayarlar › Bildirimler › Bildirim erişimi › Termux:API'yi kapatıp açın; Ayarlar › Uygulamalar › Termux:API › Durdurmaya zorla; "
-                     "sonra telefondaki VetZimo bildiriminde 'Yeniden dene'ye dokunun.")
-        if time.time() - battery_at > 300:
-            last_battery, battery_at = battery(), time.time()
-        opened = []
-        try:
-            with open(OPENED, encoding="utf-8") as f:
-                opened = sorted({int(x) for x in f.read().split() if x.isdigit()})
-        except OSError:
-            pass
-        try:
-            reply = api(config, "sync", {"version": VERSION, "battery": last_battery, "info": "Termux", "error": error,
-                                         "inbound": sorted(inbound, key=lambda m: m["id"]), "apps": apps_in, "results": results, "opened": opened})
-        except Exception as e:
-            if getattr(e, "status", 0) == 401:
-                log(str(e))
-                config["token"] = ""
-                save(CONFIG, config)
-                sys.exit(1)
-            log("Sunucuya ulaşılamadı: " + str(e))
-            wait = min(60, wait * 2 if wait >= 15 else 15)
-            continue
-        # Sunucu kabul ettiyse yerel kayıtlar temizlenir.
-        results = []
-        if opened:
+                current, error = [], "Gelen SMS okunamadı: " + str(e)
+            apps_in = []
+            manual = False
+            if os.path.exists(RETRY):
+                try:
+                    os.remove(RETRY)
+                except OSError:
+                    pass
+                apps_retry, manual = 0, True
+                log("Uygulama bildirimleri hemen yeniden deneniyor (Yeniden dene).")
+            if apps_on and time.time() >= apps_retry:
+                try:
+                    found = read_apps()
+                    if not state.get("appsBaseline"):
+                        apps_seen.update(m["key"] for m in found)
+                        state["appsBaseline"] = True
+                    else:
+                        apps_in = [m for m in found if m["key"] not in apps_seen]
+                    if apps_fail:
+                        log("Uygulama bildirimleri yeniden okunabiliyor.")
+                        try:
+                            termux("termux-notification-remove", "vzaccess", timeout=10)
+                        except Exception:
+                            pass
+                    apps_fail, apps_retry = 0, 0
+                except Exception as e:
+                    apps_fail += 1
+                    # 3 başarısız denemeden sonra kendiliğinden denemeyi bırakır (her deneme telefonda Termux:API hata bildirimi çıkarır);
+                    # yalnız bildirimdeki "Yeniden dene" ya da VetZimo'da özelliğin kapatılıp açılmasıyla yeniden dener.
+                    apps_retry = time.time() + (60, 600)[apps_fail - 1] if apps_fail < 3 else float("inf")
+                    log("Uygulama bildirimleri okunamadı (" + str(apps_fail) + ". kez), " + ("otomatik deneme durduruldu; 'Yeniden dene' bekleniyor" if apps_fail >= 3 else str(int((apps_retry - time.time()) / 60)) + " dk sonra yeniden denenecek") + ": " + str(e)[:120])
+                    if apps_fail == 1 or manual:
+                        access_help()
+                state["appsFail"], state["appsRetry"] = apps_fail, min(apps_retry, 4102444800)
+            if apps_on and apps_fail:
+                error = (error + " · " if error else "") + ("Uygulama bildirimleri okunamıyor (" + str(apps_fail) + " deneme; " + ("otomatik deneme durdu" if apps_retry == float("inf") else "sonraki deneme " + time.strftime("%H:%M", time.localtime(apps_retry))) + "). SMS normal çalışıyor. "
+                         "Telefonda: Ayarlar › Bildirimler › Bildirim erişimi › Termux:API'yi kapatıp açın; Ayarlar › Uygulamalar › Termux:API › Durdurmaya zorla; "
+                         "sonra telefondaki VetZimo bildiriminde 'Yeniden dene'ye dokunun.")
+            if time.time() - battery_at > 300:
+                last_battery, battery_at = battery(), time.time()
+            opened = []
             try:
-                os.remove(OPENED)
+                with open(OPENED, encoding="utf-8") as f:
+                    opened = sorted({int(x) for x in f.read().split() if x.isdigit()})
             except OSError:
                 pass
-        seen = set(state.get("seen", [])) | {m["id"] for m in inbound} | {m["id"] for m in current}
-        state["seen"] = sorted(seen)[-2000:]
-        if inbound:
-            log(str(len(inbound)) + " gelen SMS VetZimo'ya iletildi.")
-        if apps_in:
-            apps_seen.update(m["key"] for m in apps_in)
-            log(str(len(apps_in)) + " uygulama mesajı VetZimo'ya iletildi.")
-        state["appsSeen"] = list(apps_seen)[-3000:]
-        if bool(reply.get("apps")) != apps_on:
-            apps_on = bool(reply.get("apps"))
-            state["apps"], state["appsBaseline"] = apps_on, False
-            apps_fail, apps_retry = 0, 0
-            log("Uygulama mesajlarını aktarma " + ("açıldı." if apps_on else "kapatıldı."))
-        slot = reply.get("simSlot") or ""
-        done_jobs = state.setdefault("doneJobs", [])
-        for job in reply.get("jobs", []):
-            # Aynı iş ikinci kez gelirse (bağlantı kopması, yeniden kuyruğa alma) SMS tekrar gönderilmez.
-            if job["id"] in done_jobs:
-                results.append({"id": job["id"], "status": "sent"})
-                log("İş zaten gönderilmişti, tekrar gönderilmedi → #" + str(job["id"]))
+            try:
+                reply = api(config, "sync", {"version": VERSION, "battery": last_battery, "info": "Termux", "error": error,
+                                             "inbound": sorted(inbound, key=lambda m: m["id"]), "apps": apps_in, "results": results, "opened": opened})
+            except Exception as e:
+                if getattr(e, "status", 0) == 401:
+                    # Tek bir 401 (barındırma güvenlik duvarı, ara sunucu, geçici hata) eşleşmeyi silmez. Yalnız sunucu
+                    # en az 10 dakika boyunca art arda reddederse bağlantı gerçekten kaldırılmış sayılır.
+                    denied = denied or time.time()
+                    denied_count += 1
+                    log("Sunucu telefonu tanımadı (" + str(denied_count) + ". kez): " + str(e))
+                    if denied_count >= 5 and time.time() - denied >= 600:
+                        config["oldToken"], config["token"] = config.get("token", ""), ""
+                        save(CONFIG, config)
+                        log("Bağlantı klinik panelinden kaldırılmış; yeni kodla eşleştirin.")
+                        sys.exit(1)
+                    wait = 60
+                    continue
+                log("Sunucuya ulaşılamadı: " + str(e))
+                wait = min(60, wait * 2 if wait >= 15 else 15)
                 continue
-            done_jobs.append(job["id"])
-            del done_jobs[:-1000]
-            save(STATE, state)
-            args = ["-n", job["phone"]]
-            if slot in ("0", "1"):
-                args += ["-s", slot]
-            try:
-                termux("termux-sms-send", *args, job["body"], timeout=90)
-                # Android hata vermese de SMS çıkmayabilir (SMS izni kısıtlı, SIM seçilmemiş, bakiye yok): Gönderilenler'de doğrula.
-                if sent_confirmed(job["phone"], job["body"]):
+            denied, denied_count = 0, 0
+            # Sunucu kabul ettiyse yerel kayıtlar temizlenir.
+            results = []
+            if opened:
+                try:
+                    os.remove(OPENED)
+                except OSError:
+                    pass
+            seen = set(state.get("seen", [])) | {m["id"] for m in inbound} | {m["id"] for m in current}
+            state["seen"] = sorted(seen)[-2000:]
+            if inbound:
+                log(str(len(inbound)) + " gelen SMS VetZimo'ya iletildi.")
+            if apps_in:
+                apps_seen.update(m["key"] for m in apps_in)
+                log(str(len(apps_in)) + " uygulama mesajı VetZimo'ya iletildi.")
+            state["appsSeen"] = list(apps_seen)[-3000:]
+            if bool(reply.get("apps")) != apps_on:
+                apps_on = bool(reply.get("apps"))
+                state["apps"], state["appsBaseline"] = apps_on, False
+                apps_fail, apps_retry = 0, 0
+                log("Uygulama mesajlarını aktarma " + ("açıldı." if apps_on else "kapatıldı."))
+            slot = reply.get("simSlot") or ""
+            done_jobs = state.setdefault("doneJobs", [])
+            for job in reply.get("jobs", []):
+                # Aynı iş ikinci kez gelirse (bağlantı kopması, yeniden kuyruğa alma) SMS tekrar gönderilmez.
+                if job["id"] in done_jobs:
                     results.append({"id": job["id"], "status": "sent"})
-                    log("SMS gönderildi → " + job["phone"][:-4] + "••••")
-                else:
-                    msg = ("Telefon SMS'i göndermedi (Gönderilenler'de yok). Telefonda Ayarlar › Uygulamalar › Termux:API › İzinler › SMS iznini açın "
-                           "(Android 13+: önce ⋮ › Kısıtlanmış ayarlara izin ver); çift SIM'de VetZimo'da SIM 1/SIM 2 seçin; hattın SMS hakkını kontrol edin.")
-                    results.append({"id": job["id"], "status": "failed", "error": msg})
-                    log("SMS doğrulanamadı → " + job["phone"][:-4] + "•••• · " + msg)
-            except Exception as e:
-                results.append({"id": job["id"], "status": "failed", "error": str(e)[:300]})
-                log("SMS gönderilemedi: " + str(e))
-            time.sleep(random.uniform(3, 7))
-        maybe_update(config, reply.get("agentVersion") or "", state)
-        notify(reply.get("assist", []), state)
-        notify_replies(reply.get("replies", []), state)
-        save(STATE, state)
-        wait = 1 if results else int(reply.get("interval") or 15)
+                    log("İş zaten gönderilmişti, tekrar gönderilmedi → #" + str(job["id"]))
+                    continue
+                done_jobs.append(job["id"])
+                del done_jobs[:-1000]
+                save(STATE, state)
+                args = ["-n", job["phone"]]
+                if slot in ("0", "1"):
+                    args += ["-s", slot]
+                try:
+                    termux("termux-sms-send", *args, job["body"], timeout=90)
+                    # Android hata vermese de SMS çıkmayabilir (SMS izni kısıtlı, SIM seçilmemiş, bakiye yok): Gönderilenler'de doğrula.
+                    if sent_confirmed(job["phone"], job["body"]):
+                        results.append({"id": job["id"], "status": "sent"})
+                        log("SMS gönderildi → " + job["phone"][:-4] + "••••")
+                    else:
+                        msg = ("Telefon SMS'i göndermedi (Gönderilenler'de yok). Telefonda Ayarlar › Uygulamalar › Termux:API › İzinler › SMS iznini açın "
+                               "(Android 13+: önce ⋮ › Kısıtlanmış ayarlara izin ver); çift SIM'de VetZimo'da SIM 1/SIM 2 seçin; hattın SMS hakkını kontrol edin.")
+                        results.append({"id": job["id"], "status": "failed", "error": msg})
+                        log("SMS doğrulanamadı → " + job["phone"][:-4] + "•••• · " + msg)
+                except Exception as e:
+                    results.append({"id": job["id"], "status": "failed", "error": str(e)[:300]})
+                    log("SMS gönderilemedi: " + str(e))
+                time.sleep(random.uniform(3, 7))
+            maybe_update(config, reply.get("agentVersion") or "", state)
+            notify(reply.get("assist", []), state)
+            notify_replies(reply.get("replies", []), state)
+            save(STATE, state)
+            wait = 1 if results else int(reply.get("interval") or 15)
+
+        except Exception as e:
+            # Beklenmeyen hiçbir hata ajanı kapatmaz: kaydedilir ve kısa bir beklemeyle devam edilir.
+            log("Beklenmeyen hata, ajan çalışmaya devam ediyor: " + repr(e)[:300])
+            wait = 30
+
+def watchdog():
+    """Android arka plandaki Termux işlemini kapatabilir (pil tasarrufu, hayalet işlem sınırı). Termux:API iş zamanlayıcısı
+    15 dakikada bir bu betiği çalıştırır: ajan çalışmıyorsa yeniden başlatır. Telefon yeniden başlasa da kayıt kalır."""
+    try:
+        with open(WATCHDOG, "w", encoding="utf-8") as f:
+            f.write("#!/data/data/com.termux/files/usr/bin/sh\n"
+                    "pgrep -f 'vetzimo-telefon.py$' >/dev/null && exit 0\n"
+                    "termux-wake-lock\n"
+                    "nohup python '" + os.path.abspath(__file__) + "' >/dev/null 2>&1 &\n")
+        os.chmod(WATCHDOG, 0o700)
+        termux("termux-job-scheduler", "--job-id", "7301", "--script", WATCHDOG, "--period-ms", "900000", "--persisted", "true", timeout=20)
+    except Exception as e:
+        log("Bekçi kurulamadı (Termux:API gerekli): " + str(e)[:200])
 
 
 def access_help():

@@ -187,6 +187,13 @@ ok(count($status['devices'])===1 && $status['devices'][0]['battery']===80 && iss
 $gw->revoke($actor,(object)['id'=>$device['id']],$now);
 try { $gw->agentAuth('Bearer '.$token); $accepted=true; } catch (RuntimeException) { $accepted=false; }
 ok(!$accepted,'Kaldırılan telefon bağlanmaya devam etti');
+// Yeniden eşleştirme: telefon eski anahtarını bildirir, eski kayıt kapanır (çevrimdışı kopya ve 10 cihaz sınırı birikmez)
+$t1=$gw->agentPair($gw->pair($actor,$now)['code'],'Redmi','1.4.0','Termux',$now)['token'];
+$t2=$gw->agentPair($gw->pair($actor,$now)['code'],'Redmi','1.4.0','Termux',$now,$t1)['token'];
+try { $gw->agentAuth('Bearer '.$t1); $accepted=true; } catch (RuntimeException) { $accepted=false; }
+ok(!$accepted && $gw->agentAuth('Bearer '.$t2)['name']==='Redmi','Yeniden eşleştirmede eski kayıt kapanmadı');
+$t3=$gw->agentPair($gw->pair($actor,$now)['code'],'Redmi','1.4.0','Termux',$now,'zz')['token'];
+ok($gw->agentAuth('Bearer '.$t2)['name']==='Redmi','Geçersiz eski anahtar başka kaydı kapattı');
 // Çift gönderim koruması: aynı metin aynı kişiye 24 saatte bir kez; davet/onay bağlantısı kişi başına 10 dk'da 1, günde en çok 3
 $d1=$gw->enqueue($partner,'sms','05551009901','Aynı metin','manual','x:1',0,$now);
 ok($gw->enqueue($partner,'sms','05551009901','Aynı metin','manual','x:2',0,$now)===$d1,'Aynı metin ikinci kez kuyruğa girdi');
