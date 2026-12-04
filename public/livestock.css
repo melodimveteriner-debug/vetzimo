@@ -353,3 +353,7 @@ a.lv-kpi:hover,a.lv-kpi:focus-visible{transform:translateY(-3px);box-shadow:0 14
 @keyframes vz-seg-flip{from{transform:rotateY(90deg) scale(.7);opacity:0}}
 @media (max-width:760px){.vz-seg.vz-seg-one button{width:36px;height:36px}.vz-seg.vz-seg-one button i{width:30px;height:30px}.vz-seg.vz-seg-one button i img{width:28px;height:28px}}
 @media (prefers-reduced-motion:reduce){.vz-seg.vz-seg-one button i{animation:none}.vz-seg.vz-seg-one button{transition:none}}
+/* İlaç kataloğu önerileri: satırlar içeriğe göre uzar, yazılar üst üste binmez */
+.lv-drug-res{grid-auto-rows:max-content;align-content:start}
+.lv .lv-drug-res button{height:auto;max-height:none;line-height:1.35;white-space:normal;align-content:start;overflow:visible}
+.lv-drug-res button>*{display:block;min-width:0;overflow-wrap:anywhere}
