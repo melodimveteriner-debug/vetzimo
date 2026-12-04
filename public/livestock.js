@@ -128,30 +128,9 @@ export function mountLivestock(root, ctx) {
   const tab = ["hayvan"].includes(sub) ? "hayvanlar" : sub === "isletme" ? "isletmeler" : sub === "parti" ? "toplu" : sub;
   const now = new Date(), hr = now.getHours();
   const hello = T(hr < 5 ? "İyi geceler" : hr < 12 ? "Günaydın" : hr < 18 ? "İyi günler" : "İyi akşamlar");
-  const hill = (y, a, n) => { let d = `M0 ${y}`; for (let i = 0; i < n; i++) { const x = i * 300; d += ` Q${x + 75} ${y - a} ${x + 150} ${y} T${x + 300} ${y}`; } return d + ` L${n * 300} 200 L0 200Z`; };
   root.innerHTML = `<div class="lv${tab ? " lv-compact" : ""}">
     <header class="lv-hero" data-lv-hero>
-      <svg class="lv-scape" viewBox="0 0 1200 200" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-        <defs><radialGradient id="lvSun"><stop offset="0" stop-color="#fff7d6"/><stop offset=".55" stop-color="#fde68a" stop-opacity=".9"/><stop offset="1" stop-color="#fbbf24" stop-opacity="0"/></radialGradient></defs>
-        <circle class="lv-sun" cx="820" cy="96" r="50" fill="url(#lvSun)"/>
-        <g class="lv-clouds"><path d="M80 60a18 18 0 0 1 34-8a14 14 0 0 1 24 10h-58z"/><path d="M420 38a14 14 0 0 1 26-6a11 11 0 0 1 19 8h-45z"/><path d="M700 74a16 16 0 0 1 30-7a12 12 0 0 1 21 9h-51z"/>
-          <path d="M1280 60a18 18 0 0 1 34-8a14 14 0 0 1 24 10h-58z"/><path d="M1620 38a14 14 0 0 1 26-6a11 11 0 0 1 19 8h-45z"/><path d="M1900 74a16 16 0 0 1 30-7a12 12 0 0 1 21 9h-51z"/></g>
-        <path class="lv-hill h1" d="${hill(128, 30, 8)}"/>
-        <path class="lv-hill h2" d="${hill(150, 22, 8)}"/>
-        <path class="lv-hill h3" d="M0 178 C220 160 420 170 640 176 S1020 164 1200 180 L1200 200 L0 200Z"/>
-        <g class="lv-herd">
-          <g class="lv-cow" transform="translate(470 160)"><ellipse cx="0" cy="0" rx="30" ry="15"/><rect x="-24" y="8" width="6" height="18" rx="2"/><rect x="-12" y="8" width="6" height="18" rx="2"/><rect x="10" y="8" width="6" height="18" rx="2"/><rect x="20" y="8" width="6" height="18" rx="2"/>
-            <g class="lv-graze"><path d="M24 -6 L38 4 L44 16 Q46 22 40 22 L34 20 L26 4Z"/><path d="M30 -2 l6 -8 M34 0 l9 -5" class="lv-horn"/></g><path d="M-30 -4 q-8 6 -6 18" class="lv-tail"/><circle cx="-8" cy="-2" r="5" class="lv-spot"/><circle cx="8" cy="3" r="4" class="lv-spot"/></g>
-          <g class="lv-sheep" transform="translate(600 172)"><g class="lv-wool"><circle cx="-12" cy="0" r="9"/><circle cx="-3" cy="-5" r="10"/><circle cx="8" cy="-3" r="9"/><circle cx="14" cy="3" r="7"/><circle cx="-2" cy="5" r="9"/></g>
-            <rect x="-10" y="8" width="3.5" height="11" rx="1.5"/><rect x="7" y="8" width="3.5" height="11" rx="1.5"/><g class="lv-graze"><ellipse cx="22" cy="8" rx="6" ry="8" transform="rotate(25 22 8)" class="lv-face"/></g></g>
-          <g class="lv-sheep s2" transform="translate(650 176) scale(.8)"><g class="lv-wool"><circle cx="-12" cy="0" r="9"/><circle cx="-3" cy="-5" r="10"/><circle cx="8" cy="-3" r="9"/><circle cx="14" cy="3" r="7"/><circle cx="-2" cy="5" r="9"/></g>
-            <rect x="-10" y="8" width="3.5" height="11" rx="1.5"/><rect x="7" y="8" width="3.5" height="11" rx="1.5"/><g class="lv-graze"><ellipse cx="22" cy="8" rx="6" ry="8" transform="rotate(25 22 8)" class="lv-face"/></g></g>
-          <g class="lv-goat" transform="translate(760 164)"><path d="M-20 -6 Q0 -12 18 -6 L18 6 Q0 10 -20 6Z"/><rect x="-17" y="4" width="3.5" height="16" rx="1.5"/><rect x="-8" y="4" width="3.5" height="16" rx="1.5"/><rect x="8" y="4" width="3.5" height="16" rx="1.5"/><rect x="14" y="4" width="3.5" height="16" rx="1.5"/>
-            <g class="lv-graze"><path d="M16 -6 L26 -16 L32 -12 L28 -2 L22 2Z"/><path d="M26 -16 q-4 -10 -12 -10" class="lv-horn"/><path d="M29 -3 l-1 7" class="lv-horn"/></g><path d="M-20 -6 l-5 -6" class="lv-horn"/></g>
-          <g class="lv-cow c2" transform="translate(900 172) scale(.72)"><ellipse cx="0" cy="0" rx="30" ry="15"/><rect x="-24" y="8" width="6" height="18" rx="2"/><rect x="-12" y="8" width="6" height="18" rx="2"/><rect x="10" y="8" width="6" height="18" rx="2"/><rect x="20" y="8" width="6" height="18" rx="2"/>
-            <g class="lv-graze"><path d="M24 -6 L38 4 L44 16 Q46 22 40 22 L34 20 L26 4Z"/><path d="M30 -2 l6 -8 M34 0 l9 -5" class="lv-horn"/></g><path d="M-30 -4 q-8 6 -6 18" class="lv-tail"/></g>
-        </g>
-      </svg>
+      <div class="lv-scape" aria-hidden="true"><i class="lv-photo"></i><i class="lv-tint"></i><i class="lv-sweep"></i></div>
       <div class="lv-hero-txt">
         <span class="lv-eyebrow"><i class="lv-beat"></i>${T("Sürü nabzı")} · ${T("Büyükbaş, koyun, keçi")}</span>
         <h1>${tab ? T(TABS.find(t => t[0] === tab)?.[1] || "Pano") : `${hello}`}</h1>
