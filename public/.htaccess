@@ -78,10 +78,13 @@ RewriteRule ^ index.php [END]
 </IfModule>
 
 
+# AddOutputFilterByType mod_filter ister; modül yoksa Apache tüm siteyi 500 ile düşürür, bu yüzden ikisi birlikte denetlenir.
 # Sıkıştırma: metin tabanlı tüm yanıtlar (çeviri kataloğu JSON'ları 750 KB → ~150 KB). Sunucunun varsayılan listesi JSON/SVG/WASM içermeyebilir.
+<IfModule mod_filter.c>
 <IfModule mod_deflate.c>
     AddOutputFilterByType DEFLATE text/html text/plain text/css text/javascript application/javascript application/json application/manifest+json image/svg+xml application/wasm application/xml
 </IfModule>
 <IfModule mod_brotli.c>
     AddOutputFilterByType BROTLI_COMPRESS text/html text/plain text/css text/javascript application/javascript application/json application/manifest+json image/svg+xml application/wasm application/xml
+</IfModule>
 </IfModule>
