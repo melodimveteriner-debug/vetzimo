@@ -73,7 +73,7 @@ $province=$loc->invoke(null,'provinces')[0][0]; $district=$loc->invoke(null,'dis
 ok($st===200 && count($r['items'])>0 && isset($r['items'][0]['id']),'İlçe listesi alınamadı');
 [$st]=$call('GET','/api/partner-intake/locations?kind=evil'); ok($st===422,'Geçersiz konum türü reddedilmeli');
 [$st,$info]=$call('GET','/api/partner-intake/info'); $service=$info['homeVisit']['services'][0]['id'];
-$visit=['name'=>'Mehmet Kaya','phone'=>'05551000063','email'=>'mehmet@example.test','animal'=>'Tekir','species'=>'Kedi','date'=>(new DateTimeImmutable('+4 days',$tz))->format('Y-m-d'),'from'=>'10:00','to'=>'11:00',
+$visit=['branch'=>$info['branches'][0]['id'],'name'=>'Mehmet Kaya','phone'=>'05551000063','email'=>'mehmet@example.test','animal'=>'Tekir','species'=>'Kedi','date'=>(new DateTimeImmutable('+4 days',$tz))->format('Y-m-d'),'from'=>'10:00','to'=>'11:00',
     'services'=>[$service],'notes'=>'Aşı için evde ziyaret','consent'=>'yes','address_confirm'=>'yes','province'=>(string)$province,'district'=>(string)$district,'neighborhood'=>(string)$neighborhood,
     'street'=>'Çınar Sokak','building'=>'5','floor'=>'2','unit'=>'4','landmark'=>'Parkın yanı','address'=>'Çınar Sokak No 5','title'=>'Ev'];
 [$st,$r]=$call('POST','/api/partner-intake/home-visit',$visit,['idem'=>'idem-home-visit-00001']);
@@ -85,6 +85,7 @@ ok($req['partner_id']===$partner && $req['status']==='new' && $snap['animal']===
 [$st,$r2]=$call('POST','/api/partner-intake/home-visit',$visit,['idem'=>'idem-home-visit-00001']); ok($st===200 && $r2['id']===$vid,'Evde hizmet idempotency');
 [$st,$r2]=$call('POST','/api/partner-intake/home-visit',$visit,['idem'=>'idem-home-visit-00002']); ok($st===409 && ($r2['permanent']??false),'Aynı başvuru farklı anahtarla tekrar gelirse 409');
 [$st]=$call('POST','/api/partner-intake/home-visit',['address_confirm'=>'']+$visit); ok($st===422,'Adres onayı olmadan reddedilmeli');
+[$st]=$call('POST','/api/partner-intake/home-visit',['branch'=>'olmayan-sube']+$visit,['idem'=>'idem-home-visit-00009']); ok($st===422,'Geçersiz şube reddedilmeli');
 [$st]=$call('POST','/api/partner-intake/home-visit',['services'=>['yok-hizmet'],'date'=>(new DateTimeImmutable('+9 days',$tz))->format('Y-m-d')]+$visit); ok($st===422,'Tanımsız hizmet reddedilmeli');
 [$st]=$call('POST','/api/partner-intake/home-visit',['services'=>'x']+$visit); ok($st===422,'Hizmetler dizi olmalı');
 
