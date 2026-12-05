@@ -1,6 +1,6 @@
 // VetZimo masaüstü: merkezi VetZimo sistemini güvenli bir pencerede açar; bildirimler işletim sistemine,
 // okunmamış sayısı simgeye (macOS/Linux rozeti, Windows görev çubuğu kaplaması ve tepsi) yansır.
-const {app, BrowserWindow, Notification, Tray, Menu, shell, ipcMain, nativeImage, session, systemPreferences} = require("electron");
+const {app, BrowserWindow, Notification, Tray, Menu, shell, ipcMain, nativeImage, session, systemPreferences, clipboard} = require("electron");
 const path = require("node:path");
 const SERVER = (process.env.VZ_SERVER || "https://vetzimo.com").replace(/\/$/, "");
 const ORIGIN = new URL(SERVER).origin;
@@ -31,6 +31,33 @@ function createWindow() {
   // Yalnız VetZimo adresi pencerede açılır; diğer bağlantılar varsayılan tarayıcıda.
   win.webContents.setWindowOpenHandler(({url}) => { if (new URL(url).origin !== ORIGIN) shell.openExternal(url); else return {action: "allow"}; return {action: "deny"}; });
   win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith("file:") && new URL(url).origin !== ORIGIN) { e.preventDefault(); shell.openExternal(url); } });
+  // Sağ tık menüsü (1.0.1): Geri, İleri, Yenile, Kes, Kopyala, Yapıştır, Tümünü seç, yazım önerileri, bağlantıyı kopyala.
+  win.webContents.on("context-menu", (_e, p) => {
+    const wc = win.webContents, nav = wc.navigationHistory, f = p.editFlags || {};
+    const items = [];
+    if (p.misspelledWord) {
+      for (const w of (p.dictionarySuggestions || []).slice(0, 5)) items.push({label: w, click: () => wc.replaceMisspelling(w)});
+      items.push({label: "Sözlüğe ekle", click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord)}, {type: "separator"});
+    }
+    items.push(
+      {label: "Geri", accelerator: "Alt+Left", enabled: nav.canGoBack(), click: () => nav.goBack()},
+      {label: "İleri", accelerator: "Alt+Right", enabled: nav.canGoForward(), click: () => nav.goForward()},
+      {label: "Yenile", accelerator: "CmdOrCtrl+R", click: () => wc.reload()},
+      {type: "separator"});
+    if (p.isEditable) items.push({label: "Geri al", role: "undo", enabled: f.canUndo}, {label: "Yinele", role: "redo", enabled: f.canRedo}, {type: "separator"},
+      {label: "Kes", role: "cut", enabled: f.canCut});
+    items.push({label: "Kopyala", role: "copy", enabled: f.canCopy});
+    if (p.isEditable) items.push({label: "Yapıştır", role: "paste", enabled: f.canPaste});
+    items.push({label: "Tümünü seç", role: "selectAll"});
+    if (p.linkURL) items.push({type: "separator"}, {label: "Bağlantıyı kopyala", click: () => clipboard.writeText(p.linkURL)},
+      {label: "Bağlantıyı tarayıcıda aç", click: () => shell.openExternal(p.linkURL)});
+    if (p.mediaType === "image" && p.srcURL) items.push({type: "separator"}, {label: "Resmi kopyala", click: () => wc.copyImageAt(p.x, p.y)},
+      {label: "Resmi farklı kaydet…", click: () => wc.downloadURL(p.srcURL)});
+    Menu.buildFromTemplate(items).popup({window: win});
+  });
+  // Faredeki geri/ileri tuşları (Windows/Linux) ve macOS üç parmak kaydırma.
+  win.on("app-command", (_e, cmd) => { const nav = win.webContents.navigationHistory; if (cmd === "browser-backward" && nav.canGoBack()) nav.goBack(); if (cmd === "browser-forward" && nav.canGoForward()) nav.goForward(); });
+  win.on("swipe", (_e, dir) => { const nav = win.webContents.navigationHistory; if (dir === "right" && nav.canGoBack()) nav.goBack(); if (dir === "left" && nav.canGoForward()) nav.goForward(); });
   win.on("close", e => { if (!app.isQuitting && process.platform !== "linux") { e.preventDefault(); win.hide(); } });
 }
 
@@ -88,6 +115,10 @@ app.whenReady().then(() => {
   updateTray();
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === "darwin" ? [{role: "appMenu"}] : []),
+    {label: "Gezinme", submenu: [
+      {label: "Geri", accelerator: process.platform === "darwin" ? "Cmd+[" : "Alt+Left", click: () => { const n = win.webContents.navigationHistory; if (n.canGoBack()) n.goBack(); }},
+      {label: "İleri", accelerator: process.platform === "darwin" ? "Cmd+]" : "Alt+Right", click: () => { const n = win.webContents.navigationHistory; if (n.canGoForward()) n.goForward(); }},
+      {label: "Ana sayfa", accelerator: "Alt+Home", click: () => win.loadURL(SERVER + "/app")}]},
     {label: "Dosya", submenu: [{label: "Yenile", accelerator: "CmdOrCtrl+R", click: () => win.reload()}, {type: "separator"}, {role: "quit", label: "Çıkış"}]},
     {label: "Düzen", submenu: [{role: "undo", label: "Geri al"}, {role: "redo", label: "Yinele"}, {type: "separator"}, {role: "cut", label: "Kes"}, {role: "copy", label: "Kopyala"}, {role: "paste", label: "Yapıştır"}, {role: "selectAll", label: "Tümünü seç"}]},
     {label: "Görünüm", submenu: [{role: "zoomIn", label: "Yakınlaştır"}, {role: "zoomOut", label: "Uzaklaştır"}, {role: "resetZoom", label: "Gerçek boyut"}, {role: "togglefullscreen", label: "Tam ekran"}]},

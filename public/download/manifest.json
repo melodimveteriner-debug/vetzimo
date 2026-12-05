@@ -1,12 +1,12 @@
 {
-    "generated": "2026-11-25T06:06:01+00:00",
+    "generated": "2026-12-05T17:44:00+00:00",
     "files": {
         "windows": {
-            "file": "VetZimo-Kurulum-1.0.0.exe",
-            "version": "1.0.0",
-            "size": 112290117,
-            "sha256": "f68f740b5bb9e5f6ac6644c8a51faaca5ab6e3a2a16032134cbbc5f781abd065",
-            "date": "2026-11-25"
+            "file": "VetZimo-Kurulum-1.0.1.exe",
+            "version": "1.0.1",
+            "size": 112144639,
+            "sha256": "88a6a820a99da65f60867d5843e22f15c30befbaf45fc4acbf448d847bd5b24b",
+            "date": "2026-12-05"
         },
         "windows-zip": {
             "file": "VetZimo-1.0.0-win.zip",

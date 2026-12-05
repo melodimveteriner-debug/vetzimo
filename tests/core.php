@@ -58,8 +58,14 @@ $db->exec("UPDATE identity_membership SET status='revoked' WHERE id='member-a'")
 check($sessions->resolve($cookies($a), $now) === null, 'Revoked membership accepted');
 $login->signOut($b['token'], $b['device']);
 check($sessions->resolve($cookies($b), $now) === null, 'Logout did not invalidate session');
-for ($i=0; $i<10; $i++) $login->signIn('', '', '192.0.2.3', $now);
+// Aynı klinik ağından (tek IP) çok sayıda cihaz ve uygulama girişi: başarılı girişler sınıra sayılmaz.
+for ($i=0; $i<40; $i++) check($login->signIn('0555 100 00 02', $password, '192.0.2.9', $now) !== null, 'Aynı ağdan '.($i+1).'. başarılı giriş engellendi');
+// Hatalı denemeler sayılır: adres başına 30
+for ($i=0; $i<30; $i++) $login->signIn('', '', '192.0.2.3', $now);
 expectCode(429, fn() => $login->signIn('', '', '192.0.2.3', $now));
+// Hesap başına hatalı şifre: 10 denemeden sonra (başka adreslerden de olsa) durur; doğru şifre de o pencerede beklemelidir.
+for ($i=0; $i<10; $i++) $login->signIn('0555 100 00 02', 'yanlis', '198.51.100.'.$i, $now);
+expectCode(429, fn() => $login->signIn('0555 100 00 02', $password, '198.51.100.200', $now));
 
 check((int)$db->query('SELECT COUNT(*) FROM clinic_audit')->fetchColumn() === 2, 'Audit writes missing or duplicate');
 echo "PHP/MySQL-compatible core integration checks passed.\n";

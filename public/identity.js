@@ -232,7 +232,7 @@ function login(mode="login") {
       if (!center) {
         try {if (sessionStorage.getItem("vetnet-support-email-token") && redirect==="/clinic") redirect="/clinic#bildirim-epostasi";} catch {}
       }
-      location.assign(redirect);
+      location.replace(redirect);
     }
     else status.textContent="Bu telefon için aktif kurum yetkisi bulunamadı. Bayi yöneticinize başvurun.";
   });
@@ -288,7 +288,7 @@ function login(mode="login") {
 async function logout() {
   // Klinik önbelleği şifreli tutulur (anahtar yalnız oturumla gelir); çıkışta silinmez, sonraki giriş anında açılır.
   await api("logout",{});
-  location.assign(center?"/yonetim":"/app");
+  location.replace(center?"/yonetim":"/app");
 }
 
 function logoutButton() {
@@ -344,13 +344,13 @@ function workspacePicker(session,{onPicked,currentDisabled=false}={}) {
 
 async function workspaceChoice() {
   const session=await api("session");
-  if (session.kind==="center") {location.assign("/yonetim");return;}
+  if (session.kind==="center") {location.replace("/yonetim");return;}
   accessHeading("Klinik seçin","Hesabınızın bağlı olduğu klinikler. Her klinikte size verilen yetkilerle çalışırsınız.","Çalışma alanı");
   if (!session.members.length) view.append(el("p","Aktif üyeliğiniz bulunmuyor. Kliniğinizle iletişime geçin."));
   else view.append(workspacePicker(session,{onPicked:member=>{
     let destination=member.role==="customer"?"/hasta-sahibi":"/clinic";
     try {if(destination==="/clinic"&&sessionStorage.getItem("vetnet-support-email-token"))destination="/clinic#bildirim-epostasi";} catch {}
-    location.assign(destination);
+    location.replace(destination);
   }}));
   view.append(status,el("div","",{className:"links"}));
   view.lastChild.append(logoutButton());

@@ -12,6 +12,9 @@ final class DealerLogin
 {
     private const WINDOW_SECONDS = 900;
     private const MAX_ATTEMPTS = 10;
+    // Aynı klinikte tüm telefon, tablet ve bilgisayarlar çoğu zaman tek internet adresinden (aynı Wi-Fi) çıkar:
+    // adres sınırı yalnız hatalı denemeleri sayar ve hesap sınırından geniştir.
+    private const MAX_ADDRESS_ATTEMPTS = 30;
     private const SESSION_SECONDS = 86400; // 24 saat
 
     public function __construct(private readonly PDO $database, private readonly string $rateSecret)
@@ -24,7 +27,10 @@ final class DealerLogin
     /** @return array{token: string, device: string, age: int}|null */
     public function signIn(string $phone, string $password, string $address, int $now, ?string $bookingPartner=null, ?TeamTotp $totp=null, string $otp=''): ?array
     {
-        $this->reserveAttempt($address, $now);
+        // Sayaçlar her denemede ayrılır; doğru şifreyle yapılan giriş iade edilir (başarılı girişler sınıra sayılmaz).
+        // Eskiden başarılı girişler de sayılıyordu: aynı Wi-Fi'daki birkaç cihaz ve uygulama girişinden sonra diğer
+        // cihazlar (telefon, tablet, iOS/Android uygulaması) "Çok fazla giriş denemesi" alıyordu.
+        $this->reserveAttempt($address, $now, self::MAX_ADDRESS_ATTEMPTS);
         $identifier = self::normalizePhone($phone);
         if ($identifier !== '') $this->reserveAttempt('account:'.$identifier,$now);
         if ($identifier === '' || strlen($password) > 512) {
@@ -70,7 +76,11 @@ final class DealerLogin
             foreach ($valid as $candidate) if ($candidate['membership_id'] === $default) { $account = $candidate; $choose = false; break; }
         }
         // Ekip hesabında iki adımlı doğrulama açıksa ikinci adım olmadan oturum açılmaz.
-        if ($totp && !$totp->pass($account['id'], $otp, $now)) return ['otpRequired' => true, 'otpInvalid' => trim($otp) !== ''];
+        if ($totp && !$totp->pass($account['id'], $otp, $now)) {
+            // Şifre doğru, yalnız kod isteniyor: ilk adım deneme sayılmaz; hatalı kod sayılır.
+            if (trim($otp) === '') $this->releaseAttempts($address, $identifier, $now);
+            return ['otpRequired' => true, 'otpInvalid' => trim($otp) !== ''];
+        }
 
         $token = bin2hex(random_bytes(32));
         $device = bin2hex(random_bytes(32));
@@ -90,6 +100,7 @@ final class DealerLogin
         if ($insert->rowCount() !== 1) {
             return null;
         }
+        $this->releaseAttempts($address, $identifier, $now);
         (new AppHub($this->database))->securityLogin($account['id'],$account['membership_id'],$account['role'],(string)($_SERVER['HTTP_USER_AGENT'] ?? ''),$now);
         AppUsage::record($this->database,(string)$account['membership_id'],(string)($_SERVER['HTTP_USER_AGENT'] ?? ''),$now,true);
 
@@ -190,7 +201,18 @@ final class DealerLogin
     }
 
     public function throttle(string $key,int $now): void { $this->reserveAttempt($key,$now); }
-    private function reserveAttempt(string $address, int $now): void
+    /** Başarılı girişte bu girişin ayırdığı sayaçları geri verir. */
+    public function release(string $key,int $now): void
+    {
+        $this->database->prepare('UPDATE identity_login_window SET attempts=GREATEST(attempts-1,0) WHERE address_hash=? AND window_start=?')
+            ->execute([hash_hmac('sha256', $key, $this->rateSecret, true), intdiv($now, self::WINDOW_SECONDS) * self::WINDOW_SECONDS]);
+    }
+    private function releaseAttempts(string $address, string $identifier, int $now): void
+    {
+        $this->release($address, $now);
+        if ($identifier !== '') $this->release('account:'.$identifier, $now);
+    }
+    private function reserveAttempt(string $address, int $now, int $max = self::MAX_ATTEMPTS): void
     {
         $key = hash_hmac('sha256', $address, $this->rateSecret, true);
         $window = intdiv($now, self::WINDOW_SECONDS) * self::WINDOW_SECONDS;
@@ -207,7 +229,7 @@ final class DealerLogin
             $read->execute([$key]);
             $row = $read->fetch();
             $attempts = (int) $row['window_start'] === $window ? (int) $row['attempts'] : 0;
-            if ($attempts >= self::MAX_ATTEMPTS) {
+            if ($attempts >= $max) {
                 throw new RuntimeException('Çok fazla giriş denemesi. Daha sonra tekrar deneyin.', 429);
             }
             $write = $this->database->prepare(

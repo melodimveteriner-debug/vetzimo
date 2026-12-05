@@ -257,8 +257,85 @@ async function load() {
   return cfg;
 }
 
+// Uygulama penceresinde (Windows/macOS/Linux masaüstü, iOS/Android uygulaması, ana ekrana eklenen PWA) tarayıcının
+// geri/ileri düğmeleri yoktur: üst çubuğa Geri ve İleri eklenir. Tarayıcı sekmesinde gösterilmez.
+const appWindow = desktop || native || matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+function appNav() {
+  if (!appWindow || document.querySelector(".vz-appnav")) return;
+  const nav = document.createElement("div");
+  nav.className = "vz-appnav"; nav.setAttribute("role", "group"); nav.setAttribute("aria-label", tr("Gezinme"));
+  const mk = (cls, label, svg, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = cls; b.title = label; b.setAttribute("aria-label", label);
+    b.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="${svg}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`; b.addEventListener("click", fn); return b; };
+  const back = mk("vz-appnav-back", tr("Geri"), "M15 5l-7 7 7 7", () => history.back());
+  const fwd = mk("vz-appnav-fwd", tr("İleri"), "M9 5l7 7-7 7", () => history.forward());
+  nav.append(back, fwd);
+  const sync = () => { const n = window.navigation; if (n && "canGoBack" in n) { back.disabled = !n.canGoBack; fwd.disabled = !n.canGoForward; } else back.disabled = history.length < 2; };
+  window.navigation?.addEventListener?.("navigatesuccess", () => setTimeout(sync)); addEventListener("hashchange", () => setTimeout(sync)); addEventListener("popstate", () => setTimeout(sync));
+  sync();
+  const place = () => {
+    const host = document.querySelector(".topbar .header-brand") || document.querySelector(".identity-brand") || document.querySelector("header");
+    if (host) { host.prepend(nav); nav.classList.remove("vz-appnav-float"); } else { nav.classList.add("vz-appnav-float"); document.body.append(nav); }
+  };
+  document.body ? place() : addEventListener("DOMContentLoaded", place, {once: true});
+}
+
+// Masaüstü uygulamasının eski sürümlerinde (1.0.0) sağ tık menüsü yoktu: yeni sürüm (1.0.1+) yerleşik menüyü kendisi gösterir,
+// eski kurulu sürümlerde bu sayfa içi menü çıkar (Geri, İleri, Yenile, Kes, Kopyala, Yapıştır, Tümünü seç, bağlantıyı kopyala).
+function contextMenu() {
+  if (!desktop || desktop.contextMenu) return;
+  let menu = null, saved = null;
+  const close = () => { menu?.remove(); menu = null; };
+  const editable = el => el && (el.isContentEditable || (/^(INPUT|TEXTAREA)$/.test(el.tagName) && !el.readOnly && !el.disabled && !/^(checkbox|radio|button|submit|file|range|color)$/.test(el.type || "")));
+  addEventListener("contextmenu", e => {
+    if (e.defaultPrevented || e.shiftKey) return;
+    e.preventDefault(); close();
+    const target = e.target, edit = editable(target) ? target : null, link = target.closest?.("a[href]");
+    const text = String(getSelection() || "") || (edit && typeof edit.selectionStart === "number" ? edit.value.slice(edit.selectionStart, edit.selectionEnd) : "");
+    saved = edit;
+    menu = document.createElement("div"); menu.className = "vz-ctx"; menu.setAttribute("role", "menu");
+    const item = (label, key, fn, on = true) => { const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "menuitem"); b.disabled = !on;
+      b.innerHTML = `<span></span><kbd></kbd>`; b.firstChild.textContent = tr(label); b.lastChild.textContent = key; b.addEventListener("mousedown", ev => ev.preventDefault());
+      b.addEventListener("click", async () => { close(); saved?.focus?.(); try { await fn(); } catch {} }); menu.append(b); };
+    const sep = () => menu.append(Object.assign(document.createElement("hr"), {}));
+    const n = window.navigation;
+    item("Geri", "Alt+←", () => history.back(), n && "canGoBack" in n ? n.canGoBack : true);
+    item("İleri", "Alt+→", () => history.forward(), n && "canGoForward" in n ? n.canGoForward : true);
+    item("Yenile", "Ctrl+R", () => location.reload());
+    sep();
+    if (edit) item("Kes", "Ctrl+X", () => document.execCommand("cut"), !!text);
+    item("Kopyala", "Ctrl+C", () => document.execCommand("copy") || navigator.clipboard?.writeText(text), !!text);
+    if (edit) item("Yapıştır", "Ctrl+V", async () => {
+      let pasted = false;
+      try { const t = await navigator.clipboard.readText(); if (t) pasted = document.execCommand("insertText", false, t); } catch {}
+      if (!pasted) pasted = document.execCommand("paste");
+      if (!pasted) toast(tr("Yapıştırmak için Ctrl+V tuşlarına basın."));
+    });
+    item("Tümünü seç", "Ctrl+A", () => edit ? edit.select?.() ?? document.execCommand("selectAll") : document.execCommand("selectAll"));
+    if (link) { sep(); item("Bağlantıyı kopyala", "", () => navigator.clipboard.writeText(link.href)); }
+    document.body.append(menu);
+    const r = menu.getBoundingClientRect();
+    menu.style.left = Math.max(4, Math.min(e.clientX, innerWidth - r.width - 4)) + "px";
+    menu.style.top = Math.max(4, Math.min(e.clientY, innerHeight - r.height - 4)) + "px";
+    menu.querySelector("button:not(:disabled)")?.focus({preventScroll: true});
+  });
+  addEventListener("mousedown", e => { if (menu && !menu.contains(e.target)) close(); }, true);
+  addEventListener("keydown", e => { if (e.key === "Escape") close(); });
+  addEventListener("blur", close); addEventListener("scroll", close, true); addEventListener("resize", close);
+}
+function toast(text) {
+  const t = document.createElement("div"); t.className = "vz-ctx-toast"; t.setAttribute("role", "status"); t.textContent = text;
+  document.body.append(t); setTimeout(() => t.remove(), 2600);
+}
+// Alt+← / Alt+→ ve faredeki geri/ileri tuşları (eski masaüstü sürümünde de çalışır).
+function navKeys() {
+  if (!appWindow) return;
+  addEventListener("keydown", e => { if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); e.key === "ArrowLeft" ? history.back() : history.forward(); } });
+  addEventListener("mouseup", e => { if (e.button === 3) { e.preventDefault(); history.back(); } else if (e.button === 4) { e.preventDefault(); history.forward(); } });
+}
+
 async function init() {
-  const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "/native-bridge.css?v=2"; document.head.append(css);
+  const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "/native-bridge.css?v=3"; document.head.append(css);
+  appNav(); contextMenu(); navKeys();
   if (!native && !desktop && "serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("/vetzimo-sw.js", {scope: "/", updateViaCache: "none"}).catch(() => {});
   offlineBanner();
   try { await load(); } catch (e) { return; } // giriş yapılmamış

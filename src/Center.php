@@ -40,6 +40,8 @@ final class Center
             $this->db->prepare('INSERT INTO identity_session(token_hash,device_hash,account_id,account_version,membership_id,created,touched,expires,reauth_at) VALUES (?,?,?,?,NULL,?,?,?,?)')
                 ->execute([base64_encode(hash('sha256',$token,true)),base64_encode(hash('sha256',$device,true)),$account['id'],$account['version'],$now,$now,$now+self::REAUTH_WINDOW,$now]);
             $this->audit($account['id'],'center.login');
+            $limiter=new DealerLogin($this->db,$this->config['rateSecret']);
+            $limiter->release('center-ip:'.$ip,$now); $limiter->release('center-account:'.$email,$now);
             $this->db->commit();return ['token'=>$token,'device'=>$device,'age'=>self::REAUTH_WINDOW,'destination'=>'/yonetim'];
         } catch(\Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }

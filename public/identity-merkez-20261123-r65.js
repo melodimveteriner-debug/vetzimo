@@ -218,7 +218,7 @@ function login(mode="login") {
       if (!center) {
         try {if (sessionStorage.getItem("vetnet-support-email-token") && redirect==="/clinic") redirect="/clinic#bildirim-epostasi";} catch {}
       }
-      location.assign(redirect);
+      location.replace(redirect);
     }
     else status.textContent="Bu telefon için aktif kurum yetkisi bulunamadı. Bayi yöneticinize başvurun.";
   });
@@ -259,7 +259,7 @@ function login(mode="login") {
 
 async function logout() {
   await api("logout",{});
-  location.assign(center?"/yonetim":"/app");
+  location.replace(center?"/yonetim":"/app");
 }
 
 function logoutButton() {
@@ -270,7 +270,7 @@ function logoutButton() {
 
 async function workspaceChoice() {
   const session=await api("session");
-  if (session.kind==="center") {location.assign("/yonetim");return;}
+  if (session.kind==="center") {location.replace("/yonetim");return;}
   accessHeading("Kurum ve rol seçin","Yalnızca erişiminizin onaylandığı üyelikler listelenir.","Çalışma alanı");
   const list=el("div","",{className:"stack"});
   if (!session.members.length) list.append(el("p","Aktif üyeliğiniz bulunmuyor. Kliniğinizle iletişime geçin."));
@@ -282,7 +282,7 @@ async function workspaceChoice() {
         await api("select",{membershipId:member.id});
         let destination=member.role==="customer"?"/hasta-sahibi":"/clinic";
         try {if(destination==="/clinic"&&sessionStorage.getItem("vetnet-support-email-token"))destination="/clinic#bildirim-epostasi";} catch {}
-        location.assign(destination);
+        location.replace(destination);
       } catch(error) {status.textContent=error.message;button.disabled=false;}
     });
     list.append(button);
