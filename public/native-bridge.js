@@ -234,6 +234,23 @@ async function checkRelease() {
     } catch {}
     return;
   }
+  // Android paketi mağaza dışından (indirme merkezi) kurulur: indirme merkezindeki sürümle karşılaştırılır.
+  if (platform === "android") {
+    try {
+      const v = (await P("App").getInfo()).version || "0";
+      const f = ((await (await fetch("/download/manifest.json", {credentials: "same-origin", cache: "no-store"})).json()).files || {}).android;
+      const cmp = (a, b) => { const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
+      if (f?.version && cmp(f.version, v) > 0 && store.get("apk-skip") !== f.version) {
+        const bar = document.createElement("div"); bar.className = "vz-update";
+        bar.innerHTML = "<span></span><a target='_blank' rel='noopener'></a><button type='button' aria-label='Kapat'>×</button>";
+        bar.querySelector("span").textContent = tr("Yeni VetZimo sürümü hazır") + " (" + f.version + ")";
+        const a = bar.querySelector("a"); a.textContent = tr("Güncelle"); a.href = location.origin + (f.url || "/download/android");
+        bar.querySelector("button").addEventListener("click", () => { store.set("apk-skip", f.version); bar.remove(); });
+        document.body.append(bar);
+      }
+    } catch {}
+    return;
+  }
   let build = 0;
   try { build = native ? Number((await P("App").getInfo()).build) : Number(desktop.build || 0); } catch {}
   try {
@@ -491,9 +508,51 @@ function edgeSwipeBack() {
   addEventListener("touchend", end, {passive: true}); addEventListener("touchcancel", () => { chip?.remove(); chip = null; x0 = null; }, {passive: true});
 }
 
+// ── Android uygulaması (1.1+): WebView kendiliğinden indirme ve yazdırma yapmaz; VZAndroid köprüsü kullanılır.
+// Donanım geri tuşu: açık pencereyi kapatır, kaydedilmemiş değişiklikte sorar, geçmiş yoksa uygulamayı arka plana alır.
+function androidApp() {
+  if (!native || platform !== "android") return;
+  const App = P("App");
+  App?.addListener?.("backButton", ({canGoBack}) => {
+    const dlg = [...document.querySelectorAll("dialog[open]")].pop();
+    if (dlg) { const x = dlg.querySelector("[data-close],[data-cancel],.dialog-close,button[value=close],button[value=cancel]"); if (x) x.click(); else dlg.close(); return; }
+    const pop = document.querySelector(".vz-ctx, .vz-find:not([hidden])");
+    if (pop) { pop.remove?.(); return; }
+    if (canGoBack || history.length > 1) goBack(); else if (confirmLeave()) App.minimizeApp?.();
+  });
+  const A = window.VZAndroid;
+  if (!A) return;
+  window.print = () => A.print(document.title || "VetZimo");
+  // Gizli çerçevede hazırlanan belgeler (onam, hesap dökümü) ayrı yazdırılır.
+  const d = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "contentWindow");
+  if (d?.get) Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", {configurable: true, enumerable: d.enumerable, get() {
+    const w = d.get.call(this);
+    try { if (w && !w.__vzPrint) { w.__vzPrint = true; w.print = () => A.printHtml("<!doctype html>" + w.document.documentElement.outerHTML, w.document.title || document.title || "VetZimo", location.origin + "/"); }; } catch {}
+    return w;
+  }});
+  // <a download href="blob:|data:"> (Excel, CSV, PDF, yedek): dosya adı korunarak İndirilenler/VetZimo klasörüne kaydedilir.
+  // Güvenlik politikası blob/data adreslerinin fetch ile okunmasına izin vermez: blob oluşturulurken saklanır.
+  const blobs = window.__vzBlobs = new Map();
+  const mk = URL.createObjectURL, rv = URL.revokeObjectURL;
+  URL.createObjectURL = function (o) { const u = mk.call(URL, o); if (o instanceof Blob) blobs.set(u, o); return u; };
+  URL.revokeObjectURL = function (u) { setTimeout(() => blobs.delete(u), 60000); return rv.call(URL, u); };
+  const send = (blob, name) => { const r = new FileReader(); r.onload = () => A.saveBase64(String(r.result).split(",")[1] || "", blob.type || "application/octet-stream", name); r.onerror = () => A.failed(String(r.error)); r.readAsDataURL(blob); };
+  const save = a => {
+    const href = a.href || "", name = a.getAttribute("download") || "VetZimo";
+    if (href.startsWith("blob:")) { const b = blobs.get(href); if (!b) return false; send(b, name); return true; }
+    if (!href.startsWith("data:")) return false;
+    const i = href.indexOf(","), head = href.slice(5, i), body = href.slice(i + 1);
+    try { A.saveBase64(/;base64/i.test(head) ? body.replace(/\s/g, "") : btoa(unescape(encodeURIComponent(decodeURIComponent(body)))), head.split(";")[0] || "application/octet-stream", name); } catch (e) { A.failed(String(e?.message || e)); }
+    return true;
+  };
+  const click = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () { if (this.hasAttribute("download") && save(this)) return; return click.call(this); };
+  document.addEventListener("click", e => { const a = e.target.closest?.("a[download]"); if (a && save(a)) e.preventDefault(); }, true);
+}
+
 async function init() {
   const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "/native-bridge.css?v=4"; document.head.append(css);
-  appNav(); contextMenu(); navKeys(); unsavedGuard(); findBar(); desktopUpdates(); pullToRefresh(); edgeSwipeBack();
+  appNav(); contextMenu(); navKeys(); unsavedGuard(); findBar(); desktopUpdates(); pullToRefresh(); edgeSwipeBack(); androidApp();
   if (!native && !desktop && "serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("/vetzimo-sw.js", {scope: "/", updateViaCache: "none"}).catch(() => {});
   offlineBanner();
   try { await load(); } catch (e) { return; } // giriş yapılmamış

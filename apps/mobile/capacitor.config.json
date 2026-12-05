@@ -16,12 +16,12 @@
     "allowMixedContent": false,
     "captureInput": true,
     "webContentsDebuggingEnabled": false,
-    "appendUserAgent": "VetZimoApp/1.0 (Android)"
+    "appendUserAgent": "VetZimoApp/1.1 (Android)"
   },
   "ios": {
     "contentInset": "never",
     "limitsNavigationsToAppBoundDomains": true,
-    "appendUserAgent": "VetZimoApp/1.0 (iOS)",
+    "appendUserAgent": "VetZimoApp/1.1 (iOS)",
     "scheme": "VetZimo"
   },
   "plugins": {

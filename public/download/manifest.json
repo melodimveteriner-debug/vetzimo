@@ -1,5 +1,5 @@
 {
-    "generated": "2026-12-05T18:22:05+00:00",
+    "generated": "2026-12-05T19:45:19+00:00",
     "files": {
         "windows": {
             "file": "VetZimo-Kurulum-1.1.0.exe",
@@ -44,39 +44,39 @@
             "date": "2026-12-05"
         },
         "android": {
-            "file": "VetZimo-1.0.0.apk",
-            "version": "1.0.0",
+            "file": "VetZimo-1.1.0.apk",
+            "version": "1.1.0",
             "size": 9114277,
-            "sha256": "2f69c75bccba85e97b5c8ad488ea7b24c825c2a78c457e628d47d9917e9badab",
-            "date": "2026-11-25"
+            "sha256": "f49d0efa741b259ac157d60e78b5a7f746169c634c0ea27a30e5688f009a29a9",
+            "date": "2026-12-05"
         },
         "android-aab": {
-            "file": "VetZimo-1.0.0.aab",
-            "version": "1.0.0",
-            "size": 7961181,
-            "sha256": "1b70e6b26ec6d6237a97129edbb62a45b8935edf96cef0c8058335faf0183516",
-            "date": "2026-11-25"
+            "file": "VetZimo-1.1.0.aab",
+            "version": "1.1.0",
+            "size": 7966180,
+            "sha256": "2c69ce31ec7d584a62a807441671dec713b5314077882b0390e60312c21caeab",
+            "date": "2026-12-05"
         },
         "ios": {
             "file": "VetZimo-iOS.mobileconfig",
-            "version": "1.0.0",
-            "size": 151270,
-            "sha256": "c2cd89cde5f471ede414214d123f6ae7d90057de444651a438f6b24ff9773c2a",
-            "date": "2026-11-25"
+            "version": "1.1.0",
+            "size": 151272,
+            "sha256": "a9a4549d0fe336755d13c730443e91b05c204eaf78ec5ccc5b50ac00b68573e1",
+            "date": "2026-12-05"
         },
         "agent": {
-            "file": "VetZimo-Klinik-Ajani-1.3.0.zip",
-            "version": "1.3.0",
-            "size": 38448,
-            "sha256": "a021fc1cfd539c6a2593ac72f678de3a3396279f0e66244e0e0fcdda712114ad",
-            "date": "2026-11-25"
+            "file": "VetZimo-Klinik-Ajani-1.3.1.zip",
+            "version": "1.3.1",
+            "size": 38901,
+            "sha256": "671b2a05b27fcf7a782ba450de7f3f5242637397348829307b3a677ce7a9ea55",
+            "date": "2026-12-05"
         },
         "phone": {
             "file": "vetzimo-telefon-kur.sh",
             "version": "",
-            "size": 1524,
-            "sha256": "70110b3cd5937a99bef91259d87a9ec3b73bf62a3fbf77c77321e690f80ecdbd",
-            "date": "2026-11-25"
+            "size": 1891,
+            "sha256": "dfadab60fce367e85b048f2878704d47329bc986aefe3e98f7e78e6ff58c64ce",
+            "date": "2026-12-05"
         }
     }
 }

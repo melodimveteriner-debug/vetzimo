@@ -10,7 +10,9 @@ if (PHP_SAPI !== 'cli') { http_response_code(404); exit(1); }
 $root = dirname(__DIR__);
 $config = require getenv('VETNET_CPANEL_CONFIG') ?: $root.'/config.php';
 require_once $root.'/src/AppDownloads.php';
-$origin = rtrim((string)$config['origin'], '/');
+$origin = rtrim((string)(getenv('VZ_PUBLIC_ORIGIN') ?: $config['origin']), '/');
+// İndirme dosyaları (iOS profili, ajan, telefon betiği) gerçek sunucu için üretilir: test adresi (localhost) asla yazılmaz.
+if (preg_match('~^https?://(localhost|127\.|10\.|192\.168\.)~i', $origin)) $origin = 'https://vetzimo.com';
 $out = $root.'/public/download';
 $agents = $out.'/agents';
 foreach ([$out, $agents] as $d) if (!is_dir($d) && !mkdir($d, 0755, true)) { fwrite(STDERR, "Klasör oluşturulamadı: $d\n"); exit(1); }

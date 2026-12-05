@@ -7,8 +7,8 @@ const config = {
   appName: "VetZimo",
   webDir: "www",
   server: {url: server + "/app", cleartext: false, allowNavigation: [host, "*." + host], errorPath: "offline.html", androidScheme: "https"},
-  android: {allowMixedContent: false, captureInput: true, webContentsDebuggingEnabled: process.env.VZ_DEBUG === "1", appendUserAgent: "VetZimoApp/1.0 (Android)"},
-  ios: {contentInset: "never", limitsNavigationsToAppBoundDomains: true, appendUserAgent: "VetZimoApp/1.0 (iOS)", scheme: "VetZimo"},
+  android: {allowMixedContent: false, captureInput: true, webContentsDebuggingEnabled: process.env.VZ_DEBUG === "1", appendUserAgent: "VetZimoApp/1.1 (Android)"},
+  ios: {contentInset: "never", limitsNavigationsToAppBoundDomains: true, appendUserAgent: "VetZimoApp/1.1 (iOS)", scheme: "VetZimo"},
   plugins: {
     PushNotifications: {presentationOptions: ["badge", "sound", "alert"]},
     SplashScreen: {launchShowDuration: 900, launchAutoHide: true, backgroundColor: "#6a3df0", showSpinner: false, androidScaleType: "CENTER_CROP"},
