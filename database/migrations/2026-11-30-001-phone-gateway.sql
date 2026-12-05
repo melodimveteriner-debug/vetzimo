@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS phone_device (
   battery tinyint DEFAULT NULL,
   info varchar(300) NOT NULL DEFAULT '',
   last_error varchar(300) NOT NULL DEFAULT '',
+  diag varchar(1000) DEFAULT NULL,
   inbound_mark bigint NOT NULL DEFAULT 0,
   created_at bigint NOT NULL,
   last_seen bigint DEFAULT NULL,

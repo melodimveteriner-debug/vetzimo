@@ -2,12 +2,16 @@
 // (yarı otomatik "aç ve gönder" ya da bilgisayardaki ajanda WhatsApp Web ile otomatik). Ücretli sağlayıcı gerekmez.
 const h=(tag,attrs={},...kids)=>{const n=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null||v===false)continue;if(k==="class")n.className=v;else if(k==="text")n.textContent=v;else if(k.startsWith("on"))n.addEventListener(k.slice(2),v);else if(v===true)n.setAttribute(k,"");else n.setAttribute(k,v)}for(const c of kids.flat())c!=null&&c!==false&&n.append(c);return n};
 const fill=(el,...kids)=>el.replaceChildren(...kids.flat().filter(k=>k!=null&&k!==false));
+const GAP={killed:"Android Termux'u kapattı",reboot:"Telefon yeniden başladı",frozen:"Android uygulamayı uyuttu",network:"İnternet yoktu",hang:"Uygulama takıldı, yeniden başlatıldı"};
+const hm=ts=>{const d=new Date(ts*1000);return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")};
+const dur=(s,tr)=>s<3600?Math.max(1,Math.round(s/60))+" "+tr("dk"):Math.floor(s/3600)+" "+tr("sa")+(Math.round(s%3600/60)?" "+Math.round(s%3600/60)+" "+tr("dk"):"");
+const gapText=(g,tr)=>new Date(g.from*1000).toLocaleDateString("tr-TR",{day:"2-digit",month:"2-digit"})+" "+hm(g.from)+"–"+hm(g.to)+" ("+dur(g.to-g.from,tr)+") · "+tr(GAP[g.kind]||g.kind);
 const ago=(ts,tr)=>{if(!ts)return tr("hiç");const s=Math.max(0,Date.now()/1000-ts|0);return s<60?tr("az önce"):s<3600?Math.round(s/60)+" "+tr("dk önce"):s<86400?Math.round(s/3600)+" "+tr("sa önce"):new Date(ts*1000).toLocaleDateString("tr-TR")};
 const when=ts=>new Date(ts*1000).toLocaleString("tr-TR",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
 
 export function mountPhoneGateway(root,api){
  const tr=api.tr||(s=>s),toast=api.toast||(()=>{});
- const css="/phone-gateway.css?v=5";if(!document.querySelector(`link[href="${css}"]`))document.head.append(h("link",{rel:"stylesheet",href:css}));
+ const css="/phone-gateway.css?v=6";if(!document.querySelector(`link[href="${css}"]`))document.head.append(h("link",{rel:"stylesheet",href:css}));
  const get=async()=>{const r=await api.fetch("/api/phone");const d=await r.json();if(!r.ok)throw Error(d.error||tr("İşlem tamamlanamadı."));return d};
  const post=async body=>{const r=await api.fetch("/api/phone",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error||tr("İşlem tamamlanamadı."));return d};
  let data=null,tab="kurulum",code=null,filter="all",timer=0;
@@ -41,6 +45,8 @@ export function mountPhoneGateway(root,api){
   const devices=data.devices.map(d=>h("article",{class:"pgw-device "+(d.online?"on":"off")},
    h("div",{},h("strong",{text:d.name||tr("Android telefon")}),h("span",{class:"pgw-muted",text:(d.online?tr("Çevrimiçi"):tr("Son görülme")+": "+ago(d.lastSeen,tr))+(d.battery!=null?" · 🔋 %"+d.battery:"")+(d.version?" · v"+d.version:"")})),
    d.error?h("p",{class:"pgw-err",text:d.error}):null,
+   !d.online&&d.lastSeen?h("p",{class:"pgw-offline",text:tr("Telefon bu süredir sunucuya ulaşmıyor; pil ve sürüm son bağlantıdaki değerlerdir. SMS gönderilmemesi bunun sonucudur, nedeni değildir.")}):null,
+   d.gaps&&d.gaps.length?h("details",{class:"pgw-gaps"},h("summary",{text:tr("Son kopma")+": "+gapText(d.gaps[0],tr)}),h("ul",{},...d.gaps.map(g=>h("li",{text:gapText(g,tr)})))):null,
    data.canManage?h("button",{type:"button",class:"pgw-btn danger",text:tr("Bağlantıyı kaldır"),onclick:()=>{if(confirm(tr("Bu telefonun bağlantısı kaldırılsın mı?")))act({action:"revoke",id:d.id},tr("Telefon bağlantısı kaldırıldı."))}}):null));
   return [
    h("section",{class:"pgw-card"},h("h3",{},"📱 "+tr("SMS için Android telefon")),
@@ -52,6 +58,14 @@ export function mountPhoneGateway(root,api){
      code?h("div",{class:"pgw-cmd"},h("code",{text:cmd}),copyBtn):h("button",{type:"button",class:"pgw-btn dark",text:tr("Eşleştirme kodu oluştur"),onclick:async()=>{try{code=await post({action:"pair"});draw()}catch(e){toast(netMsg(e))}}}),
      code?h("p",{class:"pgw-muted",text:tr("Kod 30 dakika geçerlidir")+": "+code.code}):null,
      h("li",{},tr("Ayarlar › Pil bölümünden Termux ve Termux:API için pil optimizasyonunu kapatın; Termux:Boot uygulamasını bir kez açın (telefon yeniden başlayınca ajan kendiliğinden açılır)."))):h("p",{class:"pgw-muted",text:tr("Telefon eklemek için klinik yöneticisi yetkisi gerekir.")})),
+    devices.length?h("details",{class:"pgw-keep",open:data.devices.some(d=>!d.online||(d.gaps||[]).length)},h("summary",{text:"🔋 "+tr("Telefon bağlantısı kopuyorsa (bir kez yapılır)")}),
+     h("ol",{class:"pgw-steps"},
+      h("li",{},tr("Ayarlar › Uygulamalar › Termux › Pil: 'Kısıtlama yok' (ya da 'Arka planda çalışmaya izin ver') seçin. Aynısını Termux:API ve Termux:Boot için yapın.")),
+      h("li",{},tr("TECNO/Infinix/itel: Phone Master › Otomatik başlatma yönetimi'nde Termux, Termux:API, Termux:Boot açık olsun; Ayarlar › Pil › Uygulama başlatma (ya da Güç tasarrufu) listesinde 'Elle yönet' seçip üç anahtarı açın.")),
+      h("li",{},tr("Xiaomi/Redmi: Güvenlik › Otomatik başlatma açık, Pil tasarrufu 'Kısıtlama yok'. Samsung: Pil › Arka plan kullanım sınırları › 'Asla uyku moduna geçmeyen uygulamalar'a Termux'u ekleyin. Huawei/Honor: Uygulama başlatma › Termux › 'Elle yönet', üç anahtar açık.")),
+      h("li",{},tr("Son uygulamalar ekranında Termux'u aşağı çekip kilitleyin (asma kilit simgesi) ve 'Temizle' ile kapatmayın. Termux bildirimindeki 'Exit' düğmesine basmayın.")),
+      h("li",{},tr("Wi-Fi ayarlarında 'Uykuda Wi-Fi'yi açık tut: Her zaman' seçin; mobil veri açık kalsın. Güç tasarrufu / Ultra güç tasarrufu modunu kapatın.")),
+      h("li",{},tr("Bundan sonra kopma olursa burada nedeni ve saati görünür: 'Android uygulamayı uyuttu' veya 'kapattı' ise yukarıdaki pil ayarları uygulanmamıştır; 'internet' ise telefonun bağlantısını kontrol edin.")))):null,
    h("section",{class:"pgw-card"},h("h3",{},"💬 "+tr("WhatsApp kliniğin kendi numarasından")),
     h("p",{},h("b",{text:tr("Yarı otomatik")+": "}),tr("Mesaj hazır metniyle WhatsApp'ta açılır, personel tek dokunuşla gönderir. Android ajanı bildirim gösterir; bilgisayardan da Gönderim kuyruğu sekmesindeki düğmeyle açılır. Hiçbir hesap riski yoktur.")),
     h("p",{},h("b",{text:tr("Otomatik")+": "}),tr("Klinik bilgisayarındaki VetZimo ajanı (Bakanlık Köprüsü ile aynı program) kliniğin WhatsApp numarasına QR kodla bağlı cihaz olarak bağlanır ve mesajları kendisi gönderir, gelen mesajları Sohbet'e aktarır.")),

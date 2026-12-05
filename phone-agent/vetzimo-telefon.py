@@ -5,9 +5,9 @@
 # İsteğe bağlı: WhatsApp, Instagram, Facebook Messenger ve Telegram'a gelen mesajları telefonun bildirimlerinden okuyup
 # VetZimo gelen kutusuna aktarır; gelen kutusundan yazılan yanıt telefonda "Kopyala ve aç" bildirimiyle gönderilir.
 # Kullanım:  python vetzimo-telefon.py eslestir KOD [SUNUCU]   ·   python vetzimo-telefon.py   ·   python vetzimo-telefon.py durum
-import fcntl, hashlib, json, os, random, shutil, subprocess, sys, time, urllib.error, urllib.request
+import fcntl, hashlib, json, os, random, shutil, socket, subprocess, sys, threading, time, urllib.error, urllib.request
 
-VERSION = "1.4.1"
+VERSION = "1.5.0"
 HOME = os.environ.get("VZ_PHONE_HOME") or os.path.join(os.path.expanduser("~"), ".vetzimo-telefon")
 CONFIG = os.path.join(HOME, "config.json")
 STATE = os.path.join(HOME, "durum.json")
@@ -35,6 +35,54 @@ SUMMARY = ("yeni mesaj", "new message", "messages from", "sohbetten", "chats", "
 LOG = os.path.join(HOME, "gunluk.txt")
 DEFAULT_SERVER = "__VETZIMO_SERVER__"
 os.makedirs(HOME, exist_ok=True)
+# DNS/bağlantı gibi takılabilen tüm ağ işlemleri en çok 30 sn bekler (1.5.0): eskiden takılan bir istek ajanı saatlerce susturabiliyordu.
+socket.setdefaulttimeout(30)
+FREEZES = []  # bekçinin fark ettiği uyutulma aralıkları (ana döngü kayda geçirir)
+PROGRESS = [time.time()]  # ana döngü her adımda günceller; bekçi iş parçacığı takılmayı buradan anlar
+HANG_LIMIT = int(os.environ.get("VZ_HANG_LIMIT") or 600)
+CHECK_EVERY = float(os.environ.get("VZ_CHECK_EVERY") or 30)
+
+
+def uptime():
+    try:
+        with open("/proc/uptime") as f:
+            return float(f.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def add_diag(state, kind, start, end, detail=""):
+    """Kopma kaydı: sunucuya bir sonraki başarılı bağlantıda gönderilir, klinik panelinde 'Son kopma' olarak görünür."""
+    if end - start < 120:
+        return
+    items = state.setdefault("diag", [])
+    items.append({"kind": kind, "from": int(start), "to": int(end), "detail": str(detail)[:160]})
+    del items[:-10]
+    log("Kopma kaydı: " + kind + " · " + time.strftime("%d.%m %H:%M", time.localtime(start)) + " → " + time.strftime("%H:%M", time.localtime(end)) + (" · " + detail if detail else ""))
+
+
+def hang_guard():
+    """Bekçi iş parçacığı: ana döngü HANG_LIMIT saniyedir ilerlemiyorsa (takılan Termux:API ya da ağ çağrısı) ajanı
+    kapatır, açılış betiğindeki döngü 15 sn sonra temiz başlatır. Telefon uyutulduysa (bekçinin kendisi de durduysa)
+    bu takılma sayılmaz; yalnız kaydedilir ve sayaç sıfırlanır."""
+    last = time.time()
+    while True:
+        time.sleep(CHECK_EVERY)
+        now = time.time()
+        if now - last > CHECK_EVERY + 90:
+            PROGRESS[0] = now
+            FREEZES.append((last, now))
+        elif now - PROGRESS[0] > HANG_LIMIT:
+            log("Ana döngü " + str(int(now - PROGRESS[0])) + " sn yanıt vermedi, ajan yeniden başlatılıyor.")
+            try:
+                st = load(STATE, {})
+                st.setdefault("diag", []).append({"kind": "hang", "from": int(PROGRESS[0]), "to": int(now), "detail": "takılan işlem"})
+                st["diag"] = st["diag"][-10:]
+                save(STATE, st)
+            except Exception:
+                pass
+            os._exit(5)
+        last = now
 
 
 def log(message):
@@ -223,6 +271,16 @@ def run():
     state = load(STATE, {"seen": [], "baseline": False, "notified": []})
     # Açılışta bekleyen WhatsApp/uygulama yanıtı bildirimleri yeniden gösterilir (kapatılmış olsalar bile).
     state["notified"], state["replied"] = [], []
+    # Ajan kapalı kaldıysa (Android uygulamayı kapattı ya da telefon yeniden başladı) aradaki süre kaydedilir.
+    last_ok, started, up = float(state.get("lastOk") or 0), time.time(), uptime()
+    hung = any(d.get("kind") == "hang" and d.get("from", 0) >= last_ok - 60 for d in state.get("diag", []))
+    if last_ok and started - last_ok > 120 and not hung:
+        rebooted = up is not None and up < started - last_ok
+        add_diag(state, "reboot" if rebooted else "killed", last_ok, started,
+                 "telefon yeniden başladı" if rebooted else "Android Termux'u kapattı")
+    PROGRESS[0] = started
+    threading.Thread(target=hang_guard, daemon=True).start()
+    net_fail, net_count, net_error = 0, 0, ""
     results, last_battery, battery_at, wait, error = [], None, 0, 2, ""
     denied, denied_count = 0, 0
     watchdog()
@@ -232,7 +290,16 @@ def run():
     # 5 dk, 15 dk, 30 dk, en çok 60 dk arayla yeniden denenir; ilk hatada nasıl açılacağı bir kez bildirilir.
     apps_fail, apps_retry = int(state.get("appsFail", 0)), (float("inf") if int(state.get("appsFail", 0)) >= 3 else min(float(state.get("appsRetry", 0)), time.time() + 60))  # açılışta en geç 1 dk içinde dener; 3 hatadan sonra yalnız elle
     while True:
+        before = time.time()
         time.sleep(wait)
+        PROGRESS[0] = time.time()
+        if PROGRESS[0] - before > wait + 120:
+            # Uyku beklenenden çok uzun sürdü: Android (Doze / pil yöneticisi) uygulamayı dondurdu.
+            add_diag(state, "frozen", before + wait, PROGRESS[0], "Android uygulamayı uyuttu")
+        while FREEZES:
+            a, b = FREEZES.pop(0)
+            if a < before:  # uyku sırasında olanı yukarıdaki kayıt zaten kapsar
+                add_diag(state, "frozen", a, b, "Android uygulamayı uyuttu")
         try:
             inbound = []
             try:
@@ -292,10 +359,15 @@ def run():
                     opened = sorted({int(x) for x in f.read().split() if x.isdigit()})
             except OSError:
                 pass
+            PROGRESS[0] = time.time()
+            diag = list(state.get("diag", []))
             try:
                 reply = api(config, "sync", {"version": VERSION, "battery": last_battery, "info": "Termux", "error": error,
-                                             "inbound": sorted(inbound, key=lambda m: m["id"]), "apps": apps_in, "results": results, "opened": opened})
+                                             "inbound": sorted(inbound, key=lambda m: m["id"]), "apps": apps_in, "results": results, "opened": opened,
+                                             "diag": diag, "uptime": int(uptime() or 0)})
             except Exception as e:
+                if not getattr(e, "status", 0):
+                    net_fail, net_count, net_error = net_fail or time.time(), net_count + 1, str(e)[:120]
                 if getattr(e, "status", 0) == 401:
                     # Tek bir 401 (barındırma güvenlik duvarı, ara sunucu, geçici hata) eşleşmeyi silmez. Yalnız sunucu
                     # en az 10 dakika boyunca art arda reddederse bağlantı gerçekten kaldırılmış sayılır.
@@ -313,6 +385,13 @@ def run():
                 wait = min(60, wait * 2 if wait >= 15 else 15)
                 continue
             denied, denied_count = 0, 0
+            PROGRESS[0] = time.time()
+            if net_fail:
+                add_diag(state, "network", net_fail, time.time(), "internet/sunucuya ulaşılamadı (" + str(net_count) + " deneme): " + net_error)
+                net_fail, net_count = 0, 0
+            # Gönderilen kopma kayıtları sunucuya ulaştı; listeden çıkarılır.
+            state["diag"] = [d for d in state.get("diag", []) if d not in diag]
+            state["lastOk"] = time.time()
             # Sunucu kabul ettiyse yerel kayıtlar temizlenir.
             results = []
             if opened:
@@ -361,10 +440,12 @@ def run():
                 except Exception as e:
                     results.append({"id": job["id"], "status": "failed", "error": str(e)[:300]})
                     log("SMS gönderilemedi: " + str(e))
+                PROGRESS[0] = time.time()
                 time.sleep(random.uniform(3, 7))
             maybe_update(config, reply.get("agentVersion") or "", state)
             notify(reply.get("assist", []), state)
             notify_replies(reply.get("replies", []), state)
+            PROGRESS[0] = time.time()
             save(STATE, state)
             wait = 1 if results else int(reply.get("interval") or 15)
 

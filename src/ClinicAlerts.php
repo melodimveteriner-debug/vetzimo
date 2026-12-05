@@ -67,7 +67,7 @@ final class ClinicAlerts
                 $d->execute([$partner]);
                 $seen = (int)$d->fetchColumn();
                 if ($seen <= $now - 1800) $items[] = ['key' => 'phone:'.intdiv($now, 21600), 'kind' => 'phone', 'tone' => 'warn', 'title' => 'Telefon hattı bağlantısı yok',
-                    'body' => $waiting['sms'].' SMS gönderilmeyi bekliyor. Klinik telefonunda VetZimo uygulamasının açık ve internete bağlı olduğunu kontrol edin.',
+                    'body' => $waiting['sms'].' SMS gönderilmeyi bekliyor. Telefon '.($seen ? date('H:i', $seen).' saatinden beri' : 'henüz').' sunucuya ulaşmadı; ekrandaki pil yüzdesi son bağlantıdan kalmadır. Genelde telefonun pil yöneticisi Termux\'u arka planda kapatır: Telefon Bağlantısı sayfasındaki adımları bir kez uygulayın.',
                     'href' => '#telefon-baglantisi', 'time' => $seen ?: $now, 'auto' => true];
             }
             if (!empty($waiting['whatsapp'])) {

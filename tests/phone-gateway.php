@@ -206,4 +206,13 @@ try { $gw->enqueue($partner,'sms','05551009902','Davet 4','manual','invite:a:4',
 $db->prepare("UPDATE phone_outbox SET status='failed' WHERE id=?")->execute([$d1]);
 try { $gw->act($actor,(object)['action'=>'retry','id'=>$d1],$now); throw new LogicException('Onaysız yeniden gönderildi'); } catch (RuntimeException $e) { ok($e->getCode()===409,'Yeniden deneme hatası yanlış'); }
 $gw->act($actor,(object)['action'=>'retry','id'=>$d1,'checked'=>true],$now);
+// Kopma kayıtları (ajan 1.5.0): sütun yoksa kendiliğinden eklenir, geçersiz kayıt alınmaz, aynı kayıt iki kez yazılmaz
+try { $db->exec('ALTER TABLE phone_device DROP COLUMN diag'); } catch (PDOException) {}
+$gap=[(object)['kind'=>'frozen','from'=>$now-7200,'to'=>$now-3600,'detail'=>'Android uygulamayı uyuttu'],(object)['kind'=>'bogus','from'=>$now-100,'to'=>$now],(object)['kind'=>'network','from'=>$now,'to'=>$now-5]];
+$device=$db->query("SELECT * FROM phone_device WHERE revoked_at IS NULL AND token_hash IS NOT NULL ORDER BY created_at DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+$gw->sync($device,(object)['diag'=>$gap],$now,$inbox);
+$gw->sync($device,(object)['diag'=>[$gap[0],(object)['kind'=>'killed','from'=>$now-3000,'to'=>$now-60,'detail'=>"Android Termux'u kapattı"]]],$now+5,$inbox);
+$st=$gw->status($actor,$now+6);
+$gaps=array_values(array_filter($st['devices'],fn($d)=>$d['id']===$device['id']))[0]['gaps'];
+ok(count($gaps)===2 && $gaps[0]['kind']==='killed' && $gaps[1]['kind']==='frozen','Kopma kayıtları yanlış: '.json_encode($gaps));
 echo "phone gateway ok\n";

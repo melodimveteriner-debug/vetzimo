@@ -434,6 +434,7 @@ final class PhoneGateway
         $this->db->prepare('UPDATE phone_device SET last_seen=?,battery=COALESCE(?,battery),version=?,info=?,last_error=? WHERE id=?')
             ->execute([$now, $battery, self::text($input->version ?? $device['version'], 20), self::text($input->info ?? $device['info'], 300), self::text($input->error ?? '', 300), $device['id']]);
         $this->results($partner, $device['id'], $input->results ?? null, $now);
+        if (is_array($input->diag ?? null) && $input->diag) $this->saveDiag($device['id'], $input->diag, $now);
         // Yarı otomatik WhatsApp: personel bildirimdeki mesajı açtıysa gönderildi sayılır.
         foreach (is_array($input->opened ?? null) ? array_slice($input->opened, 0, 50) : [] as $id) {
             if (!is_int($id)) continue;
@@ -548,16 +549,55 @@ final class PhoneGateway
         return ['mode' => $s['whatsapp'], 'jobs' => $jobs, 'wait' => $wait, 'readInbound' => $s['whatsapp'] === 'auto', 'received' => $received];
     }
 
+    private const DIAG_KINDS = ['killed', 'reboot', 'frozen', 'network', 'hang'];
+
+    /** Telefon ajanının (1.5.0+) bildirdiği kopma kayıtları: neden (Android kapattı/uyuttu, internet yok, telefon yeniden başladı) ve süre.
+     *  Son 6 kayıt phone_device.diag sütununda tutulur; sütun yoksa (canlıda geçiş dosyası uygulanmamış) burada eklenir. */
+    private function saveDiag(string $id, array $items, int $now): void
+    {
+        $this->withDiag(function () use ($id, $items, $now) {
+            $q = $this->db->prepare('SELECT diag FROM phone_device WHERE id=?');
+            $q->execute([$id]);
+            $list = json_decode((string)$q->fetchColumn(), true);
+            $list = is_array($list) ? $list : [];
+            foreach (array_slice($items, -10) as $d) {
+                if (!is_object($d) || !in_array($d->kind ?? '', self::DIAG_KINDS, true) || !is_int($d->from ?? null) || !is_int($d->to ?? null)) continue;
+                if ($d->to <= $d->from || $d->to > $now + 600 || $d->from < $now - 30 * 86400) continue;
+                foreach ($list as $old) if ($old['kind'] === $d->kind && $old['from'] === $d->from) continue 2;
+                $list[] = ['kind' => $d->kind, 'from' => $d->from, 'to' => $d->to, 'detail' => self::text(is_string($d->detail ?? null) ? $d->detail : '', 160)];
+            }
+            usort($list, static fn($a, $b) => $a['to'] <=> $b['to']);
+            $json = json_encode(array_slice($list, -6), JSON_UNESCAPED_UNICODE);
+            while (strlen($json) > 1000 && count($list) > 1) $json = json_encode(array_slice($list = array_slice($list, 1), -6), JSON_UNESCAPED_UNICODE);
+            $this->db->prepare('UPDATE phone_device SET diag=? WHERE id=?')->execute([$json, $id]);
+        });
+    }
+
+    private function withDiag(callable $fn)
+    {
+        try { return $fn(); }
+        catch (\PDOException $e) {
+            if ($e->getCode() !== '42S22') throw $e;
+            try { $this->db->exec('ALTER TABLE phone_device ADD COLUMN diag varchar(1000) DEFAULT NULL'); }
+            catch (\PDOException $e2) { if (!str_contains($e2->getMessage(), 'uplicate column')) throw $e2; }
+            return $fn();
+        }
+    }
+
     // ───────────────────────────── klinik ekranı ─────────────────────────────
     public function status(array $actor, int $now): array
     {
         self::guard($actor);
         $partner = $actor['partner_id'];
         $this->sweep($partner, $now);
-        $dev = $this->db->prepare('SELECT id,name,version,battery,info,last_error,created_at,last_seen,token_hash IS NOT NULL AS paired FROM phone_device WHERE partner_id=? AND revoked_at IS NULL AND token_hash IS NOT NULL ORDER BY created_at');
-        $dev->execute([$partner]);
+        $rows = $this->withDiag(function () use ($partner) {
+            $dev = $this->db->prepare('SELECT id,name,version,battery,info,last_error,created_at,last_seen,diag,token_hash IS NOT NULL AS paired FROM phone_device WHERE partner_id=? AND revoked_at IS NULL AND token_hash IS NOT NULL ORDER BY created_at');
+            $dev->execute([$partner]);
+            return $dev->fetchAll(PDO::FETCH_ASSOC);
+        });
         $devices = array_map(static fn($d) => ['id' => $d['id'], 'name' => $d['name'], 'version' => $d['version'], 'battery' => $d['battery'] === null ? null : (int)$d['battery'],
-            'info' => $d['info'], 'error' => $d['last_error'], 'lastSeen' => $d['last_seen'] === null ? null : (int)$d['last_seen'], 'online' => $d['last_seen'] !== null && $now - (int)$d['last_seen'] < 90], $dev->fetchAll(PDO::FETCH_ASSOC));
+            'info' => $d['info'], 'error' => $d['last_error'], 'lastSeen' => $d['last_seen'] === null ? null : (int)$d['last_seen'], 'online' => $d['last_seen'] !== null && $now - (int)$d['last_seen'] < 90,
+            'gaps' => array_reverse(is_array($g = json_decode((string)$d['diag'], true)) ? $g : [])], $rows);
         $g = $this->db->prepare('SELECT wa_state,wa_seen,wa_error FROM phone_gateway WHERE partner_id=?');
         $g->execute([$partner]);
         $wa = $g->fetch(PDO::FETCH_ASSOC) ?: ['wa_state' => '', 'wa_seen' => null, 'wa_error' => ''];
