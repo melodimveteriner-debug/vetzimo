@@ -5,15 +5,24 @@
 # İsteğe bağlı: WhatsApp, Instagram, Facebook Messenger ve Telegram'a gelen mesajları telefonun bildirimlerinden okuyup
 # VetZimo gelen kutusuna aktarır; gelen kutusundan yazılan yanıt telefonda "Kopyala ve aç" bildirimiyle gönderilir.
 # Kullanım:  python vetzimo-telefon.py eslestir KOD [SUNUCU]   ·   python vetzimo-telefon.py   ·   python vetzimo-telefon.py durum
-import hashlib, json, os, random, shutil, subprocess, sys, time, urllib.error, urllib.request
+import fcntl, hashlib, json, os, random, shutil, subprocess, sys, time, urllib.error, urllib.request
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 HOME = os.environ.get("VZ_PHONE_HOME") or os.path.join(os.path.expanduser("~"), ".vetzimo-telefon")
 CONFIG = os.path.join(HOME, "config.json")
 STATE = os.path.join(HOME, "durum.json")
 OPENED = os.path.join(HOME, "acilan.txt")
 REPLIES = os.path.join(HOME, "yanitlar")
-WATCHDOG = os.path.join(HOME, "bekci.sh")  # Android ajanı kapatırsa 15 dk içinde yeniden başlatır
+WATCHDOG = os.path.join(HOME, "bekci.sh")  # 1.4.0'ın iş zamanlayıcı bekçisi; 1.4.1'de kaldırıldı (Termux'u kapatıyordu)
+LOCK = os.path.join(HOME, "ajan.lock")
+BOOT = os.path.join(os.path.expanduser("~"), ".termux", "boot", "vetzimo-telefon.sh")
+# Açılış betiği: ajan beklenmedik biçimde kapanırsa 15 sn sonra yeniden başlatılır. Çıkış kodu 3 (eşleşme kaldırıldı)
+# veya 4 (zaten çalışıyor) döngüyü bitirir.
+BOOT_SCRIPT = """#!/data/data/com.termux/files/usr/bin/sh
+termux-wake-lock
+cd "$HOME"
+nohup sh -c 'while :; do python "$HOME/vetzimo-telefon.py"; c=$?; [ $c -eq 3 ] || [ $c -eq 4 ] && break; sleep 15; done' >/dev/null 2>&1 &
+"""
 RETRY = os.path.join(HOME, "bildirim-dene")  # "Yeniden dene" düğmesi bu dosyayı yazar; ajan beklemeden yeniden dener
 # Bildirimleri okunan uygulamalar (paket adı → kanal)
 APPS = {"com.whatsapp": "whatsapp", "com.whatsapp.w4b": "whatsapp", "com.instagram.android": "instagram", "com.instagram.lite": "instagram",
@@ -197,7 +206,16 @@ def pair(code, server):
 def run():
     config = load(CONFIG, {})
     if not config.get("token"):
-        sys.exit("Önce eşleştirin:  python vetzimo-telefon.py eslestir KOD")
+        print("Önce eşleştirin:  python vetzimo-telefon.py eslestir KOD", file=sys.stderr)
+        sys.exit(3)
+    # Tek kopya: aynı anda ikinci bir ajan (açılış betiği + elle başlatma) çalışmaz.
+    os.makedirs(HOME, exist_ok=True)
+    lock = open(LOCK, "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("Ajan zaten çalışıyor.")
+        sys.exit(4)
     try:
         termux("termux-wake-lock", timeout=10)
     except Exception as e:
@@ -288,7 +306,7 @@ def run():
                         config["oldToken"], config["token"] = config.get("token", ""), ""
                         save(CONFIG, config)
                         log("Bağlantı klinik panelinden kaldırılmış; yeni kodla eşleştirin.")
-                        sys.exit(1)
+                        sys.exit(3)
                     wait = 60
                     continue
                 log("Sunucuya ulaşılamadı: " + str(e))
@@ -356,18 +374,33 @@ def run():
             wait = 30
 
 def watchdog():
-    """Android arka plandaki Termux işlemini kapatabilir (pil tasarrufu, hayalet işlem sınırı). Termux:API iş zamanlayıcısı
-    15 dakikada bir bu betiği çalıştırır: ajan çalışmıyorsa yeniden başlatır. Telefon yeniden başlasa da kayıt kalır."""
+    """1.4.0'daki Termux:API iş zamanlayıcı bekçisi bazı telefonlarda Termux'u arka planda kapatıyor ve açılışta
+    Termux:Boot ile yarışıp ajanın hiç başlamamasına yol açıyordu. Bekçi iptal edilir; yerine açılış betiği ajanı
+    kapanırsa yeniden başlatan bir döngüyle çalıştırır (Termux:Boot telefon açılınca bunu kendiliğinden yapar)."""
+    if os.path.exists(WATCHDOG):
+        try:
+            termux("termux-job-scheduler", "--cancel", "--job-id", "7301", timeout=20)
+        except Exception as e:
+            log("Eski bekçi iptal edilemedi: " + str(e)[:200])
+        try:
+            os.remove(WATCHDOG)
+            log("Eski 15 dk bekçisi kaldırıldı.")
+        except OSError:
+            pass
     try:
-        with open(WATCHDOG, "w", encoding="utf-8") as f:
-            f.write("#!/data/data/com.termux/files/usr/bin/sh\n"
-                    "pgrep -f 'vetzimo-telefon.py$' >/dev/null && exit 0\n"
-                    "termux-wake-lock\n"
-                    "nohup python '" + os.path.abspath(__file__) + "' >/dev/null 2>&1 &\n")
-        os.chmod(WATCHDOG, 0o700)
-        termux("termux-job-scheduler", "--job-id", "7301", "--script", WATCHDOG, "--period-ms", "900000", "--persisted", "true", timeout=20)
-    except Exception as e:
-        log("Bekçi kurulamadı (Termux:API gerekli): " + str(e)[:200])
+        if os.path.isdir(os.path.dirname(BOOT)):
+            try:
+                with open(BOOT, encoding="utf-8") as f:
+                    current = f.read()
+            except OSError:
+                current = ""
+            if current != BOOT_SCRIPT:
+                with open(BOOT, "w", encoding="utf-8") as f:
+                    f.write(BOOT_SCRIPT)
+                os.chmod(BOOT, 0o700)
+                log("Açılış betiği güncellendi (telefon açılınca ajan kendiliğinden başlar, kapanırsa yeniden açılır).")
+    except OSError as e:
+        log("Açılış betiği yazılamadı: " + str(e)[:200])
 
 
 def access_help():

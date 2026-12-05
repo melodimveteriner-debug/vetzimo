@@ -14,13 +14,16 @@ python "$HOME/vetzimo-telefon.py" eslestir "$CODE" "$SERVER"
 cat > "$HOME/.termux/boot/vetzimo-telefon.sh" <<'BOOT'
 #!/data/data/com.termux/files/usr/bin/sh
 termux-wake-lock
-pgrep -f vetzimo-telefon.py >/dev/null || nohup python "$HOME/vetzimo-telefon.py" >/dev/null 2>&1 &
+cd "$HOME"
+nohup sh -c 'while :; do python "$HOME/vetzimo-telefon.py"; c=$?; [ $c -eq 3 ] || [ $c -eq 4 ] && break; sleep 15; done' >/dev/null 2>&1 &
 BOOT
 chmod +x "$HOME/.termux/boot/vetzimo-telefon.sh"
 echo "4/4 Ajan başlatılıyor. Android SMS izni sorarsa İZİN VERİN."
 termux-sms-list -l 1 >/dev/null 2>&1 || true
+pkill -f "while :; do python" 2>/dev/null || true
 pkill -f vetzimo-telefon.py 2>/dev/null || true
-nohup python "$HOME/vetzimo-telefon.py" >/dev/null 2>&1 &
+sleep 1
+sh "$HOME/.termux/boot/vetzimo-telefon.sh"
 echo
 echo "Tamam. Telefon yeniden başladığında ajanın kendiliğinden açılması için F-Droid'den Termux:Boot uygulamasını kurup bir kez açın."
 echo "Ayarlar › Pil bölümünden Termux ve Termux:API için pil optimizasyonunu kapatın."
