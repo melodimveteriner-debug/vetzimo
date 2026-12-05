@@ -77,7 +77,7 @@ final class HomeVisitPages
         http_response_code($code);
         $classes=trim(($notificationSkin?'notification-center ':'').(self::$clinicPanel?'clinic-visit-panel':'').($surface?'visit-surface':''));
         echo '<!doctype html><html lang="tr"'.($palette!==''?' data-theme="'.self::e($palette).'" class="'.$classes.'"':'').'><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'.
-            '<title>'.self::e($title).' · VetZimo</title><link rel="icon" href="/favicon.ico?v=51" type="image/x-icon"><link rel="stylesheet" href="/home-visits.css?v=71"><script src="/visit-live-map.js?v=1" defer></script><script src="/home-visits.js?v=63" defer></script><script src="/select-search.js?v=4" defer></script>'.
+            '<title>'.self::e($title).' · VetZimo</title><link rel="icon" href="/favicon.ico?v=51" type="image/x-icon"><link rel="stylesheet" href="/home-visits.css?v=72"><script src="/visit-live-map.js?v=1" defer></script><script src="/home-visits.js?v=64" defer></script><script src="/select-search.js?v=4" defer></script>'.
             ($palette!==''?'<link rel="stylesheet" href="/themes.css?v=20261126-r10">':'').
             ($surface?'<link rel="stylesheet" href="/surface-themes.css?v=20261126-r5">':'').
             ($notificationSkin?'<link rel="stylesheet" href="/notification-center.css?v=53">':'').
@@ -620,10 +620,12 @@ final class HomeVisitPages
             self::field('landmark','Bilinen yer (yoksa Uygulanamaz)',$v('landmark','Uygulanamaz'),'text',true).
             self::field('alt_phone','Alternatif telefon',$v('alt_phone'),'tel').
             self::memo('address','Açık adres',$v('address',$client->address??''),true).
-            '<details class="wide"><summary>Harita noktası (isteğe bağlı)</summary><div class="visit-subgrid">'.
-            self::field('latitude','Enlem',$v('latitude')).self::field('longitude','Boylam',$v('longitude')).
-            '<button type="button" class="button" data-locate>Konumumu kullan</button><p data-location-feedback role="status"></p></div>'.
-            self::box('pin_confirm','Harita noktası yazılı adresle eşleşiyor.',$v('pin_confirm')==='yes').'</details>'.
+            // Konum kutusu her zaman açık ve dikkat çekici: ekibin adresi doğru bulması ve rota planı için konum çok önemli.
+            '<div class="wide visit-locate-box"><div class="visit-locate-head"><span class="visit-locate-icon" aria-hidden="true">📍</span><div><strong>Konumunuzu paylaşın</strong>'.
+            '<p>Ekibimizin adresinizi hızlı ve doğru bulması, ziyaret saatinin doğru planlanması için konumunuz çok önemli. Adresteyseniz aşağıdaki düğmeye dokunun.</p></div></div>'.
+            '<button type="button" class="visit-locate-btn" data-locate><span aria-hidden="true">📍</span> Konumumu kullan</button><p class="visit-locate-feedback" data-location-feedback role="status"></p>'.
+            '<div class="visit-subgrid">'.self::field('latitude','Enlem',$v('latitude')).self::field('longitude','Boylam',$v('longitude')).'</div>'.
+            self::box('pin_confirm','Harita noktası yazılı adresle eşleşiyor.',$v('pin_confirm')==='yes').'</div>'.
             ($s['outside']?'<p class="wide">'.self::e($s['outside']).'</p>':'').
             '</fieldset><fieldset class="wide visit-subgrid"><legend>Tercih edilen ziyaret zamanı</legend>'.
             self::field('date','Tercih edilen gün',$v('date'),'date',true).self::field('from','Başlangıç',$v('from'),'time',true).

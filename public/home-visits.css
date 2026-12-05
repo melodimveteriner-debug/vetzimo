@@ -111,3 +111,14 @@ html:has(.visit-embedded){background:transparent;color:var(--visit-ink,#20352c)}
 .vis-confirm{border:2px solid color-mix(in srgb,#16a34a 45%,transparent);border-radius:18px;background:color-mix(in srgb,#16a34a 6%,var(--paper,#fff))}
 .vis-confirm button[type=submit]{background:#15803d;border-color:#15803d;color:#fff}
 .visit-privacy{display:grid;gap:6px}.visit-privacy-text{max-height:220px;overflow-y:auto;padding:12px 14px;border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:10px;background:color-mix(in srgb,currentColor 4%,transparent);font-size:.88rem;line-height:1.55;overscroll-behavior:contain}.visit-privacy-edit{max-height:340px;min-height:180px;overflow-y:auto;resize:vertical}
+.visit-locate-box{--loc-a:#ff7a18;--loc-b:#ffb347;display:grid;gap:10px;padding:16px;border:2px solid var(--loc-a);border-radius:14px;background:linear-gradient(135deg,#fff7ed,#ffedd5);color:#431407;box-shadow:0 0 0 4px rgba(255,122,24,.10);animation:visitLocPulse 2.4s ease-in-out 3}
+.visit-locate-head{display:flex;gap:12px;align-items:flex-start}.visit-locate-head strong{display:block;font-size:1.08em;color:#c2410c}.visit-locate-head p{margin:.2em 0 0}
+.visit-locate-icon{flex:0 0 auto;display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:linear-gradient(135deg,var(--loc-a),var(--loc-b));font-size:22px;box-shadow:0 4px 12px rgba(255,122,24,.35)}
+.visit-locate-btn{justify-self:start;display:inline-flex;align-items:center;gap:8px;min-height:46px;padding:10px 22px;border:0;border-radius:999px;background:linear-gradient(135deg,#059669,#10b981);color:#fff;font:inherit;font-weight:800;font-size:1.02em;cursor:pointer;box-shadow:0 6px 16px rgba(5,150,105,.35);transition:transform .15s,box-shadow .15s}
+.visit-locate-btn:hover,.visit-locate-btn:focus-visible{transform:translateY(-1px);box-shadow:0 8px 20px rgba(5,150,105,.45);outline:3px solid rgba(5,150,105,.35);outline-offset:2px}
+.visit-locate-feedback:empty{display:none}.visit-locate-feedback{margin:0;font-weight:700}
+.visit-locate-box.is-set{--loc-a:#059669;--loc-b:#34d399;background:linear-gradient(135deg,#ecfdf5,#d1fae5);color:#064e3b;animation:none}.visit-locate-box.is-set .visit-locate-head strong{color:#047857}
+.visit-locate-box.is-error{border-color:#dc2626}.visit-locate-box :is(label,input,span){color:inherit}.visit-locate-box input:not([type=checkbox]){background:#fff;color:#111827;border:1px solid #fdba74}
+@keyframes visitLocPulse{50%{box-shadow:0 0 0 9px rgba(255,122,24,.04)}}
+@media(prefers-reduced-motion:reduce){.visit-locate-box{animation:none}}
+@media(max-width:660px){.visit-locate-btn{justify-self:stretch;justify-content:center}}

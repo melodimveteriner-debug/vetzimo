@@ -102,7 +102,8 @@ for(const picker of document.querySelectorAll("[data-region-picker]")){
 for(const button of document.querySelectorAll("[data-locate]")){
   button.addEventListener("click",()=>{
     const root=button.closest("[data-itinerary],form");
-    const status=button.closest("details")?.querySelector("[data-location-feedback]")||root.querySelector("[data-location-feedback]");
+    const box=button.closest(".visit-locate-box");
+    const status=(box||button.closest("details"))?.querySelector("[data-location-feedback]")||root.querySelector("[data-location-feedback]");
     if(!navigator.geolocation){status.textContent="Konumu elle girebilirsiniz.";return;}
     navigator.geolocation.getCurrentPosition(({coords})=>{
       root.querySelector("[name=latitude]").value=coords.latitude.toFixed(5);
@@ -110,7 +111,8 @@ for(const button of document.querySelectorAll("[data-locate]")){
       longitude.value=coords.longitude.toFixed(5);
       longitude.dispatchEvent(new Event("change",{bubbles:true}));
       status.textContent=root.matches("[data-itinerary]")?"Başlangıç konumu alındı.":"Konum alındı. Yazılı adresi ayrıca kontrol edin.";
-    },()=>{status.textContent="Konum alınamadı. Başlangıç noktasını veya koordinatları elle girebilirsiniz.";},{timeout:8000,maximumAge:0});
+      if(box){box.classList.add("is-set");box.classList.remove("is-error");const pin=box.querySelector("[name=pin_confirm]");if(pin)pin.checked=true;}
+    },()=>{status.textContent=box?"Konum alınamadı. Tarayıcı izin isterse “İzin ver”e dokunun; olmazsa enlem/boylamı elle girebilirsiniz.":"Konum alınamadı. Başlangıç noktasını veya koordinatları elle girebilirsiniz.";box?.classList.add("is-error");},{timeout:12000,maximumAge:0,enableHighAccuracy:true});
   });
 }
 for(const button of document.querySelectorAll("[data-copy]")){
