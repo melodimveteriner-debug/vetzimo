@@ -64,10 +64,37 @@ final class HomeVisit
 
     public function entitled(string $partner): bool
     {
-        $plan=$this->web->plan($partner);
-        $query=$this->web->query('SELECT plan_id,enabled FROM clinic_visit_package WHERE plan_id IN (?,?)',[$plan??'_default','_default']);
-        $rows=array_column($query->fetchAll(),'enabled','plan_id');
-        return (bool)($rows[$plan??'_default']??$rows['_default']??false);
+        return $this->planEntitled($this->web->plan($partner));
+    }
+
+    /**
+     * Paket yetkisi tek kaynaktan gelir: Merkez › Yazılım Paketleri'ndeki "Eve hizmet" özelliği (uygulama menüsü de
+     * aynı anahtara bakar). Özellik listesi olmayan eski paketlerde Evde Hizmet Paket Yetkileri kaydı, o da yoksa Varsayılan,
+     * o da yoksa açık.
+     */
+    public function planEntitled(?string $plan): bool
+    {
+        if ($plan!==null) {
+            try {
+                $caps=json_decode((string)$this->web->query('SELECT settings FROM clinic_package_settings WHERE plan_id=?',[$plan])->fetchColumn(),true)['capabilities']??null;
+                if (is_array($caps) && array_key_exists('homeVisit',$caps)) return $caps['homeVisit']===true;
+            } catch (\PDOException $error) {
+                if ($error->getCode()!=='42S02') throw $error;
+            }
+        }
+        $rows=array_column($this->web->query('SELECT plan_id,enabled FROM clinic_visit_package WHERE plan_id IN (?,?)',[$plan??'_default','_default'])->fetchAll(),'enabled','plan_id');
+        if ($plan!==null && isset($rows[$plan])) return (bool)$rows[$plan];
+        // Hiç kayıt yoksa uygulamadaki diğer paket özellikleri gibi açık sayılır (Yazılım Paketleri ekranı da işaretli gösterir).
+        return (bool)($rows['_default']??true);
+    }
+
+    /** Merkez › Evde Hizmet Paket Yetkileri değişince paketin "Eve hizmet" özelliğini de aynı değere çeker. */
+    public function syncPackageFlag(string $plan,bool $on): void
+    {
+        $settings=json_decode((string)$this->web->query('SELECT settings FROM clinic_package_settings WHERE plan_id=?',[$plan])->fetchColumn(),true);
+        if (!is_array($settings) || !is_array($settings['capabilities']??null)) return;
+        $settings['capabilities']['homeVisit']=$on;
+        $this->web->query('UPDATE clinic_package_settings SET settings=? WHERE plan_id=?',[json_encode($settings,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),$plan]);
     }
 
     /** Web sitesi Genel Ayarlar'daki tek düğme: Evde Hizmet'i ve web sitesinden (bağlı ortak siteler dahil) başvuruyu birlikte açar/kapatır. */

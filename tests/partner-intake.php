@@ -129,6 +129,14 @@ $admin->save($actor,$web->site($partner),['tab'=>'ayarlar','action'=>'save','ind
 [$st,$r]=$call('GET','/api/partner-intake/info',null,['now'=>$t2+1,'time'=>$t2+1]); ok($st===200 && $r['homeVisit']['enabled']===true,'Kutu açılınca evde hizmet geri gelmeli');
 $s=(new HomeVisit($db,$config))->settings($partner); ok($s['privacy']==='Aydınlatma metni' && $s['enabled'] && $s['public'],'Diğer evde hizmet ayarları korunmalı');
 $now=$t2+2;
+// Paket yetkisi: Yazılım Paketleri'ndeki "Eve hizmet" özelliği tek kaynak; özellik listesi olmayan eski pakette Evde Hizmet Paket Yetkileri kaydı
+$hv=new HomeVisit($db,$config); $db->exec("UPDATE clinic_visit_package SET enabled=0 WHERE plan_id='_default'");
+$db->prepare('INSERT INTO clinic_package_settings(plan_id,settings) VALUES (?,?),(?,?)')->execute(['pkt-acik','{"capabilities":{"homeVisit":true}}','pkt-kapali','{"capabilities":{"homeVisit":false}}']);
+ok($hv->planEntitled('pkt-acik') && !$hv->planEntitled('pkt-kapali') && !$hv->planEntitled('pkt-yok'),'Paket özelliğine göre yetki yanlış');
+$db->exec("INSERT INTO clinic_visit_package(plan_id,enabled) VALUES ('pkt-acik',0),('pkt-kapali',1)");
+ok($hv->planEntitled('pkt-acik') && !$hv->planEntitled('pkt-kapali'),'Paket özelliği (Yazılım Paketleri) tek kaynak olmalı');
+$db->exec("INSERT INTO clinic_visit_package(plan_id,enabled) VALUES ('pkt-yok',1)"); ok($hv->planEntitled('pkt-yok'),'Özellik listesi olmayan pakette eski kayıt geçerli olmalı');
+$db->exec("UPDATE clinic_visit_package SET enabled=1 WHERE plan_id='_default'");
 
 // Bayi sitesi yayından kalkarsa 503 (başvuru kaybolmaz; Melodim yeniden dener)
 $db->prepare("INSERT INTO clinic_web_site_control(partner_id,status) VALUES (?,'paused')")->execute([$partner]);

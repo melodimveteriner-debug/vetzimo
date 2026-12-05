@@ -75,6 +75,7 @@ fresh test_phone empty;    run phone-gateway.php env VETNET_TEST_DSN='mysql:host
 fresh test_permit empty;   run client-permit.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_permit' php tests/client-permit.php
 fresh test_edoc empty;     run edoc.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_edoc' php tests/edoc.php
 fresh test_pkg empty;      run package-features.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_pkg' php tests/package-features.php
+fresh test_pmx empty;      run package-matrix.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_pmx' php tests/package-matrix.php
 fresh test_saas empty;     run saas-payment.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_saas' php tests/saas-payment.php
 fresh test_agree empty;    run dealer-agreement.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_agree' php tests/dealer-agreement.php
 fresh test_alert empty;    run clinic-alerts.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_alert' php tests/clinic-alerts.php

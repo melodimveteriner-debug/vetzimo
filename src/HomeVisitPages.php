@@ -567,12 +567,14 @@ final class HomeVisitPages
             if (!isset($plans[$plan])) throw new RuntimeException('Paket bulunamadı.',422);
             $this->visits->web->query('INSERT INTO clinic_visit_package(plan_id,enabled) VALUES(?,?) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled)',
                 [$plan,($_POST['enabled']??'')==='yes'?1:0]);
+            // Paketin "Eve hizmet" özelliği de aynı değere çekilir; iki ekran hiçbir zaman farklı şey söylemez.
+            if ($plan!=='_default') $this->visits->syncPackageFlag($plan,($_POST['enabled']??'')==='yes');
             (new Center($this->db,$this->visits->config))->audit($owner['account_id'],'home_visit.package',$plan);
             self::redirect('/yonetim/evde-hizmet?saved=1');
         }
         $html=(($_GET['saved']??'')==='1'?'<p class="visit-success" role="status">Paket yetkisi kaydedildi.</p>':'').
             '<p>Paket yetkisi açık olan klinikler Evde Hizmet Ayarları bölümünden web başvurularını açabilir.</p>';
-        foreach ($plans as $id=>$label) $html.=self::form(self::hidden('plan',$id).self::box('enabled',$label,(bool)($current[$id]??$current['_default']??false)));
+        foreach ($plans as $id=>$label) $html.=self::form(self::hidden('plan',$id).self::box('enabled',$label,$id==='_default'?(bool)($current['_default']??true):$this->visits->planEntitled((string)$id)));
         self::page('Evde Hizmet Paket Yetkileri','/yonetim',$html);
     }
 
