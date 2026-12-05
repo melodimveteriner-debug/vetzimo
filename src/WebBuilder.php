@@ -35,6 +35,12 @@ final class WebBuilder
 
     public function __construct(private readonly PDO $db, private readonly array $config) {}
 
+    /** Evde Hizmet ayarları (web sitesi Genel Ayarlar'daki aç/kapa düğmesi için). */
+    public function visits(): HomeVisit
+    {
+        return new HomeVisit($this->db, $this->config);
+    }
+
     private array $branchLists = [];
 
     /** Kliniğin "Yasal Metinler" sayfasının tam adresi (site alt alanında kullanılır; kendi alan adındaki sitelerde de VetZimo adresine gider). */

@@ -70,6 +70,15 @@ final class HomeVisit
         return (bool)($rows[$plan??'_default']??$rows['_default']??false);
     }
 
+    /** Web sitesi Genel Ayarlar'daki tek düğme: Evde Hizmet'i ve web sitesinden (bağlı ortak siteler dahil) başvuruyu birlikte açar/kapatır. */
+    public function setWebsite(string $partner,bool $on): void
+    {
+        $s=$this->settings($partner);
+        $s['enabled']=$on; $s['public']=$on;
+        $this->web->query('INSERT INTO clinic_visit_settings(partner_id,settings) VALUES(?,?) ON DUPLICATE KEY UPDATE settings=VALUES(settings)',
+            [$partner,WebBuilder::json($s)]);
+    }
+
     public function publicationIssue(string $partner,array $settings): ?string
     {
         if (!$settings['enabled']) return 'Evde Hizmet etkin seçeneğini açın.';

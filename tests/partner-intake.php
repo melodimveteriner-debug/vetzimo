@@ -118,6 +118,18 @@ ok($blocked,'Çok sayıda hatalı imza IP başına 429 ile durdurulmalı');
 // Geçerli istek aynı IP'de hatalı denemelerden etkilenmez; dakikalık sınır
 $over=false; for ($i=0;$i<70;$i++) { [$st]=$call('GET','/api/partner-intake/info',null,['ip'=>'198.51.100.77']); if ($st===429) { $over=true; break; } }
 ok($over,'Dakikalık istek sınırı çalışmalı');
+// Web sitesi Genel Ayarlar › "Evde hizmet başvurusunu aç": kapatınca bağlı sitede evde hizmet kapanır, açınca geri gelir (randevu etkilenmez)
+$web=new VetNet\Cpanel\WebBuilder($db,$config); $admin=new VetNet\Cpanel\WebBuilderAdmin($web);
+$html=(new ReflectionMethod($admin,'panel'))->invoke($admin,$actor,$web->site($partner),$web->site($partner)?VetNet\Cpanel\WebBuilder::decode((string)$web->site($partner)['draft']):[],'ayarlar',[],'',[]);
+ok(str_contains($html,'name="homeVisit" value="yes" checked'),'Genel Ayarlar evde hizmet kutusu işaretli görünmeli');
+$t2=$now+400;
+$admin->save($actor,$web->site($partner),['tab'=>'ayarlar','action'=>'save','index'=>'yes','revision'=>(string)$web->site($partner)['revision']],[]);
+[$st,$r]=$call('GET','/api/partner-intake/info',null,['now'=>$t2,'time'=>$t2]); ok($st===200 && $r['homeVisit']['enabled']===false && $r['appointment']['enabled']===true,'Kutu kapatılınca evde hizmet kapanmalı: '.json_encode([$st,$r['homeVisit']??null]));
+$admin->save($actor,$web->site($partner),['tab'=>'ayarlar','action'=>'save','index'=>'yes','homeVisit'=>'yes','revision'=>(string)$web->site($partner)['revision']],[]);
+[$st,$r]=$call('GET','/api/partner-intake/info',null,['now'=>$t2+1,'time'=>$t2+1]); ok($st===200 && $r['homeVisit']['enabled']===true,'Kutu açılınca evde hizmet geri gelmeli');
+$s=(new HomeVisit($db,$config))->settings($partner); ok($s['privacy']==='Aydınlatma metni' && $s['enabled'] && $s['public'],'Diğer evde hizmet ayarları korunmalı');
+$now=$t2+2;
+
 // Bayi sitesi yayından kalkarsa 503 (başvuru kaybolmaz; Melodim yeniden dener)
 $db->prepare("INSERT INTO clinic_web_site_control(partner_id,status) VALUES (?,'paused')")->execute([$partner]);
 [$st,$r]=$call('GET','/api/partner-intake/info',null,['now'=>$now+120,'time'=>$now+120]); ok($st===503 && ($r['permanent']??true)===false,'Yayında olmayan site 503 (geçici) vermeli: '.json_encode([$st,$r]));

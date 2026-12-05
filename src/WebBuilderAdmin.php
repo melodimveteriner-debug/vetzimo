@@ -286,6 +286,11 @@ final class WebBuilderAdmin
                 'contactPrivacy'=>WebBuilder::text($post['privacy']??'',24000),'contactMail'=>self::selected($post['contactMail']??null),'redirects'=>[],
                 'assistant'=>self::selected($post['assistant']??null),'assistantNote'=>WebBuilder::text($post['assistantNote']??'',3000)];
             if ($draft['settings']['contact'] && !$draft['settings']['contactPrivacy']) throw new RuntimeException('İletişim formu için aydınlatma metni gerekli.',422);
+            // Evde Hizmet başvurusu: Evde Hizmet ayarlarındaki "etkin" ve "web sitesinde başvuru aç" ile aynı kayıt (tek kaynak).
+            $visits=$this->web->visits();
+            $visitOn=self::selected($post['homeVisit']??null);
+            try { if ($visitOn!==$this->homeVisitOn($visits,(string)$site['partner_id'])) $visits->setWebsite((string)$site['partner_id'],$visitOn); }
+            catch (\PDOException $error) { if ($error->getCode()!=='42S02') throw $error; }
             foreach (preg_split('/\R/',WebBuilder::text($post['redirects']??'',5000),-1,PREG_SPLIT_NO_EMPTY) as $line) {
                 if (!preg_match('~\A([a-z0-9-]{1,63})\s+([a-z0-9-]{1,63})\z~D',trim($line),$m) ||
                     isset(WebBuilder::PAGES[$m[1]]) || !isset(WebBuilder::PAGES[$m[2]])) throw new RuntimeException('Yönlendirme örneği: eski-hakkimizda hakkimizda',422);
@@ -317,6 +322,28 @@ final class WebBuilderAdmin
             '"><input type="hidden" name="revision" value="'.(int)($site['revision']??0).'">'.$fields.
             '<div class="controls wide">'.$actions.'</div></form>';
     }
+    private function homeVisitOn(HomeVisit $visits,string $partner): bool
+    {
+        $s=$visits->settings($partner);
+        return !empty($s['enabled']) && !empty($s['public']);
+    }
+
+    /** Genel Ayarlar: Evde Hizmet başvurusu aç/kapa + yayında değilse nedeni. */
+    private function homeVisitBox(string $partner): string
+    {
+        try {
+            $visits=$this->web->visits();
+            $settings=$visits->settings($partner);
+            $on=!empty($settings['enabled']) && !empty($settings['public']);
+            $issue=$on?$visits->publicationIssue($partner,$settings):null;
+        } catch (\PDOException $error) {
+            if ($error->getCode()!=='42S02') throw $error;
+            $on=false; $issue=null;
+        }
+        return self::check('homeVisit','Evde hizmet başvurusunu aç (bu web sitesi ve bağlı klinik siteleri)',$on).
+            '<p class="wide hint">'.($on&&$issue===null?'Evde hizmet başvuru formu yayında.':($on?'<b>Başvuru formu henüz yayında değil:</b> '.self::e($issue).' <span>Evde Hizmet › Ayarlar</span>':'Kapalıyken web sitelerindeki evde hizmet formu “şu an kullanılamıyor” gösterir.')).'</p>';
+    }
+
     public static function check(string $name,string $label,bool $checked): string
     {
         return '<label class="check"><input type="checkbox" name="'.self::e($name).'" value="yes"'.($checked?' checked':'').'>'.self::e($label).'</label>';
@@ -513,6 +540,7 @@ final class WebBuilderAdmin
         return $this->form($tab,$site,self::check('index','Yayınlanan site arama motorlarına açık',$d['settings']['index']??true).
             self::check('contact','İletişim formunu aç',$d['settings']['contact']??false).
             self::check('contactMail','Yeni iletişim mesajı için bayi yöneticisine e-posta gönder',$d['settings']['contactMail']??false).
+            $this->homeVisitBox((string)$site['partner_id']).
             self::check('assistant','Sitede ziyaretçi asistanını göster (saatler, adres, hizmetler, randevu ve acil durum yönlendirmesi)',$d['settings']['assistant']??true).
             self::fields(['privacy'=>'İletişim formu aydınlatma metni','redirects'=>'Yönlendirmeler (eski-ad yeni-ad)','assistantNote'=>'Asistanın paylaşabileceği ek bilgiler (ör. muayene ücreti, kampanyalar, otopark)'],['privacy'=>$d['settings']['contactPrivacy']??'','redirects'=>implode("\n",$redirects),'assistantNote'=>$d['settings']['assistantNote']??'']));
     }
