@@ -1,10 +1,12 @@
 // VetZimo masaüstü: merkezi VetZimo sistemini güvenli bir pencerede açar; bildirimler işletim sistemine,
 // okunmamış sayısı simgeye (macOS/Linux rozeti, Windows görev çubuğu kaplaması ve tepsi) yansır.
-const {app, BrowserWindow, Notification, Tray, Menu, shell, ipcMain, nativeImage, session, systemPreferences, clipboard} = require("electron");
+const {app, BrowserWindow, Notification, Tray, Menu, shell, ipcMain, nativeImage, session, systemPreferences, clipboard, dialog} = require("electron");
+const updater = require("./updater");
+const fs = require("node:fs");
 const path = require("node:path");
 const SERVER = (process.env.VZ_SERVER || "https://vetzimo.com").replace(/\/$/, "");
 const ORIGIN = new URL(SERVER).origin;
-let win = null, tray = null, unread = 0;
+let win = null, tray = null, unread = 0, forcedReload = false;
 const icon = nativeImage.createFromPath(path.join(__dirname, "build", "icon.png"));
 
 // Yalnız yerel test sunucusu için (VZ_INSECURE_LOCAL=1 ve localhost adresi): kendinden imzalı sertifika kabul edilir.
@@ -58,6 +60,23 @@ function createWindow() {
   // Faredeki geri/ileri tuşları (Windows/Linux) ve macOS üç parmak kaydırma.
   win.on("app-command", (_e, cmd) => { const nav = win.webContents.navigationHistory; if (cmd === "browser-backward" && nav.canGoBack()) nav.goBack(); if (cmd === "browser-forward" && nav.canGoForward()) nav.goForward(); });
   win.on("swipe", (_e, dir) => { const nav = win.webContents.navigationHistory; if (dir === "right" && nav.canGoBack()) nav.goBack(); if (dir === "left" && nav.canGoForward()) nav.goForward(); });
+  // Sayfada bul: sonuç sayısı web sayfasındaki arama çubuğuna iletilir.
+  win.webContents.on("found-in-page", (_e, r) => win.webContents.send("vz-find-result", {active: r.activeMatchOrdinal, total: r.matches}));
+  // Çökme / donma kurtarma: sayfa çökerse veya yanıt vermezse kullanıcıya yeniden yükleme seçeneği sunulur.
+  win.webContents.on("render-process-gone", async (_e, d) => {
+    if (d.reason === "clean-exit") return;
+    if (forcedReload) { forcedReload = false; win.webContents.reload(); return; }
+    const r = await dialog.showMessageBox(win, {type: "error", title: "VetZimo", message: "Sayfa beklenmedik şekilde kapandı.",
+      detail: "Kaydedilmemiş bir form varsa yeniden yükledikten sonra kontrol edin. Kayıtlı verileriniz sunucuda güvendedir.", buttons: ["Yeniden yükle", "Kapat"], defaultId: 0, cancelId: 1});
+    if (r.response === 0) win.webContents.reload(); else { app.isQuitting = true; app.quit(); }
+  });
+  let hangAsk = null;
+  win.on("unresponsive", () => {
+    if (hangAsk) return;
+    hangAsk = dialog.showMessageBox(win, {type: "warning", title: "VetZimo", message: "VetZimo yanıt vermiyor.",
+      detail: "Büyük bir liste veya rapor hazırlanıyor olabilir. Biraz bekleyebilir ya da sayfayı yeniden yükleyebilirsiniz.", buttons: ["Bekle", "Yeniden yükle"], defaultId: 0, cancelId: 0})
+      .then(r => { if (r.response === 1) { forcedReload = true; win.webContents.forcefullyCrashRenderer(); } }).finally(() => { hangAsk = null; });
+  });
   win.on("close", e => { if (!app.isQuitting && process.platform !== "linux") { e.preventDefault(); win.hide(); } });
 }
 
@@ -68,6 +87,7 @@ function updateTray() {
     {label: unread ? `${unread} okunmamış bildirim` : "Okunmamış bildirim yok", click: () => openHref("/clinic#bildirimler")},
     {type: "separator"},
     {label: "VetZimo'yu aç", click: () => { win.show(); win.focus(); }},
+    ...(updater.isReady() ? [{label: `Güncelle (${updater.version()}) ve yeniden başlat`, click: () => { updater.install(true); app.isQuitting = true; app.quit(); }}] : []),
     {label: "Oturum açılınca başlat", type: "checkbox", checked: app.getLoginItemSettings().openAtLogin, click: m => app.setLoginItemSettings({openAtLogin: m.checked})},
     {type: "separator"},
     {label: "Çıkış", click: () => { app.isQuitting = true; app.quit(); }},
@@ -95,6 +115,25 @@ ipcMain.handle("vz-badge", (_e, count) => {
   updateTray();
   return true;
 });
+// Sayfada bul (Ctrl+F)
+ipcMain.handle("vz-find", (_e, text, opts) => { const t = String(text || "").slice(0, 200); if (!t) { win.webContents.stopFindInPage("clearSelection"); return 0; } return win.webContents.findInPage(t, {forward: opts?.forward !== false, findNext: !!opts?.next}); });
+ipcMain.handle("vz-find-stop", () => { win.webContents.stopFindInPage("keepSelection"); return true; });
+// Yazdır ve PDF olarak kaydet
+function printPage() { win.webContents.print({silent: false, printBackground: true}, () => {}); }
+async function savePdf() {
+  const name = (win.webContents.getTitle() || "VetZimo").replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 80) || "VetZimo";
+  const r = await dialog.showSaveDialog(win, {title: "PDF olarak kaydet", defaultPath: path.join(app.getPath("documents"), name + ".pdf"), filters: [{name: "PDF", extensions: ["pdf"]}]});
+  if (r.canceled || !r.filePath) return false;
+  const data = await win.webContents.printToPDF({printBackground: true, pageSize: "A4", margins: {marginType: "default"}});
+  fs.writeFileSync(r.filePath, data);
+  shell.showItemInFolder(r.filePath);
+  return true;
+}
+ipcMain.handle("vz-print", (_e, pdf) => pdf ? savePdf() : (printPage(), true));
+// Otomatik güncelleme
+updater.onState(st => { if (win && !win.isDestroyed()) win.webContents.send("vz-update", st); if (st.state === "ready") updateTray(); });
+ipcMain.handle("vz-update-state", () => updater.isReady() ? {state: "ready", version: updater.version()} : null);
+ipcMain.handle("vz-update-install", () => { if (!updater.install(true)) return false; app.isQuitting = true; app.quit(); return true; });
 ipcMain.handle("vz-touchid", async (_e, reason) => {
   if (process.platform !== "darwin" || !systemPreferences.canPromptTouchID()) return false;
   await systemPreferences.promptTouchID(String(reason || "VetZimo"));
@@ -110,6 +149,9 @@ app.whenReady().then(() => {
     cb(ok);
   });
   createWindow();
+  // Açılıştan 20 sn sonra ve 6 saatte bir yeni sürüm denetlenir; indirme arka planda yapılır.
+  setTimeout(() => updater.check(SERVER), 20000);
+  setInterval(() => updater.check(SERVER), 6 * 3600 * 1000);
   tray = new Tray(icon.resize({width: 18, height: 18}));
   tray.on("click", () => { win.isVisible() ? win.focus() : win.show(); });
   updateTray();
@@ -119,12 +161,21 @@ app.whenReady().then(() => {
       {label: "Geri", accelerator: process.platform === "darwin" ? "Cmd+[" : "Alt+Left", click: () => { const n = win.webContents.navigationHistory; if (n.canGoBack()) n.goBack(); }},
       {label: "İleri", accelerator: process.platform === "darwin" ? "Cmd+]" : "Alt+Right", click: () => { const n = win.webContents.navigationHistory; if (n.canGoForward()) n.goForward(); }},
       {label: "Ana sayfa", accelerator: "Alt+Home", click: () => win.loadURL(SERVER + "/app")}]},
-    {label: "Dosya", submenu: [{label: "Yenile", accelerator: "CmdOrCtrl+R", click: () => win.reload()}, {type: "separator"}, {role: "quit", label: "Çıkış"}]},
-    {label: "Düzen", submenu: [{role: "undo", label: "Geri al"}, {role: "redo", label: "Yinele"}, {type: "separator"}, {role: "cut", label: "Kes"}, {role: "copy", label: "Kopyala"}, {role: "paste", label: "Yapıştır"}, {role: "selectAll", label: "Tümünü seç"}]},
+    {label: "Dosya", submenu: [{label: "Yenile", accelerator: "CmdOrCtrl+R", click: () => win.reload()}, {type: "separator"},
+      {label: "Yazdır…", accelerator: "CmdOrCtrl+P", click: printPage},
+      {label: "PDF olarak kaydet…", accelerator: "CmdOrCtrl+Shift+P", click: () => savePdf().catch(() => {})},
+      {type: "separator"}, {role: "quit", label: "Çıkış"}]},
+    {label: "Düzen", submenu: [{role: "undo", label: "Geri al"}, {role: "redo", label: "Yinele"}, {type: "separator"}, {role: "cut", label: "Kes"}, {role: "copy", label: "Kopyala"}, {role: "paste", label: "Yapıştır"}, {role: "selectAll", label: "Tümünü seç"}, {type: "separator"},
+      {label: "Sayfada bul…", accelerator: "CmdOrCtrl+F", click: () => win.webContents.send("vz-find-open")}]},
     {label: "Görünüm", submenu: [{role: "zoomIn", label: "Yakınlaştır"}, {role: "zoomOut", label: "Uzaklaştır"}, {role: "resetZoom", label: "Gerçek boyut"}, {role: "togglefullscreen", label: "Tam ekran"}]},
-    {label: "Yardım", submenu: [{label: "VetZimo destek", click: () => shell.openExternal(SERVER + "/platform/iletisim")}, {label: "Gizlilik", click: () => shell.openExternal(SERVER + "/platform/gizlilik")}]},
+    {label: "Yardım", submenu: [{label: "VetZimo destek", click: () => shell.openExternal(SERVER + "/platform/iletisim")}, {label: "Gizlilik", click: () => shell.openExternal(SERVER + "/platform/gizlilik")},
+      {type: "separator"}, {label: "Güncellemeleri denetle", click: async () => {
+        const r = updater.isReady() ? true : await updater.check(SERVER);
+        if (r) { const a = await dialog.showMessageBox(win, {type: "info", title: "VetZimo", message: `VetZimo ${updater.version()} kurulmaya hazır.`, buttons: ["Yeniden başlat ve güncelle", "Sonra"], defaultId: 0, cancelId: 1}); if (a.response === 0) { updater.install(true); app.isQuitting = true; app.quit(); } }
+        else dialog.showMessageBox(win, {type: "info", title: "VetZimo", message: `VetZimo ${app.getVersion()} güncel.`, buttons: ["Tamam"]});
+      }}]},
   ]));
 });
 app.on("activate", () => { if (win) win.show(); });
-app.on("before-quit", () => { app.isQuitting = true; });
+app.on("before-quit", () => { app.isQuitting = true; if (updater.isReady() && process.platform === "win32") updater.install(false); });
 app.on("window-all-closed", () => { if (process.platform === "linux") app.quit(); });

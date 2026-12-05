@@ -1,7 +1,7 @@
 {
   "name": "vetzimo-desktop",
   "productName": "VetZimo",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "VetZimo masaüstü uygulaması (Windows, macOS, Linux). Merkezi VetZimo sistemine bağlanır; işletim sistemi bildirimleri, simge rozeti, tepsi simgesi ve Touch ID desteği.",
   "main": "main.js",
   "author": {
@@ -29,6 +29,7 @@
     "copyright": "© VetZimo",
     "files": [
       "main.js",
+      "updater.js",
       "preload.js",
       "offline.html",
       "build/icon.png"

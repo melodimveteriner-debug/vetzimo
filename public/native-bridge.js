@@ -215,7 +215,25 @@ export const biometricOn = () => store.get("bio") === "1";
 
 // ── Sürüm denetimi (mağaza ve masaüstü uygulamaları)
 async function checkRelease() {
-  if (!native && !desktop) return;
+  if ((!native && !desktop) || desktop?.autoUpdate) return;
+  // Otomatik güncelleyicisi olmayan eski masaüstü sürümleri (1.0.x): indirme merkezindeki sürümle karşılaştırılır.
+  if (desktop) {
+    try {
+      const files = (await (await fetch("/download/manifest.json", {credentials: "same-origin", cache: "no-store"})).json()).files || {};
+      const key = platform === "windows" ? "windows" : platform === "linux" ? "linux" : (/arm|aarch/i.test(navigator.userAgent) ? "macos-arm64" : "macos-x64");
+      const f = files[key] || (platform === "macos" ? files["macos-arm64"] : null);
+      const cmp = (a, b) => { const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
+      if (f?.version && cmp(f.version, desktop.version || "0") > 0) {
+        const bar = document.createElement("div"); bar.className = "vz-update";
+        bar.innerHTML = "<span></span><a target='_blank' rel='noopener'></a><button type='button' aria-label='Kapat'>×</button>";
+        bar.querySelector("span").textContent = tr("Yeni VetZimo sürümü hazır") + " (" + f.version + ")";
+        const a = bar.querySelector("a"); a.textContent = tr("Güncelle"); a.href = f.url;
+        bar.querySelector("button").addEventListener("click", () => bar.remove());
+        document.body.append(bar);
+      }
+    } catch {}
+    return;
+  }
   let build = 0;
   try { build = native ? Number((await P("App").getInfo()).build) : Number(desktop.build || 0); } catch {}
   try {
@@ -266,8 +284,8 @@ function appNav() {
   nav.className = "vz-appnav"; nav.setAttribute("role", "group"); nav.setAttribute("aria-label", tr("Gezinme"));
   const mk = (cls, label, svg, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = cls; b.title = label; b.setAttribute("aria-label", label);
     b.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="${svg}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`; b.addEventListener("click", fn); return b; };
-  const back = mk("vz-appnav-back", tr("Geri"), "M15 5l-7 7 7 7", () => history.back());
-  const fwd = mk("vz-appnav-fwd", tr("İleri"), "M9 5l7 7-7 7", () => history.forward());
+  const back = mk("vz-appnav-back", tr("Geri"), "M15 5l-7 7 7 7", () => goBack());
+  const fwd = mk("vz-appnav-fwd", tr("İleri"), "M9 5l7 7-7 7", () => goForward());
   nav.append(back, fwd);
   const sync = () => { const n = window.navigation; if (n && "canGoBack" in n) { back.disabled = !n.canGoBack; fwd.disabled = !n.canGoForward; } else back.disabled = history.length < 2; };
   window.navigation?.addEventListener?.("navigatesuccess", () => setTimeout(sync)); addEventListener("hashchange", () => setTimeout(sync)); addEventListener("popstate", () => setTimeout(sync));
@@ -298,9 +316,9 @@ function contextMenu() {
       b.addEventListener("click", async () => { close(); saved?.focus?.(); try { await fn(); } catch {} }); menu.append(b); };
     const sep = () => menu.append(Object.assign(document.createElement("hr"), {}));
     const n = window.navigation;
-    item("Geri", "Alt+←", () => history.back(), n && "canGoBack" in n ? n.canGoBack : true);
-    item("İleri", "Alt+→", () => history.forward(), n && "canGoForward" in n ? n.canGoForward : true);
-    item("Yenile", "Ctrl+R", () => location.reload());
+    item("Geri", "Alt+←", () => goBack(), n && "canGoBack" in n ? n.canGoBack : true);
+    item("İleri", "Alt+→", () => goForward(), n && "canGoForward" in n ? n.canGoForward : true);
+    item("Yenile", "Ctrl+R", () => { if (confirmLeave()) { dirty.clear(); location.reload(); } });
     sep();
     if (edit) item("Kes", "Ctrl+X", () => document.execCommand("cut"), !!text);
     item("Kopyala", "Ctrl+C", () => document.execCommand("copy") || navigator.clipboard?.writeText(text), !!text);
@@ -329,13 +347,153 @@ function toast(text) {
 // Alt+← / Alt+→ ve faredeki geri/ileri tuşları (eski masaüstü sürümünde de çalışır).
 function navKeys() {
   if (!appWindow) return;
-  addEventListener("keydown", e => { if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); e.key === "ArrowLeft" ? history.back() : history.forward(); } });
-  addEventListener("mouseup", e => { if (e.button === 3) { e.preventDefault(); history.back(); } else if (e.button === 4) { e.preventDefault(); history.forward(); } });
+  addEventListener("keydown", e => { if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); e.key === "ArrowLeft" ? goBack() : goForward(); } });
+  addEventListener("mouseup", e => { if (e.button === 3) { e.preventDefault(); goBack(); } else if (e.button === 4) { e.preventDefault(); goForward(); } });
+}
+
+// ── Kaydedilmemiş değişiklik uyarısı (tüm cihazlar): kullanıcı bir formda değişiklik yapıp kaydetmeden
+// Geri, menüden başka sayfa, Vazgeç/Kapat, yenileme veya pencereyi kapatma yaparsa onay istenir.
+// Kaydet düğmesi olmayan (anında kaydeden) formlar, arama kutuları ve giriş/şifre formları izlenmez.
+const dirty = new Set();
+const guardable = f => f && f.tagName === "FORM" && f.getAttribute("role") !== "search" && !f.hasAttribute("data-vz-noguard") && f.method !== "dialog"
+  && !(f.querySelector("input[type=password]") && f.querySelectorAll("input:not([type=hidden]),textarea,select").length <= 4) && !f.closest("header,.topbar") && !!f.querySelector("button[type=submit],button:not([type]),input[type=submit]");
+function dirtyNow() {
+  for (const f of dirty) if (!f.isConnected || f.closest("[hidden]")) dirty.delete(f);
+  return dirty.size > 0;
+}
+export function confirmLeave() {
+  if (!dirtyNow()) return true;
+  if (!confirm(tr("Kaydedilmemiş değişiklikler var. Kaydetmeden çıkmak istiyor musunuz?"))) return false;
+  dirty.clear();
+  return true;
+}
+function unsavedGuard() {
+  const mark = e => {
+    if (!e.isTrusted) return;
+    const t = e.target, f = t?.form || t?.closest?.("form");
+    if (!guardable(f) || /^(search|hidden|button|submit)$/.test(t.type || "") || t.closest?.("[data-vz-noguard]")) return;
+    dirty.add(f);
+  };
+  addEventListener("input", mark, true); addEventListener("change", mark, true);
+  addEventListener("submit", e => dirty.delete(e.target), true);
+  addEventListener("reset", e => dirty.delete(e.target), true);
+  // Vazgeç / Kapat düğmeleri
+  addEventListener("click", e => {
+    const b = e.target.closest?.("[data-close],[data-cancel],.dialog-close");
+    if (!b) return;
+    const f = b.closest("form") || b.closest("section,dialog")?.querySelector("form");
+    if (!f || !dirty.has(f)) return;
+    if (confirm(tr("Kaydedilmemiş değişiklikler var. Kaydetmeden çıkmak istiyor musunuz?"))) dirty.delete(f);
+    else { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+  // Pencere kapatma / yenileme
+  addEventListener("beforeunload", e => { if (dirtyNow()) { e.preventDefault(); e.returnValue = ""; } });
+  // Uygulama içi gezinme (menü, Geri/İleri, adres değişimi): Navigation API destekleyen cihazlarda iptal edilebilir.
+  window.navigation?.addEventListener?.("navigate", e => {
+    if (!e.cancelable || e.navigationType === "reload" || !dirtyNow()) return;
+    if (e.hashChange && e.navigationType === "replace") return;
+    if (!confirmLeave()) e.preventDefault();
+  });
+  new MutationObserver(() => { if (dirty.size) dirtyNow(); }).observe(document.documentElement, {childList: true, subtree: true});
+}
+const goBack = () => { if (confirmLeave()) history.back(); };
+const goForward = () => { if (confirmLeave()) history.forward(); };
+
+// ── Masaüstü: sayfada bul (Ctrl+F)
+function findBar() {
+  if (!desktop?.find || !desktop.onFindOpen) return;
+  let bar = null, input = null, count = null;
+  const close = () => { desktop.stopFind(); bar?.remove(); bar = null; };
+  const run = (forward = true, next = false) => { const t = input.value.trim(); if (!t) { count.textContent = ""; desktop.find(""); return; } desktop.find(t, {forward, next}); };
+  const open = () => {
+    if (bar) { input.focus(); input.select(); return; }
+    bar = document.createElement("div"); bar.className = "vz-find"; bar.setAttribute("role", "search");
+    bar.innerHTML = '<input type="search" data-vz-noguard><span class="vz-find-count" aria-live="polite"></span><button type="button" data-d="prev">↑</button><button type="button" data-d="next">↓</button><button type="button" data-d="close">×</button>';
+    input = bar.querySelector("input"); count = bar.querySelector(".vz-find-count");
+    input.placeholder = tr("Sayfada bul"); input.setAttribute("aria-label", tr("Sayfada bul"));
+    const [p, n, c] = bar.querySelectorAll("button");
+    p.title = p.ariaLabel = tr("Önceki"); n.title = n.ariaLabel = tr("Sonraki"); c.title = c.ariaLabel = tr("Kapat");
+    let timer = 0;
+    input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => run(true, false), 150); });
+    input.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); run(!e.shiftKey, true); } else if (e.key === "Escape") { e.preventDefault(); close(); } });
+    p.addEventListener("click", () => run(false, true)); n.addEventListener("click", () => run(true, true)); c.addEventListener("click", close);
+    document.body.append(bar); input.focus();
+  };
+  desktop.onFindOpen(open);
+  desktop.onFindResult?.(r => { if (count) count.textContent = r.total ? `${r.active}/${r.total}` : tr("Sonuç yok"); });
+  addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "f") { e.preventDefault(); open(); } else if (e.key === "Escape" && bar && !bar.contains(document.activeElement)) close(); });
+}
+
+// ── Masaüstü: otomatik güncelleme (indirme arka planda; hazır olunca şerit)
+function desktopUpdates() {
+  if (!desktop?.autoUpdate) return;
+  let bar = null;
+  const show = st => {
+    if (st?.state !== "ready") return;
+    bar?.remove();
+    bar = document.createElement("div"); bar.className = "vz-update";
+    bar.innerHTML = "<span></span><a href='#' role='button'></a><button type='button'>×</button>";
+    bar.querySelector("span").textContent = tr("VetZimo güncellemesi hazır") + " (" + st.version + ")";
+    const a = bar.querySelector("a"); a.textContent = tr("Yeniden başlat ve güncelle");
+    a.addEventListener("click", e => { e.preventDefault(); if (confirmLeave()) desktop.installUpdate(); });
+    const x = bar.querySelector("button"); x.setAttribute("aria-label", tr("Kapat")); x.title = tr("Sonra (kapatırken kurulur)");
+    x.addEventListener("click", () => bar.remove());
+    document.body.append(bar);
+  };
+  desktop.onUpdate?.(show);
+  desktop.updateState?.().then(show).catch(() => {});
+}
+
+// ── Mobil / tablet uygulaması: yukarıdan çekerek yenileme
+const touchApp = appWindow && !desktop && matchMedia("(pointer: coarse)").matches;
+const blocked = el => !!el?.closest?.("canvas,input,textarea,select,[contenteditable=true],dialog[open],.leaflet-container,.maplibregl-map,[data-no-ptr],.vz-lock,.signature-pad,.sig-pad");
+const scrolledParent = el => { for (let n = el; n && n !== document.body; n = n.parentElement) { if (n.scrollTop > 0 && /(auto|scroll)/.test(getComputedStyle(n).overflowY)) return true; } return false; };
+function pullToRefresh() {
+  if (!touchApp) return;
+  document.documentElement.style.overscrollBehaviorY = "contain";
+  let y0 = null, x0 = 0, dy = 0, ind = null;
+  const reset = () => { y0 = null; dy = 0; if (ind) { ind.style.transform = "translate(-50%,-60px)"; ind.style.opacity = "0"; } };
+  addEventListener("touchstart", e => {
+    if (e.touches.length !== 1 || scrollY > 0 || blocked(e.target) || scrolledParent(e.target) || document.querySelector(".vz-lock")) { y0 = null; return; }
+    y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; dy = 0;
+  }, {passive: true});
+  addEventListener("touchmove", e => {
+    if (y0 === null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy < 0 || Math.abs(e.touches[0].clientX - x0) > dy) { if (dy < -10) reset(); return; }
+    if (!ind) { ind = document.createElement("div"); ind.className = "vz-ptr"; ind.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'; document.body.append(ind); }
+    const d = Math.min(dy * 0.5, 90);
+    ind.style.opacity = String(Math.min(1, d / 50)); ind.style.transform = `translate(-50%,${d - 50}px) rotate(${d * 4}deg)`;
+    ind.classList.toggle("ready", d >= 70);
+  }, {passive: true});
+  addEventListener("touchend", () => {
+    if (y0 !== null && dy * 0.5 >= 70 && confirmLeave()) { ind?.classList.add("spin"); dirty.clear(); setTimeout(() => location.reload(), 120); return; }
+    reset();
+  }, {passive: true});
+  addEventListener("touchcancel", reset, {passive: true});
+}
+
+// ── Mobil / tablet: ekranın sol kenarından sağa kaydırınca geri (Android'de sistemin kendi geri hareketi kullanılır)
+function edgeSwipeBack() {
+  const android = platform === "android" || /Android/i.test(navigator.userAgent);
+  if (!touchApp || android) return;
+  let x0 = null, y0 = 0, chip = null;
+  addEventListener("touchstart", e => { const t = e.touches[0]; x0 = e.touches.length === 1 && t.clientX <= 22 && !blocked(e.target) ? t.clientX : null; y0 = t.clientY; }, {passive: true});
+  addEventListener("touchmove", e => {
+    if (x0 === null) return;
+    const dx = e.touches[0].clientX - x0, dy = Math.abs(e.touches[0].clientY - y0);
+    if (dy > 50) { x0 = null; chip?.remove(); chip = null; return; }
+    if (!chip) { chip = document.createElement("div"); chip.className = "vz-swipe-back"; chip.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'; chip.style.top = (y0 - 22) + "px"; document.body.append(chip); }
+    const d = Math.max(0, Math.min(dx, 110));
+    chip.style.transform = `translateX(${d - 48}px)`; chip.classList.toggle("ready", d >= 80);
+  }, {passive: true});
+  const end = () => { const go = chip?.classList.contains("ready"); chip?.remove(); chip = null; x0 = null; if (go) goBack(); };
+  addEventListener("touchend", end, {passive: true}); addEventListener("touchcancel", () => { chip?.remove(); chip = null; x0 = null; }, {passive: true});
 }
 
 async function init() {
-  const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "/native-bridge.css?v=3"; document.head.append(css);
-  appNav(); contextMenu(); navKeys();
+  const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "/native-bridge.css?v=4"; document.head.append(css);
+  appNav(); contextMenu(); navKeys(); unsavedGuard(); findBar(); desktopUpdates(); pullToRefresh(); edgeSwipeBack();
   if (!native && !desktop && "serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("/vetzimo-sw.js", {scope: "/", updateViaCache: "none"}).catch(() => {});
   offlineBanner();
   try { await load(); } catch (e) { return; } // giriş yapılmamış
@@ -360,6 +518,6 @@ async function init() {
   }
 }
 
-window.VetZimoNative = {platform, native, desktop: !!desktop, enablePush, permissionState, setSound, refreshBadge, setBiometric, biometricOn, open};
+window.VetZimoNative = {platform, native, desktop: !!desktop, confirmLeave, enablePush, permissionState, setSound, refreshBadge, setBiometric, biometricOn, open};
 window.vzEnablePush = enablePush;
 init();

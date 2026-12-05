@@ -35,3 +35,19 @@
 .vz-ctx kbd{font:12px system-ui,sans-serif;color:var(--muted,#6b6590);background:none;border:0}
 .vz-ctx hr{border:0;border-top:1px solid var(--line,rgba(80,60,160,.15));margin:4px 2px}
 .vz-ctx-toast{position:fixed;z-index:2147483600;left:50%;bottom:24px;transform:translateX(-50%);background:#1b1640;color:#fff;padding:10px 16px;border-radius:10px;font:14px system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+/* Masaüstü: sayfada bul */
+.vz-find{position:fixed;z-index:2100;top:calc(10px + env(safe-area-inset-top,0px));right:16px;display:flex;align-items:center;gap:4px;padding:6px;border-radius:14px;background:var(--paper,#fff);color:var(--ink,#1b1640);box-shadow:0 14px 36px rgba(30,15,90,.25);border:1px solid rgba(106,61,240,.18)}
+.vz-find input{width:220px;max-width:46vw;border:1px solid rgba(106,61,240,.25);border-radius:10px;padding:7px 10px;font:inherit;background:transparent;color:inherit}
+.vz-find input:focus{outline:2px solid var(--theme-primary,#6a3df0);outline-offset:1px}
+.vz-find-count{min-width:54px;text-align:center;font-size:.8rem;font-weight:700;opacity:.7}
+.vz-find button{width:30px;height:30px;border:0;border-radius:9px;background:none;color:inherit;font-size:1rem;font-weight:800;cursor:pointer}
+.vz-find button:hover{background:rgba(106,61,240,.1)}
+/* Mobil: çekerek yenileme */
+.vz-ptr{position:fixed;z-index:2100;top:calc(8px + env(safe-area-inset-top,0px));left:50%;width:42px;height:42px;display:grid;place-items:center;border-radius:50%;background:var(--paper,#fff);color:var(--theme-primary,#6a3df0);box-shadow:0 8px 24px rgba(30,15,90,.25);opacity:0;transform:translate(-50%,-60px);transition:opacity .15s;pointer-events:none}
+.vz-ptr.ready{background:var(--theme-primary,#6a3df0);color:#fff}
+.vz-ptr.spin svg{animation:vz-spin .7s linear infinite}
+@keyframes vz-spin{to{transform:rotate(360deg)}}
+/* iPhone/iPad: kenardan kaydırarak geri */
+.vz-swipe-back{position:fixed;z-index:2100;left:0;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;background:var(--paper,#fff);color:var(--theme-primary,#6a3df0);box-shadow:0 8px 24px rgba(30,15,90,.25);transform:translateX(-48px);pointer-events:none}
+.vz-swipe-back.ready{background:var(--theme-primary,#6a3df0);color:#fff}
+@media print{.vz-find,.vz-ptr,.vz-swipe-back{display:none!important}}

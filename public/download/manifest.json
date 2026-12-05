@@ -1,47 +1,47 @@
 {
-    "generated": "2026-12-05T17:44:00+00:00",
+    "generated": "2026-12-05T18:22:05+00:00",
     "files": {
         "windows": {
-            "file": "VetZimo-Kurulum-1.0.1.exe",
-            "version": "1.0.1",
-            "size": 112144639,
-            "sha256": "88a6a820a99da65f60867d5843e22f15c30befbaf45fc4acbf448d847bd5b24b",
+            "file": "VetZimo-Kurulum-1.1.0.exe",
+            "version": "1.1.0",
+            "size": 112136425,
+            "sha256": "6ff9ce70b77478b1cd4999862888f0d8b0b492027b195f2d9a8f190ffc3457b0",
             "date": "2026-12-05"
         },
         "windows-zip": {
-            "file": "VetZimo-1.0.0-win.zip",
-            "version": "1.0.0",
-            "size": 153253708,
-            "sha256": "8307331700f7559f742f2cf063e98eb4a627f89a33ed29367afd5eed18a55ad0",
-            "date": "2026-11-25"
+            "file": "VetZimo-1.1.0-win.zip",
+            "version": "1.1.0",
+            "size": 153195298,
+            "sha256": "21f5bc0d6f0ff0679f3d83da64ceebffbe7b495f17a5119899a20d325eabce17",
+            "date": "2026-12-05"
         },
         "macos-arm64": {
-            "file": "VetZimo-1.0.0-mac-apple-silicon.zip",
-            "version": "1.0.0",
-            "size": 116894150,
-            "sha256": "bd52c94b967264416f19a6df54d412cb8efa219f82c01044bf2f667247f00fc9",
-            "date": "2026-11-25"
+            "file": "VetZimo-1.1.0-mac-apple-silicon.zip",
+            "version": "1.1.0",
+            "size": 116898132,
+            "sha256": "78bb16a65fa2d266428e1509bc8196fc9c12e37d13c233fa8f0727d4b5ce31cf",
+            "date": "2026-12-05"
         },
         "macos-x64": {
-            "file": "VetZimo-1.0.0-mac-intel.zip",
-            "version": "1.0.0",
-            "size": 120795691,
-            "sha256": "aae0343c2ebbecd619a86bdf98c1c3b2e8ebe55ecc11f6c12b58270acbc04c77",
-            "date": "2026-11-25"
+            "file": "VetZimo-1.1.0-mac-intel.zip",
+            "version": "1.1.0",
+            "size": 120799673,
+            "sha256": "4a9c1f2d9949260489ada6484535007e34ec08510f344b58ba869cc6c5a3fee0",
+            "date": "2026-12-05"
         },
         "linux": {
-            "file": "VetZimo-1.0.0.AppImage",
-            "version": "1.0.0",
-            "size": 125921562,
-            "sha256": "807a50ca109a5211ce0eb305630cec5ab7cf70a707335b744edc366da2297922",
-            "date": "2026-11-25"
+            "file": "VetZimo-1.1.0.AppImage",
+            "version": "1.1.0",
+            "size": 125925644,
+            "sha256": "6034914aecd18629833f017ab1af1f201a18f3eeded1b8c7a1758aca8725ff97",
+            "date": "2026-12-05"
         },
         "linux-deb": {
-            "file": "vetzimo-desktop_1.0.0_amd64.deb",
-            "version": "1.0.0",
-            "size": 89964874,
-            "sha256": "ecdbd2e7e128161efdaee6fa5f0cc3710064fa05fc9876b6bf7b6adcafdc2c76",
-            "date": "2026-11-25"
+            "file": "vetzimo-desktop_1.1.0_amd64.deb",
+            "version": "1.1.0",
+            "size": 89961240,
+            "sha256": "ab60b386b9a7d8c520d330a46cd573f781674c40c0f044225733e9b19820abcb",
+            "date": "2026-12-05"
         },
         "android": {
             "file": "VetZimo-1.0.0.apk",

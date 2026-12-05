@@ -68,6 +68,18 @@ Section "VetZimo" SecMain
   WriteRegDWORD HKCU "${REGKEY}" "EstimatedSize" $0
 SectionEnd
 
+; Otomatik güncelleme: uygulama kurulumu /S /RUN=1 ile sessiz başlatır; kurulum bitince VetZimo yeniden açılır.
+Function .onInstSuccess
+  IfSilent 0 done
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/RUN=" $R1
+  IfErrors done
+  StrCmp $R1 "1" 0 done
+  Exec '"$INSTDIR\VetZimo.exe"'
+  done:
+FunctionEnd
+
 Section "Uninstall"
   nsExec::Exec 'taskkill /IM VetZimo.exe /F'
   Delete "$DESKTOP\VetZimo.lnk"
