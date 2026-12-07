@@ -169,7 +169,7 @@ final class DemoAuto
             $this->db->prepare('UPDATE demo_verification SET verified_at=?,partner_id=? WHERE lead_id=?')->execute([$now, $created['id'], $lead]);
             // Yönetimde tanımlıysa yeni demoya hediye VetZimo SMS kredisi (bir kez).
             $gift = (int)(new SmsProvider($this->db))->settings()['demoGift'];
-            if ($gift > 0) (new AddonPackages($this->db))->add($created['id'], 'sms', $gift, 'Demo hediyesi VetZimo SMS kredisi', 'demo-gift:'.$created['id'], $now, 'Otomatik demo');
+            if ($gift > 0) (new AddonPackages($this->db))->add($created['id'], AddonPackages::VSMS, $gift, 'Demo hediyesi VetZimo SMS kredisi', 'demo-gift:'.$created['id'], $now, 'Otomatik demo');
             $this->db->commit();
             return ['activation' => $created['link'], 'days' => $s['days'], 'clinic' => $row['clinic'], 'email' => $row['email']];
         } catch (\Throwable $e) {

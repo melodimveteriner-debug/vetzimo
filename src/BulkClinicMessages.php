@@ -66,7 +66,7 @@ final class BulkClinicMessages
         // VetZimo SMS (Netgsm): mesaj başına parça sayısı kadar SMS kredisi gerekir; kredi kuyruğa alınırken düşer.
         $viaNetgsm=$channel==='sms' && $viaPhone && $gateway->smsVia($partner)==='netgsm';
         $ascii=$viaNetgsm && $gateway->settings($partner)['smsAscii'];
-        $credit=$viaNetgsm?max(0,(new AddonPackages($this->db))->balance($partner,'sms')):0;
+        $credit=$viaNetgsm?max(0,(new AddonPackages($this->db))->balance($partner,AddonPackages::VSMS)):0;
         if (!$preview) $this->db->beginTransaction();
         try {
             if (!$preview) {

@@ -262,7 +262,7 @@ export async function mountCenterSuite(ui,session){
   await m.mountAnalytics(content,{call,el,status,openPartner:id=>detail(id)});
  }
  async function addonPackages(){
-  const m=await import('./center-addons.js?v=2');await m.mountAddonAdmin(content,{call,el,status});
+  const m=await import('./center-addons.js?v=3');await m.mountAddonAdmin(content,{call,el,status});
  }
  async function paymentChannels(){
   // Abonelik satışı: kart (PayTR iFrame) ve havale. Kart ödemesi PayTR bildirimiyle otomatik onaylanır.
@@ -295,7 +295,7 @@ export async function mountCenterSuite(ui,session){
   const m=await import('./center-team.js?v=4');await m.mountCenterContact(content,{call,el});
  }
  async function smsWhatsApp(){
-  const m=await import('./center-sms.js?v=2');await m.mountCenterSms(content,{call,el});
+  const m=await import('./center-sms.js?v=3');await m.mountCenterSms(content,{call,el});
  }
  async function centerTeam(){
   const m=await import('./center-team.js?v=4');await m.mountCenterTeam(content,{call,el});

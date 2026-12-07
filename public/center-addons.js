@@ -1,7 +1,7 @@
 // Merkez yönetimi · Ek paketler: SMS / WhatsApp kredisi, kullanıcı, şube, hasta ve hasta sahibi kaydı, depolama ve "Diğer" ek hizmet paketleri.
 // Paketler bayinin Abonelik mağazasında (Ek paketler) satılır; kart (PayTR) ödemesi otomatik, havale "Ödeme Kanalları"ndan onayla krediye dönüşür.
 const money = cents => new Intl.NumberFormat("tr-TR", {style: "currency", currency: "TRY"}).format((cents || 0) / 100);
-const ORDER = ["sms", "whatsapp", "users", "branches", "patients", "clients", "storage", "other"];
+const ORDER = ["vsms", "sms", "whatsapp", "users", "branches", "patients", "clients", "storage", "other"];
 const UNIT = {sms: "adet SMS", whatsapp: "adet mesaj", users: "kullanıcı", branches: "şube", patients: "hasta kaydı", clients: "hasta sahibi kaydı", storage: "GB", other: "adet"};
 
 export async function mountAddonAdmin(content, {call, el, status}) {

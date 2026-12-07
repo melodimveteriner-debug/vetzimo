@@ -85,8 +85,8 @@ export function mountPhoneGateway(root,api){
   f.via.addEventListener("change",sync);sync();queueMicrotask(sync);
   return h("div",{class:"pgw-card pgw-vz"},
    h("label",{class:"pgw-check"},f.via,h("span",{},h("b",{text:tr("SMS'leri VetZimo'dan gönder")}),h("small",{class:"pgw-muted",text:" · "+tr("telefon gerekmez, kurumsal başlıkla gider")}))),
-   h("p",{},h("b",{text:tr("SMS krediniz")+": "+(v.credits||0)}),v.credits?null:h("span",{class:"pgw-warnline",text:" ⚠ "+tr("Kredi yok: SMS'ler gönderilmez.")}),
-    v.shop?h("a",{class:"pgw-btn",href:"#kredi-magazasi/ek-paket",style:"margin-inline-start:10px",text:tr("SMS paketi al")}):null),
+   h("p",{},h("b",{text:tr("VetZimo SMS krediniz")+": "+(v.credits||0)}),v.credits?null:h("span",{class:"pgw-warnline",text:" ⚠ "+tr("Kredi yok: SMS'ler gönderilmez.")}),
+    v.shop?h("a",{class:"pgw-btn",href:"#kredi-magazasi/vetzimo-sms",style:"margin-inline-start:10px",text:tr("VetZimo SMS paketi al")}):null),
    !v.available?h("p",{class:"pgw-warnline",text:"⚠ "+tr("VetZimo SMS hizmeti şu an kapalı; SMS'ler telefon hattından gider.")}):null,note);
  }
  function settings(){

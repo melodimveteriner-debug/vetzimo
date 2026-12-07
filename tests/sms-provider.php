@@ -45,7 +45,7 @@ $hourNow=(int)(new DateTimeImmutable('@'.$now))->setTimezone($zone)->format('G')
 $open=['sendStart'=>sprintf('%02d:00',($hourNow+23)%24),'sendHours'=>3];
 $closed=['sendStart'=>sprintf('%02d:00',($hourNow+3)%24),'sendHours'=>1];
 $settings=static fn(array $x)=>(object)array_merge(['sms'=>true,'simSlot'=>'','smsInterval'=>75,'smsPerDay'=>200,'whatsapp'=>'off','waInterval'=>120,'waPerDay'=>150,'smsAscii'=>true],$open,$x);
-$credit=fn()=>$addon->balance($partner,'sms');
+$credit=fn()=>$addon->balance($partner,'vsms');
 $row=fn(int $id)=>$db->query('SELECT * FROM phone_outbox WHERE id='.$id)->fetch(PDO::FETCH_ASSOC);
 
 // ── yönetim ayarları
@@ -75,7 +75,7 @@ $s=$gw->status($actor,$now);
 ok($s['vetzimo']['active'] && $s['vetzimo']['credits']===0,'Durum ekranında VetZimo SMS bilgisi yok');
 try { $gw->act($actor,(object)['action'=>'test','channel'=>'sms','phone'=>'05551000237','text'=>'Deneme'],$now); $accepted=true; } catch (RuntimeException $e) { $accepted=false; ok($e->getCode()===429 && str_contains($e->getMessage(),'kredi'),'Kredi yokken hata mesajı yanlış'); }
 ok(!$accepted,'Kredi yokken SMS kuyruğa girdi');
-$addon->add($partner,'sms',30,'Test paketi','grant:test',$now);
+$addon->add($partner,'vsms',30,'Test paketi','grant:test',$now);
 $gw->act($actor,(object)['action'=>'test','channel'=>'sms','phone'=>'05551000237','text'=>'Deneme'],$now);
 ok($credit()===29,'Deneme SMS kredisi düşmedi');
 $r=$gw->sync($device,(object)['version'=>'1.6.0'],$now+100,$inbox);
@@ -227,7 +227,7 @@ ok($ov['waReady'] && $ov['stats']['sent']>=10 && count($ov['log'])>=10 && !str_c
 
 // ── çoklu süreç: 5 süreç × 20 mesaj, 37 kredi → tam 37 kabul, bakiye 0; 4 süreç eşzamanlı gönderim → her mesaj bir kez
 $db->exec("DELETE FROM clinic_addon_ledger WHERE partner_id=".$db->quote($partner));
-$addon->add($partner,'sms',37,'Paralel test','grant:par',$now);
+$addon->add($partner,'vsms',37,'Paralel test','grant:par',$now);
 $gw->saveSettings($actor,$settings(['smsVia'=>'vetzimo']+$closed),$now); // pencere kapalı: önce hepsi sıraya
 $procs=[];$pipes=[];
 for ($i=0;$i<5;$i++) $procs[]=proc_open([PHP_BINARY,__FILE__,'enqueue',$partner,(string)$i],[1=>['pipe','w'],2=>['pipe','w']],$pipes[$i],null,['VETNET_TEST_DSN'=>getenv('VETNET_TEST_DSN'),'MOCK_PORT'=>(string)$port]);
@@ -259,7 +259,7 @@ ok(count($ha['items'])===count($hv['items'])+1,'Tüm SMS geçmişi iki sekmenin 
 $sum=$hv['vetzimo'];
 $usedDb=(int)$db->query("SELECT COALESCE(SUM(units),0) FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND via='netgsm' AND status IN ('sent','unknown')")->fetchColumn();
 ok($sum['active'] && $sum['credits']===$credit() && $sum['credits']===0 && $sum['bought']===37 && $sum['used']===$usedDb && $sum['reserved']===0 && $sum['delivered']>0,'Kalan kredi özeti yanlış: '.json_encode($sum));
-$addon->add($partner,'sms',5,'Test paketi 2','grant:t2',$now);
+$addon->add($partner,'vsms',5,'Test paketi 2','grant:t2',$now);
 $sum=$bulkH->history($actor,'sms','vetzimo',$now)['vetzimo'];
 ok($sum['credits']===5 && $sum['bought']===42,'Paket alınca kalan kredi güncellenmedi');
 $r1=$gw->enqueue($partner,'sms','05551000281','Ayrılan kredi','manual','note:res',0,$now+0);
@@ -268,6 +268,20 @@ ok($sum['credits']===4 && $sum['reserved']===1,'Sıradaki mesaj kredisi ayrılm�
 try { $bulkH->history($actor,'whatsapp','vetzimo',$now); $accepted=true; } catch (RuntimeException) { $accepted=false; }
 ok(!$accepted,'WhatsApp için VetZimo yolu kabul edildi');
 $sp->dispatch($now,10);
+
+// ── Telefon SMS ek kredisi ile VetZimo SMS kredisi ayrı havuzlardır
+$vBefore=$credit(); $pBefore=$addon->balance($partner,'sms');
+$addon->add($partner,'sms',10,'Telefon paketi','grant:phone1',$now);
+ok($credit()===$vBefore && $addon->balance($partner,'sms')===$pBefore+10,'Telefon SMS paketi VetZimo SMS kredisine karıştı');
+$sep=$gw->enqueue($partner,'sms','05551000290','Ayrı havuz','manual','note:sep',0,$now);
+ok($credit()===$vBefore-1 && $addon->balance($partner,'sms')===$pBefore+10,'VetZimo SMS telefon kredisinden düştü');
+$sp->dispatch($now,10);
+$cat=$addon->catalog(true);
+ok(count(array_filter($cat,fn($r)=>$r['kind']==='vsms'))>=4,'VetZimo SMS paketleri katalogda yok');
+ok(count(array_filter($cat,fn($r)=>$r['kind']==='sms'))>=1,'Telefon SMS paketleri katalogdan kayboldu');
+$saved=$addon->saveCatalog((object)['packages'=>[(object)['id'=>'sms-x','kind'=>'sms','name'=>'Telefon 100','quantity'=>100,'price'=>5000,'vat'=>'included','active'=>true,'description'=>'']]]);
+$cat=$addon->catalog(true);
+ok(count(array_filter($cat,fn($r)=>$r['kind']==='vsms'))===0 && count($cat)===1,'Kaydedilmiş katalogda yönetici silse de VetZimo SMS yeniden eklendi');
 
 // ── Netgsm kapatılınca bayi telefon hattına döner (telefon bağlıysa)
 $sp->save((object)['enabled'=>false,'sender'=>'VETZIMO']);

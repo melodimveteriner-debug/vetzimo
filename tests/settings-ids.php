@@ -11,7 +11,9 @@ $db->prepare("REPLACE INTO center_management(id,kind,payload) VALUES ('000000000
   ->execute([json_encode(['packages'=>[['id'=>'sms-x','kind'=>'sms','name'=>'SMS X','quantity'=>10,'price'=>1000,'vat'=>'included','active'=>true,'description'=>'']]])]);
 $db->exec("REPLACE INTO center_management(id,kind,payload) VALUES ('00000000000000000000000000000008','legacy_plans','{\"done\":true}')");
 $cat=(new AddonPackages($db))->catalog();
-ok(count($cat)===1 && $cat[0]['id']==='sms-x','Çakışan katalog taşınmadı');
+$own=array_values(array_filter($cat,fn($r)=>$r['kind']!=='vsms'));
+ok(count($own)===1 && $own[0]['id']==='sms-x','Çakışan katalog taşınmadı');
+ok(count($cat)-count($own)===4,'Eski kataloğa VetZimo SMS paketleri bir kez eklenmedi');
 ok($db->query("SELECT payload FROM center_management WHERE id='00000000000000000000000000000007'")->fetchColumn()==='{}','Demo ayarı onarılmadı');
 (new Commerce($db))->catalog();
 ok(!$db->query("SELECT 1 FROM center_management WHERE id='00000000000000000000000000000008'")->fetchColumn(),'Eski işaret 08 kaydında kaldı');

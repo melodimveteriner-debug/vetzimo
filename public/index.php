@@ -840,6 +840,7 @@ try {
             'addons'=>(new VetNet\Cpanel\AddonPackages($db))->eligible($actor['partner_id'])?array_values(array_filter((new VetNet\Cpanel\AddonPackages($db))->catalog(true),static fn($r)=>$r['amount']!==null)):[],
             'addonKinds'=>array_map(static fn($k)=>$k[0],VetNet\Cpanel\AddonPackages::KINDS),
             'addonBalances'=>(new VetNet\Cpanel\AddonPackages($db))->balances($actor['partner_id']),
+            'vetzimoSms'=>['available'=>(new VetNet\Cpanel\SmsProvider($db))->ready(),'active'=>(new VetNet\Cpanel\PhoneGateway($db))->smsVia($actor['partner_id'])==='netgsm'],
             'plans'=>array_map(static fn($plan)=>$plan+['amounts'=>['monthly'=>VetNet\Cpanel\SaasPayment::amount($plan,'monthly'),'yearly'=>VetNet\Cpanel\SaasPayment::amount($plan,'yearly')],
                 'purchasable'=>($methods['card']||$methods['bank']) && (VetNet\Cpanel\SaasPayment::amount($plan,'monthly')!==null || VetNet\Cpanel\SaasPayment::amount($plan,'yearly')!==null)],
                 array_values((new VetNet\Cpanel\Commerce($db))->publishedCatalog())),
@@ -1043,7 +1044,7 @@ try {
         if ($method==='GET' && $action==='chart-blur') reply((new VetNet\Cpanel\Appearance($db))->chartBlur());
         if ($method==='GET' && in_array($action,['sms-provider','sms-provider-balance','sms-provider-senders'],true)) {
             $smsProvider=new VetNet\Cpanel\SmsProvider($db);
-            if ($action==='sms-provider') reply($smsProvider->overview()+['packages'=>array_values(array_filter((new VetNet\Cpanel\AddonPackages($db))->catalog(),static fn($r)=>($r['kind'] ?? '')==='sms'))]);
+            if ($action==='sms-provider') reply($smsProvider->overview()+['packages'=>array_values(array_filter((new VetNet\Cpanel\AddonPackages($db))->catalog(),static fn($r)=>($r['kind'] ?? '')===VetNet\Cpanel\AddonPackages::VSMS))]);
             if ($action==='sms-provider-balance') reply(['balance'=>$smsProvider->balance()]);
             reply(['senders'=>$smsProvider->senders()]);
         }

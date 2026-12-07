@@ -135,13 +135,13 @@ final class PhoneGateway
         $ascii = $this->settings($partner)['smsAscii'];
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
             if ($to === '') {
-                if ($row['charge'] !== '') $addon->refundUnits($partner, 'sms', $row['charge'], $now);
+                if ($row['charge'] !== '') $addon->refundUnits($partner, AddonPackages::VSMS, $row['charge'], $now);
                 $this->db->prepare("UPDATE phone_outbox SET via='',charge='',units=0 WHERE id=? AND status='queued'")->execute([$row['id']]);
                 continue;
             }
             $units = SmsProvider::plan($ascii ? self::gsm($row['body']) : $row['body'])['segments'];
             $charge = 'nsms:m'.$row['id'].':'.$now;
-            if ($row['source'] === 'test' || $addon->consumeUnits($partner, 'sms', $units, $charge, $now)) {
+            if ($row['source'] === 'test' || $addon->consumeUnits($partner, AddonPackages::VSMS, $units, $charge, $now)) {
                 $this->db->prepare("UPDATE phone_outbox SET via='netgsm',charge=?,units=? WHERE id=? AND status='queued'")->execute([$row['source'] === 'test' ? '' : $charge, $units, $row['id']]);
             } else {
                 $this->finish($row, 'cancelled', 'VetZimo SMS\'e geçildi; SMS krediniz yetmediği için gönderilmedi.', $now);
@@ -214,8 +214,8 @@ final class PhoneGateway
             $units = SmsProvider::plan($this->settings($partner)['smsAscii'] ? self::gsm($body) : $body)['segments'];
             $charge = 'nsms:'.$source.':'.mb_substr($ref, 0, 150);
             $addon = new AddonPackages($this->db);
-            if (!$addon->consumeUnits($partner, 'sms', $units, $charge, $now)) {
-                $left = max(0, $addon->balance($partner, 'sms'));
+            if (!$addon->consumeUnits($partner, AddonPackages::VSMS, $units, $charge, $now)) {
+                $left = max(0, $addon->balance($partner, AddonPackages::VSMS));
                 throw new RuntimeException('VetZimo SMS krediniz yetersiz: bu mesaj '.$units.' SMS kredisi gerektiriyor, kalan '.$left.'. Kredi mağazası › Ek paketler bölümünden SMS paketi alın ya da Telefon Bağlantısı › Ayarlar\'dan SMS\'leri telefon hattından gönderin.', 429);
             }
         } elseif ($via === 'netgsm') {
@@ -316,14 +316,14 @@ final class PhoneGateway
         $q->execute([$partner, $month]);
         $r = array_map('intval', $q->fetch(PDO::FETCH_ASSOC) ?: []);
         $addon = new AddonPackages($this->db);
-        try { $credits = $addon->balance($partner, 'sms'); $bought = $this->boughtSms($partner); } catch (\PDOException) { $credits = 0; $bought = 0; }
+        try { $credits = $addon->balance($partner, AddonPackages::VSMS); $bought = $this->boughtSms($partner); } catch (\PDOException) { $credits = 0; $bought = 0; }
         return ['active' => $this->smsVia($partner) === 'netgsm', 'available' => (new SmsProvider($this->db))->ready(),
             'credits' => $credits, 'bought' => $bought, 'monthFrom' => $month] + $r;
     }
 
     private function boughtSms(string $partner): int
     {
-        $q = $this->db->prepare("SELECT COALESCE(SUM(delta),0) FROM clinic_addon_ledger WHERE partner_id=? AND kind='sms' AND delta>0 AND ref NOT LIKE 'refund:%'");
+        $q = $this->db->prepare("SELECT COALESCE(SUM(delta),0) FROM clinic_addon_ledger WHERE partner_id=? AND kind='vsms' AND delta>0 AND ref NOT LIKE 'refund:%'");
         $q->execute([$partner]);
         return (int)$q->fetchColumn();
     }
@@ -443,7 +443,7 @@ final class PhoneGateway
         $this->db->prepare('UPDATE phone_outbox SET status=?,error=?,done_at=? WHERE id=?')->execute([$status, mb_substr($error, 0, 300, 'UTF-8'), $now, $row['id']]);
         $mapped = ['sent' => 'accepted', 'failed' => 'rejected', 'expired' => 'rejected', 'cancelled' => 'rejected'][$status] ?? 'unknown';
         if (($row['via'] ?? '') !== '') {
-            if (in_array($status, ['failed', 'expired', 'cancelled'], true) && ($row['charge'] ?? '') !== '') (new AddonPackages($this->db))->refundUnits($row['partner_id'], 'sms', $row['charge'], $now);
+            if (in_array($status, ['failed', 'expired', 'cancelled'], true) && ($row['charge'] ?? '') !== '') (new AddonPackages($this->db))->refundUnits($row['partner_id'], AddonPackages::VSMS, $row['charge'], $now);
         } elseif (in_array($status, ['failed', 'expired', 'cancelled'], true) && in_array($row['channel'], ['sms', 'whatsapp'], true)) {
             (new AddonPackages($this->db))->refund($row['partner_id'], $row['channel'], $row['source'].':'.mb_substr((string)$row['source_ref'], 0, 150), $now);
         }
@@ -728,7 +728,7 @@ final class PhoneGateway
             'capacity' => ['sms' => self::capacity($s, 'sms'), 'whatsapp' => self::capacity($s, 'whatsapp')],
             'whatsappAgent' => ['state' => $waOnline ? $wa['wa_state'] : ($wa['wa_seen'] ? 'offline' : ''), 'lastSeen' => $wa['wa_seen'] === null ? null : (int)$wa['wa_seen'], 'error' => $wa['wa_error']],
             'counts' => $counts, 'outbox' => $outbox,
-            'vetzimo' => ['available' => (new SmsProvider($this->db))->ready(), 'active' => $this->smsVia($partner, $s) === 'netgsm', 'credits' => max(0, (new AddonPackages($this->db))->balance($partner, 'sms')),
+            'vetzimo' => ['available' => (new SmsProvider($this->db))->ready(), 'active' => $this->smsVia($partner, $s) === 'netgsm', 'credits' => max(0, (new AddonPackages($this->db))->balance($partner, AddonPackages::VSMS)),
                 'shop' => (new AddonPackages($this->db))->eligible($partner)]];
     }
 
@@ -779,7 +779,7 @@ final class PhoneGateway
             if ($row['via'] === 'netgsm' && $row['source'] !== 'test' && $row['charge'] !== '') {
                 // Gönderilemeyen mesajın kredisi iade edilmişti; yeniden denemede tekrar ayrılır.
                 $charge = 'nsms:r'.$row['id'].':'.$now;
-                if (!(new AddonPackages($this->db))->consumeUnits($partner, 'sms', max(1, (int)$row['units']), $charge, $now)) throw new RuntimeException('VetZimo SMS krediniz yetersiz. SMS paketi alın veya telefon hattına dönün.', 429);
+                if (!(new AddonPackages($this->db))->consumeUnits($partner, AddonPackages::VSMS, max(1, (int)$row['units']), $charge, $now)) throw new RuntimeException('VetZimo SMS krediniz yetersiz. SMS paketi alın veya telefon hattına dönün.', 429);
             }
             $this->db->prepare("UPDATE phone_outbox SET status='queued',device_id='',error='',claimed_at=NULL,done_at=NULL,expires_at=NULL,not_before=0,dlr='',ext_id='',charge=IF(?<>'',?,charge) WHERE id=?")->execute([$charge, $charge, $id]);
             if ($row['via'] !== '') SmsProvider::kick($this->db);

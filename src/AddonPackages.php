@@ -40,8 +40,10 @@ final class AddonPackages
             }
         } catch (\PDOException) { self::$repaired = false; }
     }
+    /** VetZimo SMS (Netgsm) kredisi: kliniğin telefonundan bağımsız, VetZimo'nun kurumsal başlığıyla giden SMS. 1 kredi = 1 SMS parçası. */
+    public const VSMS = 'vsms';
     public const KINDS = [
-        'sms' => ['SMS', 'adet SMS'], 'whatsapp' => ['WhatsApp', 'adet WhatsApp mesajı'], 'users' => ['Kullanıcı', 'ek kullanıcı'],
+        'sms' => ['SMS (kendi telefonunuz)', 'adet SMS'], 'vsms' => ['VetZimo SMS', 'adet VetZimo SMS'], 'whatsapp' => ['WhatsApp', 'adet WhatsApp mesajı'], 'users' => ['Kullanıcı', 'ek kullanıcı'],
         'branches' => ['Şube', 'ek şube'], 'patients' => ['Hasta kaydı', 'ek hasta kaydı'], 'clients' => ['Hasta sahibi kaydı', 'ek hasta sahibi kaydı'],
         'storage' => ['Depolama', 'GB ek depolama'], 'other' => ['Diğer', ''],
     ];
@@ -57,6 +59,10 @@ final class AddonPackages
             $p('sms-1000', 'sms', 'SMS 1.000', 1000, 25000, 'Aylık hakkınız bittiğinde kullanılır; süresiz geçerlidir.'),
             $p('sms-2500', 'sms', 'SMS 2.500', 2500, 55000, 'Aylık hakkınız bittiğinde kullanılır; süresiz geçerlidir.'),
             $p('sms-5000', 'sms', 'SMS 5.000', 5000, 100000, 'Aylık hakkınız bittiğinde kullanılır; süresiz geçerlidir.'),
+            $p('vsms-1000', 'vsms', 'VetZimo SMS 1.000', 1000, 45000, 'Telefon gerekmez; kurumsal başlıkla gider. Süresizdir.'),
+            $p('vsms-5000', 'vsms', 'VetZimo SMS 5.000', 5000, 200000, 'Telefon gerekmez; kurumsal başlıkla gider. Süresizdir.'),
+            $p('vsms-10000', 'vsms', 'VetZimo SMS 10.000', 10000, 375000, 'Telefon gerekmez; kurumsal başlıkla gider. Süresizdir.'),
+            $p('vsms-25000', 'vsms', 'VetZimo SMS 25.000', 25000, 875000, 'Telefon gerekmez; kurumsal başlıkla gider. Süresizdir.'),
             $p('wa-1000', 'whatsapp', 'WhatsApp 1.000', 1000, 25000, 'Aylık hakkınız bittiğinde kullanılır; süresiz geçerlidir.'),
             $p('wa-2500', 'whatsapp', 'WhatsApp 2.500', 2500, 55000, 'Aylık hakkınız bittiğinde kullanılır; süresiz geçerlidir.'),
             $p('wa-5000', 'whatsapp', 'WhatsApp 5.000', 5000, 100000, 'Aylık hakkınız bittiğinde kullanılır; süresiz geçerlidir.'),
@@ -76,7 +82,10 @@ final class AddonPackages
         $q = $this->db->prepare("SELECT payload FROM center_management WHERE id=? AND kind='addon_catalog'");
         $q->execute([self::CATALOG_ID]);
         $raw = $q->fetchColumn();
-        $rows = $raw === false ? self::defaults() : (json_decode((string)$raw, true)['packages'] ?? []);
+        $saved = $raw === false ? null : json_decode((string)$raw, true);
+        $rows = $saved === null ? self::defaults() : ($saved['packages'] ?? []);
+        // Önceden kaydedilmiş katalogda VetZimo SMS paketleri yoksa varsayılanları bir kez eklenir (yönetici sonra silebilir/düzenler).
+        if ($saved !== null && empty($saved['vsmsSeeded'])) $rows = [...$rows, ...array_values(array_filter(self::defaults(), static fn($r) => $r['kind'] === self::VSMS))];
         $out = [];
         foreach ($rows as $r) {
             if (!is_array($r) || !isset(self::KINDS[$r['kind'] ?? ''])) continue;
@@ -149,7 +158,7 @@ final class AddonPackages
                 'vat' => ($r->vat ?? 'included') === 'excluded' ? 'excluded' : 'included', 'active' => ($r->active ?? true) === true, 'description' => $desc];
         }
         $this->db->prepare("INSERT INTO center_management(id,kind,payload) VALUES (?,'addon_catalog',?) ON DUPLICATE KEY UPDATE payload=VALUES(payload)")
-            ->execute([self::CATALOG_ID, json_encode(['packages' => $clean, 'hidden' => ($input->hidden ?? false) === true], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)]);
+            ->execute([self::CATALOG_ID, json_encode(['packages' => $clean, 'hidden' => ($input->hidden ?? false) === true, 'vsmsSeeded' => true], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)]);
         return $this->catalog();
     }
 
