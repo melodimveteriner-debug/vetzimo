@@ -28,10 +28,12 @@ final class Livestock
         'keci'=>['sponge'=>11,'gestation'=>150,'cycle'=>21,'dryOff'=>45,'pregCheck'=>35,'vwp'=>40],
     ];
     public const FARM_KINDS = ['sut'=>'Süt sığırcılığı','besi'=>'Besi','damizlik'=>'Damızlık','karma'=>'Karma işletme','manda'=>'Manda','koyun'=>'Koyunculuk','keci'=>'Keçicilik'];
-    public const EVENT_KINDS = ['heat','insemination','pregcheck','calving','abort','dryoff','milk','weight','mastitis','hoof','vaccine','note','move','bcs','colostrum','weaning','sync_in','sync_out'];
+    public const EVENT_KINDS = ['heat','insemination','pregcheck','calving','abort','dryoff','milk','weight','mastitis','hoof','vaccine','note','move','bcs','colostrum','weaning','sync_in','sync_out','fresh','famacha','fec','shearing','ram'];
+    /** Sürüden çıkış nedenleri (ayıklama analizi). */
+    public const EXIT_REASONS = ['ureme'=>'Üreme sorunu','meme'=>'Meme / mastitis','ayak'=>'Ayak / topallık','metabolik'=>'Metabolik','verim'=>'Düşük verim','yas'=>'Yaş','kaza'=>'Kaza / yaralanma','hastalik'=>'Diğer hastalık','satis'=>'Damızlık / canlı satış','besi'=>'Besi sonu kesim','diger'=>'Diğer'];
     public const OUTCOMES = ['iyilesti'=>'İyileşti','kismi'=>'Kısmi yanıt','devam'=>'Devam ediyor','sevk'=>'Sevk edildi','sonlandirildi'=>'Tedavi sonlandırıldı','kesim'=>'Kesime ayrıldı','oldu'=>'Öldü'];
     public const SYSTEMS = ['meme'=>'Meme','ayak'=>'Ayak / hareket','sindirim'=>'Sindirim','solunum'=>'Solunum','ureme'=>'Üreme','metabolik'=>'Metabolik / geçiş','buzagi'=>'Buzağı / genç','deri'=>'Deri / parazit','diger'=>'Diğer'];
-    private const TZ = 'Europe/Istanbul';
+    public const TZ = 'Europe/Istanbul';
     private static bool $ready = false;
 
     public function __construct(private readonly PDO $db) {}
@@ -140,16 +142,18 @@ final class Livestock
             }
             $this->db->exec("REPLACE INTO lv_meta(k,v) VALUES ('schema','2')");
         }
+        // Sürü Zekâsı tabloları da işlem (transaction) açılmadan kurulur.
+        (new LivestockHerd($this->db, $this))->ensure();
         self::$ready = true;
     }
 
     /* ---------------------------------------------------------- yardımcılar */
 
-    private static function id(): string { return bin2hex(random_bytes(12)); }
-    private static function now(): string { return (new \DateTimeImmutable('now', new \DateTimeZone(self::TZ)))->format('Y-m-d H:i:s'); }
-    private static function who(array $a): string { return mb_substr((string)(($a['name'] ?? '') !== '' ? $a['name'] : ($a['identifier'] ?? 'Personel')), 0, 120); }
+    public static function id(): string { return bin2hex(random_bytes(12)); }
+    public static function now(): string { return (new \DateTimeImmutable('now', new \DateTimeZone(self::TZ)))->format('Y-m-d H:i:s'); }
+    public static function who(array $a): string { return mb_substr((string)(($a['name'] ?? '') !== '' ? $a['name'] : ($a['identifier'] ?? 'Personel')), 0, 120); }
 
-    private static function str(object $b, string $k, int $max, bool $req = false, string $label = ''): string
+    public static function str(object $b, string $k, int $max, bool $req = false, string $label = ''): string
     {
         $v = $b->$k ?? '';
         if (is_int($v) || is_float($v)) $v = (string)$v;
@@ -159,7 +163,7 @@ final class Livestock
         if (mb_strlen($v) > $max) throw new RuntimeException(($label ?: $k).' çok uzun.', 422);
         return $v;
     }
-    private static function num(object $b, string $k, float $min, float $max, string $label): ?float
+    public static function num(object $b, string $k, float $min, float $max, string $label): ?float
     {
         $v = $b->$k ?? null;
         if ($v === null || $v === '') return null;
@@ -192,7 +196,7 @@ final class Livestock
         if (!is_numeric($v) || (float)$v < 0 || (float)$v > 24 * 400 || (float)$v != (int)$v) throw new RuntimeException($label.' saat olarak 0 veya pozitif tam sayı olmalıdır.', 422);
         return (int)$v;
     }
-    private static function when(object $b, string $k, bool $req = true, string $label = 'Tarih'): ?string
+    public static function when(object $b, string $k, bool $req = true, string $label = 'Tarih'): ?string
     {
         $v = $b->$k ?? '';
         if (!is_string($v) || $v === '') { if ($req) throw new RuntimeException($label.' gerekli.', 422); return null; }
@@ -204,7 +208,7 @@ final class Livestock
         if ($d > new \DateTimeImmutable('+2 days', new \DateTimeZone(self::TZ))) throw new RuntimeException($label.' ileri bir tarih olamaz.', 422);
         return $v;
     }
-    private static function day(object $b, string $k, bool $req = false, string $label = 'Tarih'): ?string
+    public static function day(object $b, string $k, bool $req = false, string $label = 'Tarih'): ?string
     {
         $v = $b->$k ?? '';
         if (!is_string($v) || $v === '') { if ($req) throw new RuntimeException($label.' gerekli.', 422); return null; }
@@ -212,47 +216,47 @@ final class Livestock
         if (!$d || $d->format('Y-m-d') !== $v) throw new RuntimeException($label.' geçersiz.', 422);
         return $v;
     }
-    private static function opKey(object $b): string
+    public static function opKey(object $b): string
     {
         $k = $b->opKey ?? '';
         if (!is_string($k) || !preg_match('/\A[A-Za-z0-9_-]{8,64}\z/', $k)) throw new RuntimeException('İşlem anahtarı eksik. Sayfayı yenileyip tekrar deneyin.', 422);
         return $k;
     }
-    private function audit(string $p, array $a, string $action, string $ref, string $detail = ''): void
+    public function audit(string $p, array $a, string $action, string $ref, string $detail = ''): void
     {
         $this->db->prepare('INSERT INTO lv_audit(partner_id,at,author,action,ref,detail) VALUES (?,NOW(3),?,?,?,?)')->execute([$p, self::who($a), $action, $ref, mb_substr($detail, 0, 600)]);
     }
-    private function one(string $sql, array $args): ?array
+    public function one(string $sql, array $args): ?array
     {
         $q = $this->db->prepare($sql); $q->execute($args);
         $r = $q->fetch(PDO::FETCH_ASSOC);
         return $r ?: null;
     }
-    private function all(string $sql, array $args): array
+    public function all(string $sql, array $args): array
     {
         $q = $this->db->prepare($sql); $q->execute($args);
         return $q->fetchAll(PDO::FETCH_ASSOC);
     }
-    private static function partner(array $a): string
+    public static function partner(array $a): string
     {
         $p = (string)($a['partner_id'] ?? '');
         if (!preg_match('/\A[a-f0-9]{32}\z/', $p)) throw new RuntimeException('Çalışma alanı bulunamadı.', 403);
         return $p;
     }
     /** Bayi tüm şubeleri, şube/personel yalnız kendi şubesini görür. */
-    private static function branchScope(array $a, ?string $wanted): ?string
+    public static function branchScope(array $a, ?string $wanted): ?string
     {
         if (($a['role'] ?? '') === 'dealer') return ($wanted !== null && $wanted !== '') ? $wanted : null;
         return (string)($a['branch_id'] ?? '');
     }
-    private function farm(string $p, array $a, string $id): array
+    public function farm(string $p, array $a, string $id): array
     {
         $f = $this->one('SELECT * FROM lv_farm WHERE partner_id=? AND id=?', [$p, $id]);
         if (!$f) throw new RuntimeException('İşletme bulunamadı.', 404);
         if (($a['role'] ?? '') !== 'dealer' && $f['branch'] !== (string)($a['branch_id'] ?? '')) throw new RuntimeException('Bu işletmeye erişim yetkiniz yok.', 403);
         return $f;
     }
-    private function animal(string $p, array $a, string $id): array
+    public function animal(string $p, array $a, string $id): array
     {
         if (!preg_match('/\A[a-f0-9]{24}\z/', $id)) throw new RuntimeException('Hayvan bulunamadı.', 404);
         $r = $this->one('SELECT * FROM lv_animal WHERE partner_id=? AND id=?', [$p, $id]);
@@ -411,11 +415,11 @@ final class Livestock
             'drugs' => (new VetDrugCatalog($this->db))->search(mb_substr((string)($q['q'] ?? ''), 0, 80), (string)($q['species'] ?? ''), (int)($q['limit'] ?? 30)),
             'drug' => ['drug' => (new VetDrugCatalog($this->db))->get(mb_substr((string)($q['id'] ?? ''), 0, 40))],
             'druginfo' => ['info' => (new VetDrugCatalog($this->db))->info()],
-            default => throw new RuntimeException('Görünüm bulunamadı.', 404),
+            default => str_starts_with($view, 'herd.') ? (new LivestockHerd($this->db, $this))->get($p, $a, $branch, substr($view, 5), $q) : throw new RuntimeException('Görünüm bulunamadı.', 404),
         };
     }
 
-    private function branchSql(?string $branch, string $alias = 'f'): array
+    public function branchSql(?string $branch, string $alias = 'f'): array
     {
         return $branch === null ? ['', []] : [" AND $alias.branch=?", [$branch]];
     }
@@ -468,9 +472,10 @@ final class Livestock
     }
 
     /** Üreme durumu, olaylardan hesaplanır (sağlık ve üretimden bağımsız). */
-    public function reproState(string $p, string $animal, ?array $animalRow = null): array
+    public function reproState(string $p, string $animal, ?array $animalRow = null, bool $locked = false): array
     {
-        $ev = $this->all("SELECT kind,at,data FROM lv_event WHERE partner_id=? AND animal_id=? AND voided=0 AND kind IN ('heat','insemination','pregcheck','calving','abort','dryoff','sync_in','sync_out') ORDER BY at", [$p, $animal]);
+        // $locked: yazma kontrolünde kilitli okuma; eşzamanlı işlemde eski anlık görüntü yerine son kayıt görülür.
+        $ev = $this->all("SELECT kind,at,data FROM lv_event WHERE partner_id=? AND animal_id=? AND voided=0 AND kind IN ('heat','insemination','pregcheck','calving','abort','dryoff','sync_in','sync_out') ORDER BY at".($locked ? ' LOCK IN SHARE MODE' : ''), [$p, $animal]);
         $animalRow ??= $this->one('SELECT species,sex,birth FROM lv_animal WHERE partner_id=? AND id=?', [$p, $animal]);
         $sp = $animalRow['species'] ?? 'sigir';
         $set = $this->settings($p)[$sp] ?? self::DEFAULTS['sigir'];
@@ -627,7 +632,7 @@ final class Livestock
             'species' => self::SPECIES, 'farmKinds' => self::FARM_KINDS, 'systems' => self::SYSTEMS, 'generated' => $now];
     }
 
-    private function reproBoard(string $p, array $a, ?string $branch): array
+    public function reproBoard(string $p, array $a, ?string $branch): array
     {
         [$w, $bargs] = $this->branchSql($branch);
         $rows = $this->all("SELECT a.id,a.tag,a.name,a.species,a.sex,a.birth,a.grp,f.name farm FROM lv_animal a JOIN lv_farm f ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE a.partner_id=? AND a.status='aktif' AND a.sex='D'$w AND EXISTS (SELECT 1 FROM lv_event e WHERE e.partner_id=a.partner_id AND e.animal_id=a.id AND e.voided=0 AND e.kind IN ('calving','insemination','pregcheck','heat','dryoff','sync_in','sync_out')) LIMIT 3000", [$p, ...$bargs]);
@@ -823,7 +828,7 @@ final class Livestock
                 'lab.result' => $this->labResult($p, $a, $b),
                 'visit.save' => $this->visitSave($p, $a, $b),
                 'settings.save' => $this->settingsSave($p, $a, $b),
-                default => throw new RuntimeException('İşlem bulunamadı.', 404),
+                default => str_starts_with($op, 'herd.') ? (new LivestockHerd($this->db, $this))->post($p, $a, substr($op, 5), $b) : throw new RuntimeException('İşlem bulunamadı.', 404),
             };
             if ($own) $this->db->commit();
             return $out;
@@ -956,6 +961,11 @@ final class Livestock
             }
         }
         $this->db->prepare('UPDATE lv_animal SET status=?,status_at=?,status_note=?,updated_at=? WHERE partner_id=? AND id=?')->execute([$status, $status === 'aktif' ? null : $at, $note, self::now(), $p, $an['id']]);
+        if ($status !== 'aktif') {
+            $reason = (string)($b->reason ?? '');
+            if (!isset(self::EXIT_REASONS[$reason])) $reason = $status === 'kesim' ? 'besi' : ($status === 'satildi' ? 'satis' : 'hastalik');
+            $this->insertEvent($p, $a, $an, 'exit', $at, ['status' => $status, 'reason' => $reason, 'lactation' => (int)$an['lactation']], null, 'exit-'.$an['id'].'-'.self::id(), '');
+        }
         // Ölen/satılan hayvanın ileri tarihli planları gözden geçirilmek üzere durdurulur.
         if ($status !== 'aktif') $this->db->prepare("UPDATE lv_plan SET status='durdu',note=CONCAT(note,' · Hayvan çıkışı'),updated_at=? WHERE partner_id=? AND animal_id=? AND status='onayli'")->execute([self::now(), $p, $an['id']]);
         $this->audit($p, $a, 'animal.status', $an['id'], $status.' '.$note);
@@ -1350,7 +1360,7 @@ final class Livestock
         return ['ok' => true, 'boosters' => $made];
     }
 
-    private function insertEvent(string $p, array $a, array $an, string $kind, string $at, array $data, ?float $num, string $op, string $device): string
+    public function insertEvent(string $p, array $a, array $an, string $kind, string $at, array $data, ?float $num, string $op, string $device): string
     {
         if ($prev = $this->one('SELECT id FROM lv_event WHERE partner_id=? AND op_key=?', [$p, $op])) return $prev['id'];
         $id = self::id();
@@ -1444,7 +1454,7 @@ final class Livestock
             case 'sync_in':
                 $female();
                 $this->one('SELECT id FROM lv_animal WHERE partner_id=? AND id=? FOR UPDATE', [$p, $an['id']]);
-                if ($this->reproState($p, $an['id'], $an)['sync']) throw new RuntimeException('Bu hayvanda takılı sünger / CIDR zaten var; önce çıkarma kaydı girin.', 409);
+                if ($this->reproState($p, $an['id'], $an, true)['sync']) throw new RuntimeException('Bu hayvanda takılı sünger / CIDR zaten var; önce çıkarma kaydı girin.', 409);
                 $days = self::num($b, 'days', 5, 21, 'Kalış süresi') ?? ($this->settings($p)[$an['species']]['sponge'] ?? 12);
                 $d = ['device' => in_array($b->device ?? '', ['sunger', 'cidr', 'diger'], true) ? $b->device : ($an['species'] === 'sigir' || $an['species'] === 'manda' ? 'cidr' : 'sunger'),
                     'product' => self::str($b, 'product', 160), 'lot' => self::str($b, 'lot', 60), 'days' => (int)$days, 'ecg' => !empty($b->ecg),
@@ -1453,7 +1463,7 @@ final class Livestock
             case 'sync_out':
                 $female();
                 $this->one('SELECT id FROM lv_animal WHERE partner_id=? AND id=? FOR UPDATE', [$p, $an['id']]);
-                $cur = $this->reproState($p, $an['id'], $an)['sync'];
+                $cur = $this->reproState($p, $an['id'], $an, true)['sync'];
                 if (!$cur) throw new RuntimeException('Bu hayvanda takılı sünger / CIDR kaydı yok.', 409);
                 if ($at < $cur['at']) throw new RuntimeException('Çıkarma tarihi takma tarihinden önce olamaz.', 422);
                 $out = (string)($b->outcome ?? 'cikarildi');
@@ -1530,7 +1540,33 @@ final class Livestock
                 break;
             case 'colostrum':
                 $d = ['liters' => self::num($b, 'liters', 0, 10, 'Kolostrum miktarı'), 'hoursAfterBirth' => self::num($b, 'hours', 0, 72, 'Doğumdan sonra saat'), 'brix' => self::num($b, 'brix', 0, 40, 'Brix'),
-                    'method' => self::str($b, 'method', 40), 'navel' => !empty($b->navel)];
+                    'method' => self::str($b, 'method', 40), 'navel' => !empty($b->navel), 'serumTp' => self::num($b, 'serumTp', 2, 12, 'Serum total protein')];
+                break;
+            case 'fresh':
+                // Doğum sonrası (taze inek) kontrolü: risk puanı Sürü Zekâsı > Geçiş dönemi ekranında hesaplanır.
+                $female();
+                $d = ['temp' => self::num($b, 'temp', 35, 43, 'Ateş'), 'bhb' => self::num($b, 'bhb', 0, 10, 'BHB'), 'appetite' => in_array($b->appetite ?? '', ['normal', 'azalmis', 'yok'], true) ? $b->appetite : 'normal',
+                    'discharge' => (int)(self::num($b, 'discharge', 0, 3, 'Akıntı skoru') ?? 0), 'milkFever' => !empty($b->milkFever), 'rp' => !empty($b->rp), 'da' => !empty($b->da), 'ketosis' => !empty($b->ketosis),
+                    'rumen' => self::num($b, 'rumen', 0, 5, 'Rumen dolgunluğu'), 'notes' => self::str($b, 'notes', 300)];
+                $num = self::num($b, 'bcs', 1, 5, 'BCS');
+                break;
+            case 'famacha':
+                $num = self::num($b, 'score', 1, 5, 'FAMACHA');
+                if ($num === null) throw new RuntimeException('FAMACHA skorunu girin.', 422);
+                $d = ['treated' => !empty($b->treated), 'dag' => self::num($b, 'dag', 0, 5, 'Arka bölge kirlilik skoru')];
+                break;
+            case 'fec':
+                $num = self::num($b, 'epg', 0, 200000, 'Gram dışkıda yumurta (EPG)');
+                if ($num === null) throw new RuntimeException('EPG değerini girin.', 422);
+                $d = ['stage' => in_array($b->stage ?? '', ['pre', 'post'], true) ? $b->stage : 'pre', 'product' => self::str($b, 'product', 160), 'group' => self::str($b, 'group', 80), 'parasite' => self::str($b, 'parasite', 80)];
+                break;
+            case 'shearing':
+                $num = self::num($b, 'kg', 0, 30, 'Yapağı ağırlığı');
+                $d = ['notes' => self::str($b, 'notes', 300)];
+                break;
+            case 'ram':
+                $female();
+                $d = ['ram' => self::str($b, 'ram', 120, true, 'Koç / teke'), 'until' => self::day($b, 'until', false, 'Katım bitişi'), 'group' => self::str($b, 'group', 80)];
                 break;
             case 'weaning':
                 $num = self::num($b, 'kg', 0.5, 800, 'Sütten kesim ağırlığı');
@@ -1732,6 +1768,7 @@ final class Livestock
         foreach ([[7, 1180], [6, 1210], [5, 1195], [4, 1230], [3, 1240], [2, 1225], [1, 1250]] as [$ago, $l]) $P(['op' => 'tank.save', 'farm' => $f1, 'day' => $d("-$ago days"), 'session' => 'gun', 'liters' => $l, 'source' => 'mandira', 'scc' => 180000 + $ago * 4000]);
         $P(['op' => 'visit.save', 'farm' => $f1, 'day' => $d('+0 days'), 'time' => '09:30', 'purpose' => 'Gebelik muayeneleri ve mastitis kontrolü', 'status' => 'planli']);
         $P(['op' => 'visit.save', 'farm' => $f2, 'day' => $d('+3 days'), 'time' => '14:00', 'purpose' => 'Kuzu kontrolü ve parazit uygulaması', 'status' => 'planli']);
+        try { (new LivestockHerd($this->db, $this))->seedDemo($p, $f1, $f2, $cows, $sheep, $P, $at, $d, $k); } catch (\Throwable $e) { error_log('Sürü zekâsı örnek verisi: '.$e->getMessage()); }
         return true;
     }
 
@@ -1771,6 +1808,7 @@ final class Livestock
             $ia = implode(',', array_fill(0, count($chunk), '?'));
             foreach (['lv_tag_history', 'lv_case', 'lv_exam', 'lv_plan', 'lv_admin', 'lv_release', 'lv_event', 'lv_lab'] as $t) $this->db->prepare("DELETE FROM $t WHERE partner_id=? AND animal_id IN ($ia)")->execute([$p, ...$chunk]);
         }
+        LivestockHerd::clearFarms($this->db, $p, $farms);
         foreach (['lv_animal', 'lv_batch', 'lv_tank', 'lv_visit'] as $t) $this->db->prepare("DELETE FROM $t WHERE partner_id=? AND farm_id IN ($in)")->execute([$p, ...$farms]);
         $this->db->prepare("DELETE FROM lv_farm WHERE partner_id=? AND id IN ($in)")->execute([$p, ...$farms]);
         unset($set['demoFarms']);
@@ -1784,6 +1822,7 @@ final class Livestock
     {
         $this->ensure();
         foreach (['lv_farm', 'lv_animal', 'lv_tag_history', 'lv_case', 'lv_exam', 'lv_rule', 'lv_plan', 'lv_admin', 'lv_release', 'lv_batch', 'lv_event', 'lv_tank', 'lv_lab', 'lv_visit', 'lv_recall', 'lv_audit', 'lv_settings'] as $t) {
+            if ($t === 'lv_farm') LivestockHerd::purge($this->db, $p);
             $this->db->prepare("DELETE FROM $t WHERE partner_id=?")->execute([$p]);
         }
     }

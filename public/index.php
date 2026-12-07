@@ -12,7 +12,7 @@ use VetNet\Cpanel\SessionRepository;
 
 require_once dirname(__DIR__).'/src/StaffPlan.php';
 
-foreach (['AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','FamilyPhotos','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','SmsProvider','PhoneGateway','ClientPermit','SignDevice','PermitCampaign','PrintTemplates','Support','VetDrugCatalog','Livestock','DemoSeed','Commerce','Appearance','MarketSeo'] as $class) {
+foreach (['AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','FamilyPhotos','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','SmsProvider','PhoneGateway','ClientPermit','SignDevice','PermitCampaign','PrintTemplates','Support','VetDrugCatalog','Livestock','LivestockHerd','DemoSeed','Commerce','Appearance','MarketSeo'] as $class) {
     require_once dirname(__DIR__) . '/src/' . $class . '.php';
 }
 
@@ -770,6 +770,32 @@ try {
         $body=input(4096);
         if (($body->op ?? '')==='notify') reply($pay->notifyBank($ownerActor,$body));
         reply($pay->start($ownerActor,$body,(string)($_SERVER['REMOTE_ADDR'] ?? ''),$origin,$now));
+    }
+    if ($path==='/uretici' && $method==='GET') {
+        // Yetiştiricinin oturumsuz paneli: belirteç adres çubuğunun # kısmında kalır, sunucu günlüklerine düşmez.
+        header('Cache-Control: no-store');
+        header('Referrer-Policy: no-referrer');
+        header('X-Robots-Tag: noindex, nofollow');
+        header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+        header('Content-Type: text/html; charset=utf-8');
+        echo VetNet\Cpanel\UiLocale::page((string)file_get_contents(__DIR__.'/uretici.html'),$config);
+        exit;
+    }
+    if ($path==='/api/lv-panel' && in_array($method,['GET','POST'],true)) {
+        header('Cache-Control: no-store');
+        header('Referrer-Policy: no-referrer');
+        $lvPanelToken=(string)($_SERVER['HTTP_X_PANEL_TOKEN'] ?? '');
+        $lvPanelLogin=new DealerLogin($db,$config['rateSecret']);
+        $lvPanel=new VetNet\Cpanel\LivestockHerd($db,new VetNet\Cpanel\Livestock($db));
+        try {
+            if ($method==='GET') reply($lvPanel->panel($lvPanelToken));
+            $lvPanelLogin->throttle('lv-panel:'.($_SERVER['REMOTE_ADDR'] ?? ''),$now);
+            reply($lvPanel->panelMessage($lvPanelToken,input(4096)));
+        } catch (RuntimeException $error) {
+            // Yanlış / süresi dolmuş belirteç denemeleri IP başına sınırlanır (tahmin saldırısına karşı).
+            if (in_array($error->getCode(),[404,410],true)) $lvPanelLogin->throttle('lv-panel-miss:'.($_SERVER['REMOTE_ADDR'] ?? ''),$now);
+            throw $error;
+        }
     }
     if ($path==='/api/livestock' && in_array($method,['GET','POST'],true)) {
         // Büyükbaş, koyun, keçi: aynı oturum ve çalışma alanı; yalnız paketinde büyükbaş olan klinikte açılır.
