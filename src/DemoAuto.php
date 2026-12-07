@@ -2,6 +2,8 @@
 declare(strict_types=1);
 namespace VetNet\Cpanel;
 
+require_once __DIR__.'/PhoneGateway.php';
+
 use PDO;
 use RuntimeException;
 
@@ -64,10 +66,11 @@ final class DemoAuto
             JOIN clinic_lead l ON l.id=v.lead_id ORDER BY v.sent_at DESC LIMIT 20')->fetchAll(PDO::FETCH_ASSOC);
         foreach ($recent as &$r) { $r['sent_at'] = (int)$r['sent_at']; $r['verified_at'] = $r['verified_at'] === null ? null : (int)$r['verified_at']; $r['attempts'] = (int)$r['attempts']; }
         unset($r);
-        $ready = $s['enabled'] && $s['linePartner'] !== '';
+        $viaNetgsm = (new SmsProvider($this->db))->centerVia('sms') === 'netgsm';
+        $ready = $s['enabled'] && ($s['linePartner'] !== '' || $viaNetgsm);
         $lineName = '';
         if ($s['linePartner'] !== '') { $n = $this->db->prepare('SELECT name FROM partner_account WHERE id=?'); $n->execute([$s['linePartner']]); $lineName = (string)$n->fetchColumn(); }
-        return ['settings' => $s + ['lineName' => $lineName], 'ready' => $ready, 'lines' => array_map(static fn($l) => ['id' => $l['id'], 'name' => $l['name'], 'phones' => (int)$l['phones'], 'seen' => (int)$l['seen']], $lines), 'recent' => $recent];
+        return ['settings' => $s + ['lineName' => $lineName], 'ready' => $ready, 'viaNetgsm' => $viaNetgsm, 'lines' => array_map(static fn($l) => ['id' => $l['id'], 'name' => $l['name'], 'phones' => (int)$l['phones'], 'seen' => (int)$l['seen']], $lines), 'recent' => $recent];
     }
 
     private function code(string $lead, string $code): string { return hash_hmac('sha256', $lead.'|'.$code, $this->secret.'|demo-auto'); }
@@ -76,7 +79,9 @@ final class DemoAuto
     public function start(string $leadId, PhoneGateway $gateway, int $now, bool $resend = false): array
     {
         $s = $this->settings();
-        if (!$s['enabled'] || $s['linePartner'] === '') return ['verify' => false];
+        // Kod merkez SMS yolundan gider: Netgsm seçiliyse doğrudan, değilse seçilen telefon hattından.
+        $line = (new SmsProvider($this->db))->centerPartner('sms', $s['linePartner']);
+        if (!$s['enabled'] || $line === '') return ['verify' => false];
         $q = $this->db->prepare("SELECT id,kind,phone,email,stage FROM clinic_lead WHERE id=?");
         $q->execute([$leadId]);
         $lead = $q->fetch(PDO::FETCH_ASSOC);
@@ -103,7 +108,7 @@ final class DemoAuto
         $this->db->prepare('INSERT INTO demo_verification(lead_id,phone,code_hash,expires,attempts,sends,sent_at) VALUES (?,?,?,?,0,1,?)
             ON DUPLICATE KEY UPDATE code_hash=VALUES(code_hash),expires=VALUES(expires),attempts=0,sends=sends+1,sent_at=VALUES(sent_at)')
             ->execute([$leadId, $phone, $this->code($leadId, $code), $now + self::TTL, $now]);
-        $gateway->enqueue($s['linePartner'], 'sms', $phone, 'VetZimo demo doğrulama kodunuz: '.$code.' (15 dakika geçerlidir). Bu kodu kimseyle paylaşmayın.',
+        $gateway->enqueue($line, 'sms', $phone, 'VetZimo demo doğrulama kodunuz: '.$code.' (15 dakika geçerlidir). Bu kodu kimseyle paylaşmayın.',
             'center', 'demo:'.$leadId.':'.$now, 0, $now, $now + self::TTL, 'Otomatik demo');
         return ['verify' => true, 'phone' => self::mask($phone), 'expires' => $now + self::TTL];
     }
@@ -162,6 +167,9 @@ final class DemoAuto
             $this->db->prepare('INSERT INTO clinic_lead_review(lead_id,actor,stage,note,trial_partner) VALUES (?,?,?,?,?)')
                 ->execute([$lead, $actor['identifier'], 'won', 'Telefon kodla doğrulandı, Kullanım Sözleşmesi telefondan imzalandı; '.$s['days'].' günlük demo otomatik açıldı.', $created['id']]);
             $this->db->prepare('UPDATE demo_verification SET verified_at=?,partner_id=? WHERE lead_id=?')->execute([$now, $created['id'], $lead]);
+            // Yönetimde tanımlıysa yeni demoya hediye VetZimo SMS kredisi (bir kez).
+            $gift = (int)(new SmsProvider($this->db))->settings()['demoGift'];
+            if ($gift > 0) (new AddonPackages($this->db))->add($created['id'], 'sms', $gift, 'Demo hediyesi VetZimo SMS kredisi', 'demo-gift:'.$created['id'], $now, 'Otomatik demo');
             $this->db->commit();
             return ['activation' => $created['link'], 'days' => $s['days'], 'clinic' => $row['clinic'], 'email' => $row['email']];
         } catch (\Throwable $e) {

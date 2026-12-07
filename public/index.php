@@ -12,7 +12,7 @@ use VetNet\Cpanel\SessionRepository;
 
 require_once dirname(__DIR__).'/src/StaffPlan.php';
 
-foreach (['AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','FamilyPhotos','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','PhoneGateway','ClientPermit','SignDevice','PermitCampaign','PrintTemplates','Support','VetDrugCatalog','Livestock','DemoSeed','Commerce','Appearance','MarketSeo'] as $class) {
+foreach (['AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','FamilyPhotos','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','SmsProvider','PhoneGateway','ClientPermit','SignDevice','PermitCampaign','PrintTemplates','Support','VetDrugCatalog','Livestock','DemoSeed','Commerce','Appearance','MarketSeo'] as $class) {
     require_once dirname(__DIR__) . '/src/' . $class . '.php';
 }
 
@@ -144,6 +144,7 @@ try {
     if (!is_file($configPath)) throw new RuntimeException('PHP yapılandırması eksik.', 503);
     $config = require $configPath;
     VetNet\Cpanel\StaffMail::configure((string)($config['encryptionKey'] ?? ''));
+    VetNet\Cpanel\SmsProvider::configure($config);
     $origin = $config['origin'];
     $method = $_SERVER['REQUEST_METHOD'];
     // REQUEST_URI is a request target. Leading // is part of its path.
@@ -1040,6 +1041,12 @@ try {
             reply((new VetNet\Cpanel\AppDownloads($db,dirname(__DIR__),(string)$config['rateSecret']))->stats($days,$now)+['origin'=>$origin]);
         }
         if ($method==='GET' && $action==='chart-blur') reply((new VetNet\Cpanel\Appearance($db))->chartBlur());
+        if ($method==='GET' && in_array($action,['sms-provider','sms-provider-balance','sms-provider-senders'],true)) {
+            $smsProvider=new VetNet\Cpanel\SmsProvider($db);
+            if ($action==='sms-provider') reply($smsProvider->overview()+['packages'=>array_values(array_filter((new VetNet\Cpanel\AddonPackages($db))->catalog(),static fn($r)=>($r['kind'] ?? '')==='sms'))]);
+            if ($action==='sms-provider-balance') reply(['balance'=>$smsProvider->balance()]);
+            reply(['senders'=>$smsProvider->senders()]);
+        }
         if ($method==='GET' && $action==='center-contact') reply((new VetNet\Cpanel\CenterContact($db,(string)($config['encryptionKey'] ?? '')))->overview());
         if ($method==='GET' && $action==='team') reply(['team'=>$center->team(),'departments'=>Center::DEPARTMENTS]);
         if ($method==='GET' && $action==='market-status') reply(['pages'=>$management->marketStatus()]);
@@ -1129,6 +1136,25 @@ try {
                 $result=(new VetNet\Cpanel\CenterContact($db,(string)($config['encryptionKey'] ?? '')))->save($body);
                 $center->audit($actor['account_id'],'center.contact.updated');
                 reply($result);
+            }
+            if ($action==='sms-provider') {
+                $result=(new VetNet\Cpanel\SmsProvider($db))->save($body);
+                $center->audit($actor['account_id'],'sms.provider.updated');
+                reply($result);
+            }
+            if ($action==='sms-provider-test') {
+                // Yönetim deneme gönderimi gerçek kuyruktan geçer (kayıt ve sonuç aynı ekranda görünür); merkez hesabından kredi düşmez.
+                (new DealerLogin($db,$config['rateSecret']))->throttle('sms-provider-test:'.$actor['account_id'],$now);
+                $provider=new VetNet\Cpanel\SmsProvider($db);
+                $channel=($body->channel ?? 'sms')==='whatsapp'?'whatsapp':'sms';
+                if ($channel==='sms' && !$provider->ready()) throw new RuntimeException('Önce Netgsm\'i açın: API anahtarı ve gönderici başlığı girip kaydedin.',422);
+                if ($channel==='whatsapp' && !$provider->waReady()) throw new RuntimeException('Önce WhatsApp Business ayarlarını girip açın.',422);
+                $text=is_string($body->text ?? null)&&trim($body->text)!==''?trim($body->text):'VetZimo deneme mesajı';
+                $id=(new VetNet\Cpanel\PhoneGateway($db))->enqueue(VetNet\Cpanel\SmsProvider::CENTER_PARTNER,$channel,is_string($body->phone ?? null)?$body->phone:'',mb_substr($text,0,600),'center','test:'.$channel.':'.$now.':'.bin2hex(random_bytes(3)),0,$now,$now+600,'Yönetim deneme');
+                $provider->dispatch($now,5);
+                $row=$db->prepare('SELECT status,error,units,ext_id FROM phone_outbox WHERE id=?');$row->execute([$id]);
+                $center->audit($actor['account_id'],'sms.provider.test');
+                reply(['result'=>$row->fetch(PDO::FETCH_ASSOC)]+$provider->overview());
             }
             if ($action==='center-contact-test') {
                 (new DealerLogin($db,$config['rateSecret']))->throttle('center-contact-test:'.$actor['account_id'],$now);

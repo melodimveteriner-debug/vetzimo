@@ -3,6 +3,9 @@ declare(strict_types=1);
 
 namespace VetNet\Cpanel;
 
+require_once __DIR__.'/SmsProvider.php';
+require_once __DIR__.'/AddonPackages.php';
+
 use PDO;
 use RuntimeException;
 
@@ -16,14 +19,14 @@ final class PhoneGateway
     // Varsayılanlar araştırmaya dayanır: Android 30 dakikada 30'dan fazla SMS'te kullanıcı onayı ister (SMS arası ≥ 60 sn);
     // WhatsApp için resmi sınır yoktur, sabit değil rastgele aralık ve saatte 30'un altı önerilir (120 sn ±%20 ≈ saatte 30).
     public const DEFAULTS = ['sms' => false, 'simSlot' => '', 'smsInterval' => 75, 'smsPerDay' => 150,
-        'whatsapp' => 'off', 'waRiskAccepted' => false, 'waInterval' => 120, 'waPerDay' => 100, 'sendStart' => '10:00', 'sendHours' => 9, 'both' => false, 'smsAscii' => true, 'apps' => false];
+        'whatsapp' => 'off', 'waRiskAccepted' => false, 'waInterval' => 120, 'waPerDay' => 100, 'sendStart' => '10:00', 'sendHours' => 9, 'both' => false, 'smsAscii' => true, 'apps' => false, 'smsVia' => 'phone'];
     private const STALE = 900; // sonuç bildirilmeyen işler 15 dakika sonra "belirsiz" olur, tekrar gönderilmez
     /** Telefondaki uygulama bildirimlerinden okunan kanallar (Instagram, Facebook Messenger, Telegram, WhatsApp). */
     public const APP_KINDS = ['whatsapp', 'instagram', 'messenger', 'telegram'];
     private const APP_LINKS = ['whatsapp' => 'whatsapp://', 'instagram' => 'instagram://direct-inbox', 'messenger' => 'fb-messenger://', 'telegram' => 'tg://'];
     private const PAIR_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-    public function __construct(private readonly PDO $db) {}
+    public function __construct(private readonly PDO $db) { SmsProvider::schema($db); }
 
     private static function hash(string $value): string { return hash('sha256', $value); }
     private static function text(mixed $value, int $max): string { return is_string($value) ? mb_substr(trim(preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $value) ?? ''), 0, $max, 'UTF-8') : ''; }
@@ -56,10 +59,19 @@ final class PhoneGateway
     public function route(string $partner, string $channel): string|bool
     {
         try { $s = $this->settings($partner); } catch (\Throwable) { return false; }
-        if ($channel === 'sms') return $s['sms'] && $this->hasDevice($partner);
+        // "SMS'leri VetZimo'dan gönder" seçiliyse SMS Netgsm'den gider (telefon gerekmez); merkez Netgsm'i kapatırsa telefon hattına döner.
+        if ($channel === 'sms') return $this->smsVia($partner, $s) !== '' || ($s['sms'] && $this->hasDevice($partner));
         if ($channel === 'whatsapp') return in_array($s['whatsapp'], ['auto', 'assist'], true) ? $s['whatsapp'] : false;
         if ($channel === 'app') return $s['apps'] && $this->hasDevice($partner);
         return false;
+    }
+
+    /** Bu kliniğin SMS'i sağlayıcıyla (Netgsm) mı gidiyor? 'netgsm' | '' (telefon hattı) */
+    public function smsVia(string $partner, ?array $s = null): string
+    {
+        if ($partner === SmsProvider::CENTER_PARTNER) return 'netgsm';
+        $s ??= $this->settings($partner);
+        return $s['smsVia'] === 'vetzimo' && (new SmsProvider($this->db))->ready() ? 'netgsm' : '';
     }
 
     /** @return array<string,array{sms:bool,whatsapp:string|bool}> telefonla gönderimi açık klinikler */
@@ -98,11 +110,44 @@ final class PhoneGateway
         $s['both'] = !empty($input->both);
         $s['smsAscii'] = !empty($input->smsAscii);
         $s['apps'] = !empty($input->apps);
+        $prevVia = $this->smsVia($actor['partner_id']);
+        $want = ($input->smsVia ?? $s['smsVia']) === 'vetzimo' ? 'vetzimo' : 'phone';
+        if ($want === 'vetzimo' && !(new SmsProvider($this->db))->ready()) throw new RuntimeException('VetZimo SMS hizmeti şu an açık değil. SMS\'leri telefon hattından göndermeye devam edin.', 422);
+        $s['smsVia'] = $want;
         $this->db->prepare('INSERT INTO phone_gateway (partner_id,settings,updated_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE settings=VALUES(settings),updated_at=VALUES(updated_at)')
             ->execute([$actor['partner_id'], json_encode($s, JSON_UNESCAPED_UNICODE), $now]);
-        if ($s['sms']) $this->channel($actor['partner_id'], 'sms', $now);
+        if ($s['sms'] || $want === 'vetzimo') $this->channel($actor['partner_id'], 'sms', $now);
+        $this->moveQueued($actor['partner_id'], $prevVia, $this->smsVia($actor['partner_id'], $s), $now);
         if ($s['whatsapp'] === 'auto') $this->channel($actor['partner_id'], 'whatsapp', $now);
         return $this->status($actor, $now);
+    }
+
+    /**
+     * Gönderim yolu değişince sıradaki SMS'ler yeni yola taşınır: telefondan VetZimo'ya geçişte kredisi ayrılır (yetmeyen
+     * mesaj iptal edilir, kuyrukta nedeni görünür); VetZimo'dan telefona dönüşte ayrılan kredi iade edilir.
+     */
+    private function moveQueued(string $partner, string $from, string $to, int $now): void
+    {
+        if ($from === $to) return;
+        $q = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND channel='sms' AND status='queued' AND via=? ORDER BY priority,id LIMIT 5000");
+        $q->execute([$partner, $from]);
+        $addon = new AddonPackages($this->db);
+        $ascii = $this->settings($partner)['smsAscii'];
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            if ($to === '') {
+                if ($row['charge'] !== '') $addon->refundUnits($partner, 'sms', $row['charge'], $now);
+                $this->db->prepare("UPDATE phone_outbox SET via='',charge='',units=0 WHERE id=? AND status='queued'")->execute([$row['id']]);
+                continue;
+            }
+            $units = SmsProvider::plan($ascii ? self::gsm($row['body']) : $row['body'])['segments'];
+            $charge = 'nsms:m'.$row['id'].':'.$now;
+            if ($row['source'] === 'test' || $addon->consumeUnits($partner, 'sms', $units, $charge, $now)) {
+                $this->db->prepare("UPDATE phone_outbox SET via='netgsm',charge=?,units=? WHERE id=? AND status='queued'")->execute([$row['source'] === 'test' ? '' : $charge, $units, $row['id']]);
+            } else {
+                $this->finish($row, 'cancelled', 'VetZimo SMS\'e geçildi; SMS krediniz yetmediği için gönderilmedi.', $now);
+            }
+        }
+        if ($to !== '') SmsProvider::kick($this->db);
     }
 
     /** Sohbette telefon kanalı (SMS: Android ajanı, WhatsApp: bilgisayardaki WhatsApp Web). */
@@ -138,7 +183,7 @@ final class PhoneGateway
         $q = $this->db->prepare('SELECT id FROM phone_outbox WHERE source=? AND source_ref=?');
         $q->execute([$source, mb_substr($ref, 0, 190)]);
         if ($existing = (int)$q->fetchColumn()) return $existing;
-        if ($source !== 'test' && $channel !== 'app') {
+        if ($source !== 'test' && $channel !== 'app' && !str_starts_with($ref, 'test:')) {
             // Aynı alıcıya aynı metin son 24 saatte gönderildiyse/kuyruktaysa ikinci kez gönderilmez (çift tıklama, yeniden kaydetme, döngü).
             $same = $this->db->prepare("SELECT id FROM phone_outbox WHERE partner_id=? AND channel=? AND phone=? AND body=? AND created_at>?
                 AND status IN ('queued','claimed','sent','unknown') ORDER BY id DESC LIMIT 1");
@@ -155,12 +200,37 @@ final class PhoneGateway
                 if ($count >= 3) throw new RuntimeException('Bu kişiye son 24 saatte bu türde 3 mesaj gönderildi; tekrar göndermek için yarını bekleyin veya bağlantıyı kopyalayıp iletin.', 429);
             }
         }
-        $this->checkMonthlyLimit($partner, $channel, $source, $ref, $now);
-        $this->db->prepare('INSERT IGNORE INTO phone_outbox (partner_id,channel,phone,body,source,source_ref,priority,expires_at,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
-            ->execute([$partner, $channel, $phone, $body, $source, mb_substr($ref, 0, 190), $priority, $expires, mb_substr($by, 0, 120), $now]);
-        $q = $this->db->prepare('SELECT id FROM phone_outbox WHERE source=? AND source_ref=?');
+        // Yol: telefon hattı ('') ya da VetZimo SMS (Netgsm) / merkez WhatsApp Business (Cloud API).
+        $via = '';
+        if ($partner === SmsProvider::CENTER_PARTNER) {
+            if ($source !== 'center' || !in_array($channel, ['sms', 'whatsapp'], true)) throw new RuntimeException('Kuyruk isteği geçersiz.', 422);
+            $via = $channel === 'sms' ? 'netgsm' : 'wacloud';
+        } elseif ($channel === 'sms') {
+            $via = $this->smsVia($partner);
+        }
+        $units = 0; $charge = '';
+        if ($via === 'netgsm' && $partner !== SmsProvider::CENTER_PARTNER) {
+            // VetZimo SMS: her parça satın alınan SMS kredisinden düşer (kuyruğa alınırken ayrılır, gönderilemezse iade edilir).
+            $units = SmsProvider::plan($this->settings($partner)['smsAscii'] ? self::gsm($body) : $body)['segments'];
+            $charge = 'nsms:'.$source.':'.mb_substr($ref, 0, 150);
+            $addon = new AddonPackages($this->db);
+            if (!$addon->consumeUnits($partner, 'sms', $units, $charge, $now)) {
+                $left = max(0, $addon->balance($partner, 'sms'));
+                throw new RuntimeException('VetZimo SMS krediniz yetersiz: bu mesaj '.$units.' SMS kredisi gerektiriyor, kalan '.$left.'. Kredi mağazası › Ek paketler bölümünden SMS paketi alın ya da Telefon Bağlantısı › Ayarlar\'dan SMS\'leri telefon hattından gönderin.', 429);
+            }
+        } elseif ($via === 'netgsm') {
+            $units = SmsProvider::plan($body)['segments'];
+        } elseif ($via === '') {
+            $this->checkMonthlyLimit($partner, $channel, $source, $ref, $now);
+        }
+        $ins = $this->db->prepare('INSERT IGNORE INTO phone_outbox (partner_id,channel,phone,body,source,source_ref,priority,expires_at,created_by,created_at,via,units,charge) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
+        $ins->execute([$partner, $channel, $phone, $body, $source, mb_substr($ref, 0, 190), $priority, $expires, mb_substr($by, 0, 120), $now, $via, $units, $charge]);
+        $q = $this->db->prepare('SELECT id,charge FROM phone_outbox WHERE source=? AND source_ref=?');
         $q->execute([$source, mb_substr($ref, 0, 190)]);
-        return (int)$q->fetchColumn();
+        $row = $q->fetch(PDO::FETCH_ASSOC);
+        // Eşzamanlı aynı kayıt: kazanan satırın kredisi geçerlidir, kaybedenin ayırdığı (aynı referans) zaten tekildir.
+        if ($via !== '') SmsProvider::kick($this->db);
+        return (int)($row['id'] ?? 0);
     }
 
     /** Paketteki aylık SMS/WhatsApp sınırı (boş = sınırsız) ve bu ayki kullanım. Aynı kaynak kaydının yeniden kuyruğa alınması sayılmaz. */
@@ -180,7 +250,7 @@ final class PhoneGateway
     public function usedSince(string $partner, int $since): array
     {
         $q = $this->db->prepare("SELECT channel,COUNT(*) FROM phone_outbox WHERE partner_id=? AND created_at>=? AND channel IN ('sms','whatsapp')
-            AND status NOT IN ('failed','cancelled','expired') AND source<>'center' GROUP BY channel");
+            AND status NOT IN ('failed','cancelled','expired') AND source<>'center' AND via='' GROUP BY channel");
         $q->execute([$partner, $since]);
         $used = $q->fetchAll(PDO::FETCH_KEY_PAIR);
         $b = $this->db->prepare("SELECT channel,COALESCE(SUM(units),0) FROM clinic_bulk_message WHERE partner_id=? AND status<>'rejected' AND created_at>=? GROUP BY channel");
@@ -211,7 +281,7 @@ final class PhoneGateway
      */
     public function history(string $partner, string $channel, int $limit = 200): array
     {
-        $q = $this->db->prepare("SELECT id,channel,phone,body,status,source,source_ref,error,created_by,created_at,done_at FROM phone_outbox
+        $q = $this->db->prepare("SELECT id,channel,phone,body,status,source,source_ref,error,created_by,created_at,done_at,via,units FROM phone_outbox
             WHERE partner_id=? AND ".($channel === '' ? "channel IN ('sms','whatsapp')" : 'channel=?')." AND source<>'center' ORDER BY created_at DESC,id DESC LIMIT ".max(1, min(500, $limit)));
         $q->execute($channel === '' ? [$partner] : [$partner, $channel]);
         $map = ['queued' => 'queued', 'claimed' => 'sending', 'sent' => 'sent', 'unknown' => 'unknown', 'failed' => 'failed', 'expired' => 'expired', 'cancelled' => 'cancelled'];
@@ -221,7 +291,7 @@ final class PhoneGateway
             $digits = preg_replace('/\D+/', '', $r['phone']);
             $out[] = ['id' => 'gw'.$r['id'], 'channel' => $r['channel'], 'phone' => $r['phone'], 'masked_phone' => '+90 ••• ••• •• '.substr($digits, -2),
                 'body' => $r['body'], 'error' => $r['error'],
-                'status' => $map[$r['status']] ?? 'unknown', 'units' => in_array($r['status'], ['failed', 'cancelled', 'expired'], true) ? 0 : 1,
+                'status' => $map[$r['status']] ?? 'unknown', 'units' => in_array($r['status'], ['failed', 'cancelled', 'expired'], true) ? 0 : max(1, (int)$r['units']), 'via' => $r['via'] === 'netgsm' ? 'vetzimo' : 'phone',
                 'kind' => $kind, 'by' => $r['created_by'], 'created_at' => gmdate('Y-m-d H:i:s', (int)$r['created_at']),
                 'sent_at' => $r['done_at'] ? gmdate('Y-m-d H:i:s', (int)$r['done_at']) : null];
         }
@@ -276,7 +346,7 @@ final class PhoneGateway
 
     private function sentSince(string $partner, string $channel, int $since): int
     {
-        $q = $this->db->prepare("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=? AND channel=? AND status IN ('claimed','sent','unknown') AND COALESCE(claimed_at,done_at)>=?");
+        $q = $this->db->prepare("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=? AND channel=? AND via='' AND status IN ('claimed','sent','unknown') AND COALESCE(claimed_at,done_at)>=?");
         $q->execute([$partner, $channel, $since]);
         return (int)$q->fetchColumn();
     }
@@ -296,7 +366,7 @@ final class PhoneGateway
         $perDay = $channel === 'sms' ? $s['smsPerDay'] : $s['waPerDay'];
         $recent = $channel === 'sms' ? $this->sentSince($partner, 'sms', $now - 1800) : 0;
         if ($recent >= 29) return [[], 60]; // Android: 30 dakikada en çok 29 SMS (işletim sistemi sınırı)
-        $q = $this->db->prepare("SELECT COALESCE(MAX(claimed_at),0) FROM phone_outbox WHERE partner_id=? AND channel=? AND claimed_at IS NOT NULL");
+        $q = $this->db->prepare("SELECT COALESCE(MAX(claimed_at),0) FROM phone_outbox WHERE partner_id=? AND channel=? AND via='' AND claimed_at IS NOT NULL");
         $q->execute([$partner, $channel]);
         $last = (int)$q->fetchColumn();
         $gap = $now - $last;
@@ -320,7 +390,7 @@ final class PhoneGateway
     private function claim(string $partner, string $channel, string $device, int $limit, bool $priorityOnly, int $now): array
     {
         if ($limit <= 0) return [];
-        $q = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND channel=? AND status='queued' AND not_before<=?".($priorityOnly ? ' AND priority=0' : '').' ORDER BY priority,id LIMIT '.(int)$limit);
+        $q = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND channel=? AND via='' AND status='queued' AND not_before<=?".($priorityOnly ? ' AND priority=0' : '').' ORDER BY priority,id LIMIT '.(int)$limit);
         $q->execute([$partner, $channel, $now]);
         $jobs = [];
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
@@ -331,12 +401,20 @@ final class PhoneGateway
         return $jobs;
     }
 
+    /** Sağlayıcı (Netgsm / WhatsApp Cloud) gönderim sonucu. */
+    public function complete(array $row, string $status, string $error, int $now): void
+    {
+        $this->finish($row, $status, $error, $now);
+    }
+
     /** İş sonucunu kaydeder ve kaynağına (gelen kutusu, hatırlatma, toplu mesaj) yansıtır. */
     private function finish(array $row, string $status, string $error, int $now): void
     {
         $this->db->prepare('UPDATE phone_outbox SET status=?,error=?,done_at=? WHERE id=?')->execute([$status, mb_substr($error, 0, 300, 'UTF-8'), $now, $row['id']]);
         $mapped = ['sent' => 'accepted', 'failed' => 'rejected', 'expired' => 'rejected', 'cancelled' => 'rejected'][$status] ?? 'unknown';
-        if (in_array($status, ['failed', 'expired', 'cancelled'], true) && in_array($row['channel'], ['sms', 'whatsapp'], true)) {
+        if (($row['via'] ?? '') !== '') {
+            if (in_array($status, ['failed', 'expired', 'cancelled'], true) && ($row['charge'] ?? '') !== '') (new AddonPackages($this->db))->refundUnits($row['partner_id'], 'sms', $row['charge'], $now);
+        } elseif (in_array($status, ['failed', 'expired', 'cancelled'], true) && in_array($row['channel'], ['sms', 'whatsapp'], true)) {
             (new AddonPackages($this->db))->refund($row['partner_id'], $row['channel'], $row['source'].':'.mb_substr((string)$row['source_ref'], 0, 150), $now);
         }
         try {
@@ -472,7 +550,8 @@ final class PhoneGateway
         $this->sweep($partner, $now);
         $jobs = [];
         $wait = 15;
-        if ($s['sms']) {
+        // VetZimo SMS seçiliyse telefon SMS göndermez (gelen SMS'leri Sohbet'e aktarmaya devam eder).
+        if ($s['sms'] && $this->smsVia($partner, $s) === '') {
             [$jobs, $wait] = $this->schedule($partner, 'sms', $device['id'], $s, $now);
             if ($s['smsAscii']) foreach ($jobs as &$job) $job['body'] = self::gsm($job['body']);
             unset($job);
@@ -602,11 +681,12 @@ final class PhoneGateway
         $g->execute([$partner]);
         $wa = $g->fetch(PDO::FETCH_ASSOC) ?: ['wa_state' => '', 'wa_seen' => null, 'wa_error' => ''];
         $waOnline = $wa['wa_seen'] !== null && $now - (int)$wa['wa_seen'] < 120;
-        $list = $this->db->prepare('SELECT id,channel,phone,body,source,status,error,created_at,done_at,created_by FROM phone_outbox WHERE partner_id=? AND source<>"center" ORDER BY id DESC LIMIT 80');
+        $list = $this->db->prepare('SELECT id,channel,phone,body,source,status,error,created_at,done_at,created_by,via,units,dlr FROM phone_outbox WHERE partner_id=? AND source<>"center" ORDER BY id DESC LIMIT 80');
         $list->execute([$partner]);
         $outbox = array_map(static fn($r) => ['id' => (int)$r['id'], 'channel' => $r['channel'], 'phone' => $r['phone'], 'body' => $r['body'], 'source' => $r['source'], 'status' => $r['status'],
             'error' => $r['error'], 'at' => (int)$r['created_at'], 'doneAt' => $r['done_at'] === null ? null : (int)$r['done_at'], 'by' => $r['created_by'],
-            'link' => $r['channel'] === 'whatsapp' && $r['status'] === 'queued' ? self::waLink($r['phone'], $r['body']) : null], $list->fetchAll(PDO::FETCH_ASSOC));
+            'link' => $r['channel'] === 'whatsapp' && $r['status'] === 'queued' ? self::waLink($r['phone'], $r['body']) : null,
+            'via' => $r['via'], 'units' => (int)$r['units'], 'dlr' => $r['dlr']], $list->fetchAll(PDO::FETCH_ASSOC));
         $c = $this->db->prepare("SELECT channel,SUM(status='queued') q,SUM(status='sent' AND done_at>=?) s,SUM(status IN ('failed','unknown','expired') AND created_at>=?) f FROM phone_outbox WHERE partner_id=? AND source<>'center' GROUP BY channel");
         $day = self::dayStart($now);
         $c->execute([$day, $day, $partner]);
@@ -617,7 +697,9 @@ final class PhoneGateway
         return ['ownPhone' => $own === '' ? '' : '0'.substr($own, 3, 3).' '.substr($own, 6, 3).' '.substr($own, 9, 2).' '.substr($own, 11, 2), 'settings' => $s, 'devices' => $devices, 'canManage' => ($actor['role'] ?? '') === 'dealer', 'quietNow' => self::quiet($s, $now),
             'capacity' => ['sms' => self::capacity($s, 'sms'), 'whatsapp' => self::capacity($s, 'whatsapp')],
             'whatsappAgent' => ['state' => $waOnline ? $wa['wa_state'] : ($wa['wa_seen'] ? 'offline' : ''), 'lastSeen' => $wa['wa_seen'] === null ? null : (int)$wa['wa_seen'], 'error' => $wa['wa_error']],
-            'counts' => $counts, 'outbox' => $outbox];
+            'counts' => $counts, 'outbox' => $outbox,
+            'vetzimo' => ['available' => (new SmsProvider($this->db))->ready(), 'active' => $this->smsVia($partner, $s) === 'netgsm', 'credits' => max(0, (new AddonPackages($this->db))->balance($partner, 'sms')),
+                'shop' => (new AddonPackages($this->db))->eligible($partner)]];
     }
 
     public function act(array $actor, object $input, int $now): array
@@ -632,7 +714,7 @@ final class PhoneGateway
         if ($action === 'test') {
             $channel = $input->channel ?? '';
             if (!in_array($channel, ['sms', 'whatsapp'], true)) throw new RuntimeException('Kanal seçin.', 422);
-            if ($channel === 'sms' && !$this->hasDevice($partner)) throw new RuntimeException('Henüz telefon bağlanmadı. Kurulum sekmesinde "Eşleştirme kodu oluştur"a basın ve çıkan komutu telefondaki Termux uygulamasına yapıştırın.', 422);
+            if ($channel === 'sms' && $this->smsVia($partner) === '' && !$this->hasDevice($partner)) throw new RuntimeException('Henüz telefon bağlanmadı. Kurulum sekmesinde "Eşleştirme kodu oluştur"a basın ve çıkan komutu telefondaki Termux uygulamasına yapıştırın.', 422);
             if (!$this->route($partner, $channel)) throw new RuntimeException($channel === 'sms' ? 'SMS gönderimi kapalı. Ayarlar sekmesinde "SMS\'leri kliniğin telefonundan gönder" kutusunu işaretleyip Kaydet\'e basın.' : 'WhatsApp kapalı. Ayarlar sekmesinde WhatsApp için "Yarı otomatik" seçip Kaydet\'e basın.', 422);
             $digits = preg_replace('/\D/', '', (string)($input->phone ?? '')) ?? '';
             if (DealerLogin::normalizePhone((string)($input->phone ?? '')) === '') throw new RuntimeException('Telefon numarası geçersiz: başında 0 ile 11 hane (05XX XXX XX XX) olmalı; girilen '.strlen($digits).' hane.', 422);
@@ -663,7 +745,14 @@ final class PhoneGateway
             if (!in_array($row['status'], ['failed', 'expired', 'unknown'], true) || ($row['status'] !== 'expired' && empty($input->checked))) {
                 throw new RuntimeException($row['status'] === 'unknown' ? 'Önce alıcıya ulaşıp ulaşmadığını kontrol edip onaylayın.' : 'Bu mesaj yeniden denenemez.', 409);
             }
-            $this->db->prepare("UPDATE phone_outbox SET status='queued',device_id='',error='',claimed_at=NULL,done_at=NULL,expires_at=NULL,not_before=0 WHERE id=?")->execute([$id]);
+            $charge = '';
+            if ($row['via'] === 'netgsm' && $row['source'] !== 'test' && $row['charge'] !== '') {
+                // Gönderilemeyen mesajın kredisi iade edilmişti; yeniden denemede tekrar ayrılır.
+                $charge = 'nsms:r'.$row['id'].':'.$now;
+                if (!(new AddonPackages($this->db))->consumeUnits($partner, 'sms', max(1, (int)$row['units']), $charge, $now)) throw new RuntimeException('VetZimo SMS krediniz yetersiz. SMS paketi alın veya telefon hattına dönün.', 429);
+            }
+            $this->db->prepare("UPDATE phone_outbox SET status='queued',device_id='',error='',claimed_at=NULL,done_at=NULL,expires_at=NULL,not_before=0,dlr='',ext_id='',charge=IF(?<>'',?,charge) WHERE id=?")->execute([$charge, $charge, $id]);
+            if ($row['via'] !== '') SmsProvider::kick($this->db);
         } elseif ($action === 'opened') {
             // Yarı otomatik WhatsApp: personel "Aç ve gönder" ile WhatsApp'ı açtı.
             if ($row['channel'] !== 'whatsapp' || $row['status'] !== 'queued') throw new RuntimeException('Mesaj artık beklemiyor.', 409);

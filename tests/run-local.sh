@@ -72,6 +72,9 @@ fresh test_bridge empty;   run bridge.php env VETNET_TEST_DSN='mysql:host=127.0.
 fresh test_legal empty;    run legal.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_legal' php tests/legal.php
 fresh test_inbox empty;    run inbox.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_inbox' php tests/inbox.php
 fresh test_phone empty;    run phone-gateway.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_phone' php tests/phone-gateway.php
+ms=$(mktemp); MOCK_STATE=$ms php -S 127.0.0.1:18980 tests/netgsm-mock.php >/dev/null 2>&1 & mp=$!; sleep 0.5
+fresh test_sms empty;      run sms-provider.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_sms' MOCK_PORT=18980 php tests/sms-provider.php
+kill $mp; rm -f "$ms"
 fresh test_permit empty;   run client-permit.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_permit' php tests/client-permit.php
 fresh test_edoc empty;     run edoc.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_edoc' php tests/edoc.php
 fresh test_pkg empty;      run package-features.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_pkg' php tests/package-features.php

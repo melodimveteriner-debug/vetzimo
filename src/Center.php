@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 namespace VetNet\Cpanel;
+
+require_once __DIR__.'/PhoneGateway.php';
 use PDO;
 use RuntimeException;
 final class Center
@@ -354,7 +356,10 @@ final class Center
         try { $smtp = (new Notifications($this->db, (string)($config['encryptionKey'] ?? '')))->settings()['smtpEnabled'] ?? false; } catch (\Throwable) { $smtp = false; }
         if (!$smtp) $add($out, 'smtp', 'setup', 'E-posta (SMTP) ayarı yok', 'Aktivasyon, şifre ve bildirim e-postaları gitmez.', 0, 'bildirimler');
         try { $cc = (new CenterContact($this->db, (string)($config['encryptionKey'] ?? '')))->settings(); } catch (\Throwable) { $cc = []; }
-        if (($cc['linePartner'] ?? '') === '') $add($out, 'center-line', 'setup', 'Merkez SMS/WhatsApp hattı seçilmedi', 'Demo doğrulama kodu ve merkez uyarıları SMS ile gitmez.', 0, 'merkez-iletisim');
+        $smsCenter = (new SmsProvider($this->db))->centerVia('sms') === 'netgsm';
+        if (($cc['linePartner'] ?? '') === '' && !$smsCenter) $add($out, 'center-line', 'setup', 'Merkez SMS/WhatsApp hattı seçilmedi', 'Demo doğrulama kodu ve merkez uyarıları SMS ile gitmez. Telefon hattı seçin veya SMS ve WhatsApp Business sayfasından Netgsm\'i açın.', 0, 'merkez-iletisim');
+        try { $sp = (new SmsProvider($this->db))->overview()['settings']; } catch (\Throwable) { $sp = []; }
+        if (($sp['enabled'] ?? false) && ($sp['lastError'] ?? '') !== '' && time() - (int)($sp['lastErrorAt'] ?? 0) < 86400) $add($out, 'netgsm-error', 'setup', 'Netgsm SMS hatası', $sp['lastError'], 0, 'sms-whatsapp');
         try { $push = (new AppPush($this->db, $config))->status(); } catch (\Throwable) { $push = ['fcm' => false, 'apns' => false]; }
         if (!$push['fcm'] || !$push['apns']) $add($out, 'push', 'setup', 'Mobil bildirim anahtarları eksik', (!$push['fcm'] ? 'Android (FCM) ' : '').(!$push['apns'] ? 'iOS (APNs) ' : '').'ayarlanmadı; web bildirimi çalışır.', 0, 'uygulamalar');
         $noPrice = count(array_filter((new AddonPackages($this->db))->catalog(true), static fn($r) => $r['amount'] === null));

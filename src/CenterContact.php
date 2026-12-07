@@ -2,6 +2,8 @@
 declare(strict_types=1);
 namespace VetNet\Cpanel;
 
+require_once __DIR__.'/PhoneGateway.php';
+
 use PDO;
 use RuntimeException;
 
@@ -41,9 +43,10 @@ final class CenterContact
             JOIN phone_device d ON d.partner_id=p.id AND d.token_hash IS NOT NULL AND d.revoked_at IS NULL WHERE p.active=1 GROUP BY p.id,p.name ORDER BY p.name LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
         $name = '';
         if ($s['linePartner'] !== '') { $n = $this->db->prepare('SELECT name FROM partner_account WHERE id=?'); $n->execute([$s['linePartner']]); $name = (string)$n->fetchColumn(); }
-        $log = $this->db->prepare("SELECT channel,phone,status,created_at,LEFT(body,120) body FROM phone_outbox WHERE source='center' ORDER BY id DESC LIMIT 15");
+        $log = $this->db->prepare("SELECT channel,phone,status,created_at,LEFT(body,120) body,via FROM phone_outbox WHERE source='center' ORDER BY id DESC LIMIT 15");
         $log->execute();
-        return ['settings' => $s + ['lineName' => $name], 'lines' => array_map(static fn($l) => ['id' => $l['id'], 'name' => $l['name'], 'phones' => (int)$l['phones']], $lines),
+        $p = new SmsProvider($this->db);
+        return ['settings' => $s + ['lineName' => $name], 'routes' => ['sms' => $p->centerVia('sms'), 'whatsapp' => $p->centerVia('whatsapp')], 'lines' => array_map(static fn($l) => ['id' => $l['id'], 'name' => $l['name'], 'phones' => (int)$l['phones']], $lines),
             'log' => array_map(static fn($r) => ['created_at' => (int)$r['created_at']] + $r, $log->fetchAll(PDO::FETCH_ASSOC))];
     }
 
@@ -70,11 +73,15 @@ final class CenterContact
     public function send(string $phone, string $text, string $ref, int $now, array $channels = ['sms', 'whatsapp']): array
     {
         $s = $this->settings();
-        if ($s['linePartner'] === '' || DealerLogin::normalizePhone($phone) === '') return [];
+        if (DealerLogin::normalizePhone($phone) === '') return [];
         $gw = new PhoneGateway($this->db);
+        $provider = new SmsProvider($this->db);
         $done = [];
         foreach ($channels as $ch) {
-            try { $gw->enqueue($s['linePartner'], $ch, $phone, $text, 'center', $ch.':'.$ref, 0, $now, $now + 3 * 86400, 'VetZimo merkez'); $done[] = $ch; }
+            // Yönetim › SMS ve WhatsApp Business'ta seçildiyse Netgsm / WhatsApp Cloud API; değilse merkez telefon hattı.
+            $line = $provider->centerPartner($ch, $s['linePartner']);
+            if ($line === '') continue;
+            try { $gw->enqueue($line, $ch, $phone, $text, 'center', $ch.':'.$ref, 0, $now, $now + 3 * 86400, 'VetZimo merkez'); $done[] = $ch; }
             catch (\Throwable $e) { error_log('VetZimo center message: '.get_class($e)); }
         }
         return $done;

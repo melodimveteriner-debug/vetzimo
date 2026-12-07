@@ -26,7 +26,9 @@ export async function mountCenterContact(root, {call}) {
     const test = h("button", "mk-btn", "Deneme bildirimi gönder", {type: "button"});
     const actions = h("div", "mk-row"); actions.append(msg, test, save);
     form.append(h("h3", "", "Bana gelecek bildirimler"),
-      h("p", "mk-free", "SMS ve WhatsApp ücretsizdir: mesajlar VetZimo’ya ait Android telefondan, Telefon Bağlantısı ile gider. Netgsm veya Meta API gerekmez."),
+      h("p", "mk-free", data.routes && (data.routes.sms || data.routes.whatsapp)
+        ? "Merkez mesajları: SMS " + (data.routes.sms === "netgsm" ? "Netgsm'den (kurumsal başlık)" : "telefon hattından") + ", WhatsApp " + (data.routes.whatsapp === "wacloud" ? "WhatsApp Business (Cloud API) ile" : "telefon hattından") + " gider. Yol, SMS ve WhatsApp Business sayfasından değiştirilir."
+        : "SMS ve WhatsApp ücretsizdir: mesajlar VetZimo’ya ait Android telefondan, Telefon Bağlantısı ile gider. İsterseniz SMS ve WhatsApp Business sayfasından Netgsm veya WhatsApp Business'a geçebilirsiniz."),
       h("p", "mk-muted", "Bayilerin havale bildirimleri ve kartla ödemeleri yalnız merkez paneline uyarı olarak düşer ve aşağıdaki numara ile e-postaya gönderilir. Bu bildirimler hiçbir bayiye gitmez."),
       lab("Cep telefonum (SMS ve WhatsApp)", phone), lab("E-posta adresim", email, "Boş bırakılırsa Bildirim Merkezi’ndeki yönetici e-postası kullanılır."),
       h("strong", "", "Kanallar"), row,
@@ -53,7 +55,7 @@ export async function mountCenterContact(root, {call}) {
       tbl.innerHTML = "<thead><tr><th scope=col>Zaman</th><th scope=col>Kanal</th><th scope=col>Numara</th><th scope=col>Durum</th><th scope=col>Mesaj</th></tr></thead>";
       const tb = h("tbody");
       const st = {queued: "Sırada", claimed: "Gönderiliyor", sent: "Gönderildi", failed: "Hata", expired: "Süresi doldu", cancelled: "İptal", unknown: "Belirsiz"};
-      for (const r of data.log) { const tr = h("tr"); tr.append(h("td", "", when(r.created_at)), h("td", "", r.channel === "sms" ? "SMS" : "WhatsApp"), h("td", "", r.phone), h("td", "", st[r.status] || r.status), h("td", "", r.body)); tb.append(tr); }
+      for (const r of data.log) { const tr = h("tr"); tr.append(h("td", "", when(r.created_at)), h("td", "", (r.channel === "sms" ? "SMS" : "WhatsApp") + (r.via === "netgsm" ? " · Netgsm" : r.via === "wacloud" ? " · Business" : "")), h("td", "", r.phone), h("td", "", st[r.status] || r.status), h("td", "", r.body)); tb.append(tr); }
       tbl.append(tb); t.append(tbl); log.append(t);
     }
     const cols = h("div", "mk-cols"); cols.append(form, info);

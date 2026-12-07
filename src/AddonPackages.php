@@ -222,8 +222,8 @@ final class AddonPackages
         return $this->run(function () use ($partner, $limit) {
             // Tek tek mesaj düşümleri günlük olarak birleştirilir; satın alma ve iadeler ayrı satırdır.
             $q = $this->db->prepare("SELECT kind,delta,reason,actor,created_at FROM clinic_addon_ledger WHERE partner_id=? AND ref NOT LIKE 'use:%'
-                UNION ALL SELECT kind,SUM(delta),CONCAT('Aylık hak bittikten sonra gönderilen mesajlar (',COUNT(*),' adet)'),'',MAX(created_at)
-                FROM clinic_addon_ledger WHERE partner_id=? AND ref LIKE 'use:%' GROUP BY kind,FROM_UNIXTIME(created_at,'%Y-%m-%d')
+                UNION ALL SELECT kind,SUM(delta),CONCAT(IF(ref LIKE 'use:nsms:%','VetZimo SMS (Netgsm) gönderimleri (','Aylık hak bittikten sonra gönderilen mesajlar ('),COUNT(*),' mesaj)'),'',MAX(created_at)
+                FROM clinic_addon_ledger WHERE partner_id=? AND ref LIKE 'use:%' GROUP BY kind,FROM_UNIXTIME(created_at,'%Y-%m-%d'),ref LIKE 'use:nsms:%'
                 ORDER BY created_at DESC LIMIT ".max(1, min(200, $limit)));
             $q->execute([$partner, $partner]);
             return array_map(static fn($r) => ['channel' => $r['kind'], 'kind' => $r['kind'], 'label' => self::KINDS[$r['kind']][0] ?? $r['kind'], 'delta' => (int)$r['delta'],
@@ -249,6 +249,41 @@ final class AddonPackages
         } finally {
             $this->db->query("SELECT RELEASE_LOCK($lock)");
         }
+    }
+
+    /**
+     * Birden çok birim (VetZimo SMS'inde mesajın parça sayısı) tek kayıtla düşer. Kredi yetmezse hiçbiri düşmez (false).
+     * Aynı referans ikinci kez düşülmez (eşzamanlı aynı kayıt için de: kilit altında).
+     */
+    public function consumeUnits(string $partner, string $kind, int $units, string $ref, int $now, string $reason = 'VetZimo SMS gönderimi'): bool
+    {
+        if ($units < 1) return true;
+        $lock = "CONCAT('vz-addon-',MD5(".$this->db->quote($partner.':'.$kind)."))";
+        $this->db->query("SELECT GET_LOCK($lock,5)");
+        try {
+            $exists = $this->run(function () use ($partner, $ref) {
+                $q = $this->db->prepare('SELECT 1 FROM clinic_addon_ledger WHERE partner_id=? AND ref=?');
+                $q->execute([$partner, 'use:'.$ref]);
+                return (bool)$q->fetchColumn();
+            });
+            if ($exists) return true;
+            if ($this->balance($partner, $kind) < $units) return false;
+            $this->add($partner, $kind, -$units, $reason, 'use:'.$ref, $now);
+            return true;
+        } finally {
+            $this->db->query("SELECT RELEASE_LOCK($lock)");
+        }
+    }
+
+    /** consumeUnits ile düşülen birimlerin tamamı bir kez iade edilir. */
+    public function refundUnits(string $partner, string $kind, string $ref, int $now): void
+    {
+        try {
+            $q = $this->db->prepare('SELECT ref,delta FROM clinic_addon_ledger WHERE partner_id=? AND ref IN (?,?)');
+            $q->execute([$partner, 'use:'.$ref, 'refund:'.$ref]);
+            $rows = $q->fetchAll(PDO::FETCH_KEY_PAIR);
+            if (isset($rows['use:'.$ref]) && !isset($rows['refund:'.$ref])) $this->add($partner, $kind, -(int)$rows['use:'.$ref], 'Gönderilemeyen VetZimo SMS\'inin kredisi iade edildi', 'refund:'.$ref, $now);
+        } catch (\PDOException) { /* defter yoksa iade edilecek kredi de yoktur */ }
     }
 
     /** Ek krediden düşülen mesaj gönderilemediyse kredi iade edilir (bir kez). */

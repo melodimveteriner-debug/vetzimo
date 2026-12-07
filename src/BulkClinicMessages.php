@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 namespace VetNet\Cpanel;
+
+require_once __DIR__.'/PhoneGateway.php';
 require_once __DIR__.'/PatientIdentity.php';
 
 use PDO;
@@ -55,7 +57,12 @@ final class BulkClinicMessages
         $partner=$actor['partner_id'];
         $provider=$this->config['appointmentReminderConnections'][$partner][$channel]??[];
         // Telefon Bağlantısı açıksa mesaj kliniğin kendi hattından gider: kredi düşmez, WhatsApp'ta onaylı şablon gerekmez.
-        $viaPhone=(bool)(new PhoneGateway($this->db))->route($partner,$channel);
+        $gateway=new PhoneGateway($this->db);
+        $viaPhone=(bool)$gateway->route($partner,$channel);
+        // VetZimo SMS (Netgsm): mesaj başına parça sayısı kadar SMS kredisi gerekir; kredi kuyruğa alınırken düşer.
+        $viaNetgsm=$channel==='sms' && $viaPhone && $gateway->smsVia($partner)==='netgsm';
+        $ascii=$viaNetgsm && $gateway->settings($partner)['smsAscii'];
+        $credit=$viaNetgsm?max(0,(new AddonPackages($this->db))->balance($partner,'sms')):0;
         if (!$preview) $this->db->beginTransaction();
         try {
             if (!$preview) {
@@ -126,9 +133,10 @@ final class BulkClinicMessages
                 $phones[$phone]=true;
                 $characters=preg_match_all('/./us',$filled)+preg_match_all('/[\x{10000}-\x{10FFFF}]/u',$filled);
                 $units=$viaPhone?0:($channel==='whatsapp'?1:($characters<=70?1:(int)ceil($characters/67)));
+                $segments=$viaNetgsm?SmsProvider::plan($ascii?PhoneGateway::gsm($filled):$filled)['segments']:0;
                 $proof=hash_hmac('sha256',json_encode([$actor['membership_id'],$partner,$branch,$channel,$iys,$client->id,$phone,$filled,$variables],
                     JSON_THROW_ON_ERROR),$this->config['rateSecret']);
-                $result['body']=$filled;$result['units']=$units;
+                $result['body']=$filled;$result['units']=$viaNetgsm?$segments:$units;
                 if ($preview) {
                     $result['status']='ready';$result['proof']=$proof;
                 } elseif (!is_string($target->proof??null) || !hash_equals($proof,$target->proof)) {
@@ -139,7 +147,9 @@ final class BulkClinicMessages
                     $existing->execute([$id]);
                     if ($status=$existing->fetchColumn()) {
                         $result['status']=$status;
-                    } elseif (!$this->afford($partner,$channel,$viaPhone?1:$units,$balance,$id)) {
+                    } elseif ($viaNetgsm && $credit<$segments) {
+                        $result['reason']='VetZimo SMS krediniz yetersiz (bu mesaj '.$segments.' kredi). Ek paketlerden SMS paketi alın.';
+                    } elseif (!$viaNetgsm && !$this->afford($partner,$channel,$viaPhone?1:$units,$balance,$id)) {
                         $result['reason']=($channel==='sms'?'SMS':'WhatsApp').' hakkınız bitmiştir. Ek paket alarak gönderime devam edebilirsiniz.';
                     } else {
                         $job=['channel'=>$channel,'phone'=>$phone,'message'=>$filled,'parameters'=>$variables,
@@ -148,7 +158,7 @@ final class BulkClinicMessages
                         $this->db->prepare('INSERT INTO clinic_bulk_message(id,partner_id,branch_id,data_branch,membership_id,channel,client_id,masked_phone,payload,units)
                             VALUES (?,?,?,?,?,?,?,?,?,?)')->execute([$id,$partner,$branch,$dataBranch,$actor['membership_id'],$channel,$client->id,
                                 '+90 ••• ••• •• '.substr($phone,-2),json_encode($job,JSON_THROW_ON_ERROR),$units]);
-                        $balance=max(0,$balance-($viaPhone?1:$units));
+                        if ($viaNetgsm) $credit-=$segments; else $balance=max(0,$balance-($viaPhone?1:$units));
                         $result['status']='queued';
                     }
                 }

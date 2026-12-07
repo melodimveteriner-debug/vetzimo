@@ -21,11 +21,19 @@ try {
     try { (new VetNet\Cpanel\DailyNote($db))->fanout(time()); } catch (Throwable $e) { fwrite(STDERR, 'Günlük ekip notu gönderilemedi.'.PHP_EOL); }
     // Abonelik hatırlatmaları ve süresi dolan oturum temizliği: ayrı cron satırı yoksa günde bir kez buradan başlar.
     VetNet\Cpanel\CronGuard::runDailyJobs($db, $root);
+    // VetZimo SMS (Netgsm) ve merkez WhatsApp Business kuyruğu: pencereye giren hatırlatma/toplu mesajlar ve iletim raporları.
+    VetNet\Cpanel\SmsProvider::configure($config);
+    $sms = static function () use ($db): void {
+        try { $p = new VetNet\Cpanel\SmsProvider($db); $p->dispatch(time(), 300); $p->reports(time()); }
+        catch (Throwable $e) { fwrite(STDERR, 'VetZimo SMS kuyruğu gönderilemedi ('.get_class($e).').'.PHP_EOL); }
+    };
+    $sms();
     $pregnant = 0;
     try { $pregnant = (int)$db->query('SELECT COUNT(*) FROM clinic_pregnancy WHERE ended IS NULL')->fetchColumn(); } catch (PDOException) {}
     if ($connections === [] && $pregnant === 0 && (new VetNet\Cpanel\PhoneGateway($db))->routesAll() === []) exit(0);
     $stats = (new AppointmentReminders($db))->run($connections, time(), new VetNet\Cpanel\Notifications($db,$config['encryptionKey'] ?? ''));
     (new VetNet\Cpanel\BulkClinicMessages($db,$config))->deliver();
+    $sms();
     if ($stats['accepted'] || $stats['rejected'] || $stats['unknown']) {
         fwrite(STDOUT, json_encode($stats, JSON_THROW_ON_ERROR) . PHP_EOL);
     }

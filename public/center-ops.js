@@ -23,7 +23,7 @@ export async function mountCenterSuite(ui,session){
   ['degisiklikler','Son Değişiklikler',()=>manage('releases')],
   ['yedekleme','Yedekleme',()=>backup(false)],['aktarim','Klinik Verisi İçe Aktar',()=>backup(true)],
   ['okc','Entegrasyonlar · ÖKC',()=>manage('okc')],['evde-hizmet','Evde Hizmet Paketleri',visitPackages],
-  ['iletisim','İletişim Mesajları',contactInbox],['merkez-iletisim','Merkez Bildirimleri',centerContact],['ekip','Merkez Ekibi',centerTeam]
+  ['iletisim','İletişim Mesajları',contactInbox],['merkez-iletisim','Merkez Bildirimleri',centerContact],['sms-whatsapp','SMS ve WhatsApp Business',smsWhatsApp],['ekip','Merkez Ekibi',centerTeam]
  ];
  // Departman hesapları yalnız kendi bölümlerini görür (sunucu da aynı kuralı uygular).
  const department=session.department||'owner';
@@ -97,6 +97,7 @@ export async function mountCenterSuite(ui,session){
   ['Ödemeler',['odemeler','odeme-kanallari','magaza-banka']],
   ['Finans ve raporlar',['muhasebe','satislar','tahsilatlar','raporlar']],
   ['İletişim ve bildirimler',['iletisim','bildirimler','merkez-iletisim','duyurular','reklam']],
+  ['SMS ve WhatsApp Business',['sms-whatsapp']],
   ['Satış sitesi',['site','yasal','degisiklikler']],
   ['Uygulamalar ve entegrasyonlar',['uygulamalar','okc']],
   ['Sistem ve güvenlik',['saglik','tema','guvenlik','ekip','kayitlar','yedekleme','aktarim']],
@@ -108,7 +109,7 @@ export async function mountCenterSuite(ui,session){
   paketler:'Pet, Büyükbaş ve Pet + Büyükbaş paketlerinin özellik, modül, sınır ve fiyatları.','ek-paketler':'SMS, WhatsApp ve diğer sınırlı haklar için ek paketler; gizleme ve elle kredi.','evde-hizmet':'Evde hizmet paket şablonları.',
   odemeler:'Bayi ödeme bildirimleri ve onaylar.','odeme-kanallari':'PayTR kart ödemesi ayarı; abonelik ve ek paket siparişleri, havale onayı.','magaza-banka':'Havale/EFT ile satış için IBAN ve alıcı bilgisi.',
   muhasebe:'Tüm bayilerin kasa hareketleri.',satislar:'Bayilerin satışlarda aldığı ödemeler.',tahsilatlar:'Bayilerin ek tahsilatları.',raporlar:'Dönemsel mali özet.',
-  iletisim:'Satış sitesindeki iletişim formundan gelen mesajlar; buradan yazdığınız yanıt kişiye e-posta ile gider.',bildirimler:'E-posta (SMTP) ve bildirim kanalları.','merkez-iletisim':'Merkezin SMS/WhatsApp hattı ve yöneticiye giden uyarılar.',duyurular:'Bayi panelinde görünen duyurular.',reklam:'Bayi panelindeki tanıtım alanları.',
+  iletisim:'Satış sitesindeki iletişim formundan gelen mesajlar; buradan yazdığınız yanıt kişiye e-posta ile gider.',bildirimler:'E-posta (SMTP) ve bildirim kanalları.','merkez-iletisim':'Merkezin SMS/WhatsApp hattı ve yöneticiye giden uyarılar.','sms-whatsapp':'VetZimo SMS (Netgsm API), merkez WhatsApp Business, SMS paketleri ve gönderim kaydı.',duyurular:'Bayi panelinde görünen duyurular.',reklam:'Bayi panelindeki tanıtım alanları.',
   site:'Satış sitesi sayfaları, metinler ve görseller.',yasal:'KVKK, gizlilik, kullanım şartları ve çerez metinleri.',degisiklikler:'Sürüm notları (Son değişiklikler).',
   uygulamalar:'Mobil/masaüstü uygulamalar, bildirim (push) anahtarları ve şablonlar.',okc:'Yazar kasa (ÖKC) entegrasyonları.',
   tema:'Yönetim paneli görünümü.',guvenlik:'Doğrulama, oturum ve güvenlik ayarları.',ekip:'Merkez ekip hesapları ve departmanlar.',kayitlar:'Yönetim işlem günlüğü.',saglik:'Sunucu kotaları, zamanlanmış görevler ve büyüyen klinikler.',yedekleme:'Klinik verisi yedeği.',aktarim:'Başka yazılımlardan klinik verisi içe aktarma.'};
@@ -291,10 +292,13 @@ export async function mountCenterSuite(ui,session){
    el('h3','Abonelik ve ek paket siparişleri'),list);
  }
  async function centerContact(){
-  const m=await import('./center-team.js?v=3');await m.mountCenterContact(content,{call,el});
+  const m=await import('./center-team.js?v=4');await m.mountCenterContact(content,{call,el});
+ }
+ async function smsWhatsApp(){
+  const m=await import('./center-sms.js?v=2');await m.mountCenterSms(content,{call,el});
  }
  async function centerTeam(){
-  const m=await import('./center-team.js?v=3');await m.mountCenterTeam(content,{call,el});
+  const m=await import('./center-team.js?v=4');await m.mountCenterTeam(content,{call,el});
  }
  async function plans(){
   const {plans:catalog,termFields,featureFields}=await call('plans');opsFeatureFields=featureFields||{};
