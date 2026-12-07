@@ -606,3 +606,11 @@ a.lv-kpi:hover,a.lv-kpi:focus-visible{transform:translateY(-3px);box-shadow:0 14
 @media (max-width:1024px){.hz-cols-plot>div.hz-col:nth-of-type(even) small{visibility:hidden}}
 @media (max-width:640px){.hz-cols-plot>div.hz-col:nth-of-type(n) small{visibility:hidden}.hz-cols-plot>div.hz-col:nth-of-type(3n+1) small{visibility:visible}}
 .hz-cols-plot{padding-inline:10px}
+/* Sekme çubuğu: masaüstü/tablette yatay kaydırma yok; küçülür, sığmazsa ortalı alt satıra geçer */
+@media (min-width:641px){
+  .lv-tabs{flex-wrap:wrap;justify-content:space-evenly;overflow:visible;gap:2px;padding:5px}
+  .lv-tabs a{flex:0 1 auto;justify-content:center;gap:5px;padding:6px 8px;min-height:36px;font-size:.8rem}
+  .lv-tabs .lv-ic{width:14px;height:14px}
+}
+@media (min-width:641px) and (max-width:1500px){.lv-tabs a{padding:6px 6px;font-size:.78rem}.lv-tabs .lv-ic{display:none}}
+@media (min-width:641px) and (max-width:900px){.lv-tabs a{padding:5px 4px;font-size:.72rem}}
