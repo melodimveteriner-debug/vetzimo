@@ -245,6 +245,30 @@ $par=array_values(array_filter(array_slice($state()['sent'],$n0),fn($x)=>str_sta
 ok(count($par)===37 && count(array_unique(array_column($par,'ref')))===37,'Eşzamanlı gönderimde eksik veya çift mesaj: '.count($par));
 ok((int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE source_ref LIKE 'par:%' AND status='sent'")->fetchColumn()===37,'Paralel mesajlar gönderildi işaretlenmedi');
 
+// ── Gönderim geçmişi: Mobil SMS / VetZimo SMS / WhatsApp ayrı; kalan kredi özeti gerçek defterle aynı
+$gw->saveSettings($actor,$settings(['smsVia'=>'phone']),$now);
+$mob=$gw->enqueue($partner,'sms','05551000280','Telefondan giden','manual','note:mob',0,$now);
+$db->exec("INSERT INTO phone_outbox(partner_id,channel,phone,body,status,source,source_ref,priority,not_before,expires_at,created_at,created_by,via) SELECT partner_id,'whatsapp',phone,'WhatsApp mesajı',status,source,'wa:1',priority,not_before,expires_at,created_at,created_by,'' FROM phone_outbox WHERE id=".$mob);
+$gw->saveSettings($actor,$settings(['smsVia'=>'vetzimo']),$now);
+$bulkH=new BulkClinicMessages($db,['rateSecret'=>str_repeat('h',32),'appointmentReminderConnections'=>[]]);
+$hv=$bulkH->history($actor,'sms','vetzimo',$now); $hp=$bulkH->history($actor,'sms','phone',$now); $hw=$bulkH->history($actor,'whatsapp','',$now); $ha=$bulkH->history($actor,'sms','',$now);
+ok($hv['items'] && !array_filter($hv['items'],fn($x)=>$x['via']!=='vetzimo') && array_filter($hv['items'],fn($x)=>$x['dlr']==='DELIVERED'),'VetZimo SMS sekmesi telefon kaydı içeriyor veya iletim raporu yok');
+ok(count($hp['items'])===1 && $hp['items'][0]['body']==='Telefondan giden' && $hp['items'][0]['via']==='phone','Mobil SMS sekmesi yanlış: '.count($hp['items']));
+ok(count($hw['items'])===1 && $hw['items'][0]['channel']==='whatsapp' && !isset($hw['vetzimo']),'WhatsApp sekmesi yanlış');
+ok(count($ha['items'])===count($hv['items'])+1,'Tüm SMS geçmişi iki sekmenin toplamı değil');
+$sum=$hv['vetzimo'];
+$usedDb=(int)$db->query("SELECT COALESCE(SUM(units),0) FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND via='netgsm' AND status IN ('sent','unknown')")->fetchColumn();
+ok($sum['active'] && $sum['credits']===$credit() && $sum['credits']===0 && $sum['bought']===37 && $sum['used']===$usedDb && $sum['reserved']===0 && $sum['delivered']>0,'Kalan kredi özeti yanlış: '.json_encode($sum));
+$addon->add($partner,'sms',5,'Test paketi 2','grant:t2',$now);
+$sum=$bulkH->history($actor,'sms','vetzimo',$now)['vetzimo'];
+ok($sum['credits']===5 && $sum['bought']===42,'Paket alınca kalan kredi güncellenmedi');
+$r1=$gw->enqueue($partner,'sms','05551000281','Ayrılan kredi','manual','note:res',0,$now+0);
+$sum=$bulkH->history($actor,'sms','vetzimo',$now)['vetzimo'];
+ok($sum['credits']===4 && $sum['reserved']===1,'Sıradaki mesaj kredisi ayrılmış görünmüyor: '.json_encode($sum));
+try { $bulkH->history($actor,'whatsapp','vetzimo',$now); $accepted=true; } catch (RuntimeException) { $accepted=false; }
+ok(!$accepted,'WhatsApp için VetZimo yolu kabul edildi');
+$sp->dispatch($now,10);
+
 // ── Netgsm kapatılınca bayi telefon hattına döner (telefon bağlıysa)
 $sp->save((object)['enabled'=>false,'sender'=>'VETZIMO']);
 ok($gw->smsVia($partner)==='' && $gw->route($partner,'sms')===true,'Netgsm kapanınca telefon hattına dönülmedi');

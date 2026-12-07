@@ -19,9 +19,11 @@ final class BulkClinicMessages
             ClinicAccess::action($actor,$channel.($send?'Send':'History'),$send);
     }
 
-    public function history(array $actor,string $channel): array
+    /** @param string $via '' = tümü, 'phone' = telefon hattı (ve eski sağlayıcı toplu gönderimleri), 'vetzimo' = VetZimo SMS */
+    public function history(array $actor,string $channel,string $via='',int $now=0): array
     {
         if (!self::channelGrant($actor,$channel,false)) throw new RuntimeException('Bu kanalın geçmişini görüntüleme izniniz yok.',403);
+        if (!in_array($via,['','phone','vetzimo'],true) || ($via==='vetzimo' && $channel!=='sms')) throw new RuntimeException('Geçersiz gönderim yolu.',422);
         $params=[$actor['partner_id'],$channel];
         $scope='';
         if ($actor['role']!=='dealer') { $scope=' AND branch_id=?'; $params[]=$actor['branch_id']; }
@@ -29,13 +31,15 @@ final class BulkClinicMessages
         $q=$this->db->prepare("SELECT id,channel,client_id,masked_phone,status,units,created_at,'bulk' AS kind,'' AS `by` FROM clinic_bulk_message
             WHERE partner_id=? AND channel=? AND units>0".$scope.' ORDER BY created_at DESC,id DESC LIMIT 200');
         $q->execute($params);
-        $items=$q->fetchAll(PDO::FETCH_ASSOC);
+        $items=$via==='vetzimo'?[]:$q->fetchAll(PDO::FETCH_ASSOC);
         // Telefon hattından giden tekil mesajlar (hatırlatma, davet, gelen kutusu yanıtı, deneme) şubeye bağlı değildir; bayi yöneticisi görür.
         if ($actor['role']==='dealer') {
-            $items=[...$items,...(new PhoneGateway($this->db))->history($actor['partner_id'],$channel)];
+            $items=[...$items,...(new PhoneGateway($this->db))->history($actor['partner_id'],$channel,200,$via)];
             usort($items,static fn($a,$b)=>strcmp($b['created_at'],$a['created_at']));
         }
-        return ['items'=>array_slice($items,0,300)];
+        $out=['items'=>array_slice($items,0,300)];
+        if ($channel==='sms') $out['vetzimo']=(new PhoneGateway($this->db))->vetzimoSummary($actor['partner_id'],$now?:time());
+        return $out;
     }
 
     public function bulk(array $actor,object $input,bool $preview): array

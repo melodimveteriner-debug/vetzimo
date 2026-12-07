@@ -279,10 +279,12 @@ final class PhoneGateway
      * Gönderim geçmişi: telefon hattından giden mesajlar (bayi yöneticisi görür): alıcı telefonu, mesaj metni, gönderen, tarih-saat.
      * $channel boşsa SMS ve WhatsApp birlikte.
      */
-    public function history(string $partner, string $channel, int $limit = 200): array
+    /** @param string $via '' = tümü, 'phone' = telefon hattı, 'vetzimo' = VetZimo SMS (Netgsm) */
+    public function history(string $partner, string $channel, int $limit = 200, string $via = ''): array
     {
-        $q = $this->db->prepare("SELECT id,channel,phone,body,status,source,source_ref,error,created_by,created_at,done_at,via,units FROM phone_outbox
-            WHERE partner_id=? AND ".($channel === '' ? "channel IN ('sms','whatsapp')" : 'channel=?')." AND source<>'center' ORDER BY created_at DESC,id DESC LIMIT ".max(1, min(500, $limit)));
+        $viaSql = $via === 'vetzimo' ? " AND via='netgsm'" : ($via === 'phone' ? " AND via=''" : '');
+        $q = $this->db->prepare("SELECT id,channel,phone,body,status,source,source_ref,error,created_by,created_at,done_at,via,units,dlr FROM phone_outbox
+            WHERE partner_id=? AND ".($channel === '' ? "channel IN ('sms','whatsapp')" : 'channel=?')." AND source<>'center'".$viaSql." ORDER BY created_at DESC,id DESC LIMIT ".max(1, min(500, $limit)));
         $q->execute($channel === '' ? [$partner] : [$partner, $channel]);
         $map = ['queued' => 'queued', 'claimed' => 'sending', 'sent' => 'sent', 'unknown' => 'unknown', 'failed' => 'failed', 'expired' => 'expired', 'cancelled' => 'cancelled'];
         $out = [];
@@ -291,11 +293,39 @@ final class PhoneGateway
             $digits = preg_replace('/\D+/', '', $r['phone']);
             $out[] = ['id' => 'gw'.$r['id'], 'channel' => $r['channel'], 'phone' => $r['phone'], 'masked_phone' => '+90 ••• ••• •• '.substr($digits, -2),
                 'body' => $r['body'], 'error' => $r['error'],
-                'status' => $map[$r['status']] ?? 'unknown', 'units' => in_array($r['status'], ['failed', 'cancelled', 'expired'], true) ? 0 : max(1, (int)$r['units']), 'via' => $r['via'] === 'netgsm' ? 'vetzimo' : 'phone',
+                'status' => $map[$r['status']] ?? 'unknown', 'units' => in_array($r['status'], ['failed', 'cancelled', 'expired'], true) ? 0 : max(1, (int)$r['units']), 'via' => $r['via'] === 'netgsm' ? 'vetzimo' : 'phone', 'dlr' => (string)$r['dlr'],
                 'kind' => $kind, 'by' => $r['created_by'], 'created_at' => gmdate('Y-m-d H:i:s', (int)$r['created_at']),
                 'sent_at' => $r['done_at'] ? gmdate('Y-m-d H:i:s', (int)$r['done_at']) : null];
         }
         return $out;
+    }
+
+    /** VetZimo SMS kredi özeti: kalan kredi, bu ay kullanılan (gönderilen parça), sırada ayrılmış, iade edilen ve iletim durumu. */
+    public function vetzimoSummary(string $partner, int $now): array
+    {
+        $month = (new \DateTimeImmutable('@'.$now))->setTimezone(new \DateTimeZone('Europe/Istanbul'))->modify('first day of this month')->setTime(0, 0)->getTimestamp();
+        $q = $this->db->prepare("SELECT
+              COALESCE(SUM(CASE WHEN status IN ('sent','unknown') THEN units END),0) AS used,
+              COALESCE(SUM(CASE WHEN status IN ('queued','claimed') THEN units END),0) AS reserved,
+              COALESCE(SUM(CASE WHEN status IN ('failed','expired','cancelled') THEN units END),0) AS refunded,
+              COUNT(CASE WHEN status IN ('sent','unknown') THEN 1 END) AS messages,
+              COUNT(CASE WHEN dlr='DELIVERED' THEN 1 END) AS delivered,
+              COUNT(CASE WHEN dlr<>'' AND dlr<>'DELIVERED' THEN 1 END) AS undelivered,
+              COUNT(CASE WHEN status='failed' THEN 1 END) AS failed
+            FROM phone_outbox WHERE partner_id=? AND via='netgsm' AND created_at>=?");
+        $q->execute([$partner, $month]);
+        $r = array_map('intval', $q->fetch(PDO::FETCH_ASSOC) ?: []);
+        $addon = new AddonPackages($this->db);
+        try { $credits = $addon->balance($partner, 'sms'); $bought = $this->boughtSms($partner); } catch (\PDOException) { $credits = 0; $bought = 0; }
+        return ['active' => $this->smsVia($partner) === 'netgsm', 'available' => (new SmsProvider($this->db))->ready(),
+            'credits' => $credits, 'bought' => $bought, 'monthFrom' => $month] + $r;
+    }
+
+    private function boughtSms(string $partner): int
+    {
+        $q = $this->db->prepare("SELECT COALESCE(SUM(delta),0) FROM clinic_addon_ledger WHERE partner_id=? AND kind='sms' AND delta>0 AND ref NOT LIKE 'refund:%'");
+        $q->execute([$partner]);
+        return (int)$q->fetchColumn();
     }
 
     /** Günlük gönderim penceresi dışında mı? (Türkiye saati; başlangıç + süre, gece yarısını aşabilir.) */

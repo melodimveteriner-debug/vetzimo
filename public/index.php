@@ -2106,9 +2106,9 @@ try {
         $actor=$workspaces->actor($_COOKIE,$now);
         $bulk=new VetNet\Cpanel\BulkClinicMessages($db,$config);
         if ($method==='GET' && $path==='/api/dealer/messages/history') {
-            $channel=$_GET['channel']??'';
-            if (!is_string($channel)) throw new RuntimeException('Geçersiz kanal.',422);
-            reply($bulk->history($actor,$channel));
+            $channel=$_GET['channel']??''; $via=$_GET['via']??'';
+            if (!is_string($channel) || !is_string($via)) throw new RuntimeException('Geçersiz kanal.',422);
+            reply($bulk->history($actor,$channel,$via,$now));
         }
         if ($method==='POST' && $path!=='/api/dealer/messages/history') {
             if (($actor['membership_id']??'')!==($_SERVER['HTTP_X_VETNET_SCOPE']??'')) throw new RuntimeException('Gönderim oturumu değişti.',409);
