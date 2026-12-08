@@ -1077,7 +1077,7 @@ export function mountLivestock(root, ctx) {
 
   /* Sürü Zekâsı: ayrı modül, yalnız açıldığında yüklenir. */
   const herdView = kind => async () => {
-    const m = await import("./livestock-herd.js?v=1");
+    const m = await import("./livestock-herd.js?v=2");
     await m.herdView(kind, {ctx, get, post, body, T, esc, ask, modal, card, chip, empty, fmtD, fmtDT, go, toast, icon, countUp, render, canWrite, farms, eventForm, when, nowLocal, today, opKey, id, root, form, dlg, KINDS, SPECIES, EXIT_REASONS, qs, branch});
   };
   const views = {"": viewSummary, isler: herdView("isler"), tarama: herdView("tarama"), zeka: herdView("zeka"), hayvanlar: viewAnimals, hayvan: viewAnimal, isletmeler: viewFarms, isletme: viewFarm, toplu: viewBatches, parti: viewBatch, ureme: viewRepro, lab: viewLabs, ziyaret: viewVisits, rapor: viewReports, ayarlar: viewSettings};

@@ -8,6 +8,35 @@ const SECTIONS = [
   ["genc", "Buzağı ve düve", "tag"], ["besi", "Besi ve yem", "chart"], ["kucukbas", "Koyun ve keçi", "herd"], ["amu", "Antibiyotik karnesi", "syringe"],
   ["biyo", "Biyogüvenlik ve aşı", "case"], ["genetik", "Genetik ve boğalar", "pulse"], ["ekonomi", "İşletme ekonomisi", "chart"], ["uyum", "Resmi uyum", "check"],
   ["portfoy", "İşletmeler panosu", "barn"], ["protokol", "Protokoller", "clock"], ["uretici", "Üretici paneli", "pin"], ["rapor", "Ziyaret raporu", "info"], ["hedef", "Hedefler ve maliyetler", "gear"]];
+// Benzer bölümler ana başlıklar altında; başlığa dokununca alt bölümler açılır.
+const GROUPS = [["ureme", "Üreme", "heart", ["kpi", "protokol", "genetik"]], ["saglik", "Sağlık", "case", ["gecis", "meme", "tirnak", "amu", "biyo"]],
+  ["besleme", "Besleme", "chart", ["genc", "besi", "kucukbas"]], ["isletme", "Yönetim", "barn", ["ekonomi", "portfoy", "hedef"]],
+  ["resmi", "Resmi kayıt", "check", ["uyum", "uretici", "rapor"]]];
+function groupMenus(nav) {
+  const close = except => nav.querySelectorAll(".hz-grp-btn[aria-expanded=true]").forEach(b => { if (b !== except) { b.setAttribute("aria-expanded", "false"); b.nextElementSibling.hidden = true; } });
+  nav.addEventListener("click", e => {
+    const b = e.target.closest(".hz-grp-btn"); if (!b) { if (e.target.closest(".hz-menu a")) close(); return; }
+    const hov = matchMedia("(hover: hover) and (pointer: fine)").matches;
+    const open = hov || b.getAttribute("aria-expanded") !== "true"; close(b);
+    b.setAttribute("aria-expanded", String(open)); b.nextElementSibling.hidden = !open;
+    if (open) b.nextElementSibling.querySelector("[aria-current]")?.focus({preventScroll: true});
+  });
+  // Fareli cihazda üstüne gelince açılır; dokunmatikte dokunarak açılır.
+  if (matchMedia("(hover: hover) and (pointer: fine)").matches) {
+    let timer = 0;
+    const show = b => { clearTimeout(timer); close(b); b.setAttribute("aria-expanded", "true"); b.nextElementSibling.hidden = false; };
+    nav.querySelectorAll(".hz-grp").forEach(g => {
+      const b = g.querySelector(".hz-grp-btn");
+      g.addEventListener("mouseenter", () => show(b));
+      g.addEventListener("mouseleave", () => { clearTimeout(timer); timer = setTimeout(() => close(), 180); });
+      g.addEventListener("focusin", () => show(b));
+    });
+    nav.addEventListener("focusout", e => { if (!nav.contains(e.relatedTarget)) close(); });
+  }
+  const outside = e => { if (!nav.isConnected) { document.removeEventListener("click", outside, true); document.removeEventListener("keydown", esc, true); return; } if (!nav.contains(e.target)) close(); };
+  const esc = e => { if (!nav.isConnected) return; if (e.key === "Escape") { const b = nav.querySelector(".hz-grp-btn[aria-expanded=true]"); close(); b?.focus(); } };
+  document.addEventListener("click", outside, true); document.addEventListener("keydown", esc, true);
+}
 const TYPE = {protocol: ["Protokol", "clock"], pregcheck: ["Gebelik muayenesi", "heart"], dryoff: ["Kuruya çıkış", "drop"], calving: ["Doğum", "herd"], sync: ["Sünger / CIDR", "clock"],
   heat: ["Kızgınlık", "heart"], anestrus: ["Anöstrus", "alert"], fresh: ["Taze inek", "alert"], dose: ["Tedavi dozu", "syringe"], hoof: ["Tırnak", "herd"], case: ["Acil vaka", "case"],
   quarantine: ["Karantina", "case"], message: ["Üretici bildirimi", "info"]};
@@ -18,9 +47,14 @@ export async function herdView(kind, h) {
   if (kind === "isler") return worklist(h);
   if (kind === "tarama") return chute(h);
   const sec = SECTIONS.some(s => s[0] === h.id) ? h.id : "kpi";
-  body.innerHTML = `<nav class="hz-pills" aria-label="${T("Sürü zekâsı bölümleri")}">${SECTIONS.map(([k, l, ic]) => `<a href="#buyukbas/zeka/${k}" ${k === sec ? 'aria-current="page"' : ""}>${h.icon(ic, 16)}<span>${T(l)}</span></a>`).join("")}</nav>
+  const lab = Object.fromEntries(SECTIONS.map(([k, l, ic]) => [k, [l, ic]]));
+  body.innerHTML = `<nav class="hz-groups" aria-label="${T("Sürü zekâsı bölümleri")}">${GROUPS.map(([g, gl, gic, ks]) => {
+      const on = ks.includes(sec);
+      return `<div class="hz-grp${on ? " is-on" : ""}"><button type="button" class="hz-grp-btn" aria-haspopup="true" aria-expanded="false" data-hz-grp="${g}">${h.icon(gic, 18)}<span><b>${T(gl)}</b><small>${on ? T(lab[sec][0]) : T("{0} bölüm").replace("{0}", ks.length)}</small></span><svg class="hz-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        <div class="hz-menu" role="menu" hidden>${ks.map(k => `<a role="menuitem" href="#buyukbas/zeka/${k}" ${k === sec ? 'aria-current="page"' : ""}>${h.icon(lab[k][1], 16)}<span>${T(lab[k][0])}</span></a>`).join("")}</div></div>`;
+    }).join("")}</nav>
     <div class="hz-filter" data-hz-filter></div><div class="hz-sec" data-hz-sec><div class="hz-skel"><i></i><i></i><i></i></div></div>`;
-  body.querySelector('.hz-pills [aria-current]')?.scrollIntoView({block: "nearest", inline: "center"});
+  groupMenus(body.querySelector(".hz-groups"));
   const box = body.querySelector("[data-hz-sec]");
   const noFarm = ["portfoy", "hedef", "protokol"].includes(sec);
   const fl = noFarm ? [] : await h.farms();
