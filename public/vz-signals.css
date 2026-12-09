@@ -1,0 +1,24 @@
+/* Uyarı kaynağı etiketleri ve randevu sinyalleri.
+   Kural tabanlı: düz, çizgili "liste" simgesi, nötr mavi-gri. Yapay zekâ: yıldız simgesi, mor degrade kenar.
+   Renkler temanın --ink/--paper değişkenleriyle karıştırılır; açık ve koyu (Nebula) temada okunur. */
+.vz-sig{display:inline-flex;align-items:center;gap:.28rem;vertical-align:middle;margin-left:.4rem;padding:.08rem .46rem .08rem .36rem;border-radius:999px;font-size:.68rem;font-weight:700;line-height:1.35;letter-spacing:.02em;white-space:nowrap;cursor:help}
+.vz-sig svg{width:.82rem;height:.82rem;flex:none;fill:currentColor}
+.vz-sig b{font-weight:700}
+.vz-sig-rule{color:color-mix(in srgb,var(--ink,#1f2937) 55%,#3b82f6);background:color-mix(in srgb,#3b82f6 10%,transparent);border:1px solid color-mix(in srgb,#3b82f6 32%,transparent)}
+.vz-sig-ai{color:color-mix(in srgb,var(--ink,#1f2937) 45%,#8b5cf6);background:linear-gradient(var(--paper,#fff),var(--paper,#fff)) padding-box,linear-gradient(120deg,#8b5cf6,#ec4899,#06b6d4) border-box;border:1px solid transparent}
+.vz-sig-ai svg{animation:vzSigTw 2.6s ease-in-out infinite}
+@keyframes vzSigTw{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.55;transform:scale(.82)}}
+.vz-sig.mini{margin:0;padding:0;border:0;background:none}
+summary .vz-sig{font-size:.64rem}
+h3 .vz-sig,h4 .vz-sig{font-size:.66rem}
+
+/* Gelmeme riski rozeti (kural tabanlı) */
+.vz-ns{display:inline-flex;align-items:center;gap:.24rem;margin:.18rem 0 0 .35rem;padding:.06rem .44rem;border-radius:.4rem;font-size:.68rem;font-weight:700;line-height:1.4;white-space:nowrap;vertical-align:middle;cursor:help}
+.vz-ns.lo{color:color-mix(in srgb,var(--ink,#1f2937) 55%,#d97706);background:color-mix(in srgb,#f59e0b 16%,var(--paper,#fff));border:1px solid color-mix(in srgb,#f59e0b 55%,transparent)}
+.vz-ns.hi{color:#fff;background:#dc2626;border:1px solid #b91c1c}
+.vz-ns .vz-sig{color:inherit}
+.vz-ns .vz-sig svg{width:.72rem;height:.72rem}
+.agenda-who .vz-ns{margin-left:0;display:flex;width:max-content}
+.calendar-event .vz-ns{display:flex;width:max-content;max-width:100%;margin:.2rem 0 0;font-size:.62rem;overflow:hidden;text-overflow:ellipsis}
+
+@media (prefers-reduced-motion:reduce){.vz-sig-ai svg{animation:none}}

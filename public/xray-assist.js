@@ -5,6 +5,9 @@
 // - Hazır rapor metni
 // Görüntü hiçbir yere gönderilmez. Bu bir karar destek aracıdır; tanı ve sorumluluk hekime aittir.
 
+// Uyarı kaynağı etiketi (Kural tabanlı / Yapay zekâ): app.js içindeki ortak vzSig ile aynı görünüm.
+const sigTag = box => { const h = box.querySelector("h3"); if (h && globalThis.vzSig) h.insertAdjacentHTML("beforeend", " " + globalThis.vzSig("rule")); };
+
 function el(tag, text = "", props = {}) {
   const node = document.createElement(tag);
   if (text !== "") node.textContent = text;
@@ -407,7 +410,7 @@ export function openXrayAssist({src, species = "", patient = "", pixelSpacing = 
 
   function drawSide() {
     // Kalite
-    qualityBox.replaceChildren(el("h3", tr("Otomatik görüntü analizi")));
+    qualityBox.replaceChildren(el("h3", tr("Otomatik görüntü analizi")));sigTag(qualityBox);
     if (quality) {
       const s = el("p", "", {className: "xr-score"}); s.dataset.tone = quality.score >= 75 ? "ok" : quality.score >= 50 ? "warn" : "bad";
       s.append(el("strong", String(quality.score)), el("span", "/100 " + tr("kalite")));
@@ -427,7 +430,7 @@ export function openXrayAssist({src, species = "", patient = "", pixelSpacing = 
     if (dl.children.length) measureBox.append(dl);
     measureBox.append(el("p", tr("Referans") + ": " + tr(VHS_REF[kind].label), {className: "xr-muted"}));
     // Sistematik değerlendirme
-    checkBox.replaceChildren(el("h3", tr("Sistematik değerlendirme")));
+    checkBox.replaceChildren(el("h3", tr("Sistematik değerlendirme")));sigTag(checkBox);
     const regions = el("div", "", {className: "xr-regions"});
     for (const [k, r] of Object.entries(REGIONS)) {
       const b = el("button", tr(r.label), {type: "button"}); b.setAttribute("aria-pressed", String(state.region === k));
@@ -456,7 +459,7 @@ export function openXrayAssist({src, species = "", patient = "", pixelSpacing = 
   }
   function drawReport() {
     const r = report();
-    reportBox.replaceChildren(el("h3", tr("Yorum ve rapor")));
+    reportBox.replaceChildren(el("h3", tr("Yorum ve rapor")));sigTag(reportBox);
     if (r.urgent) reportBox.append(el("p", "⚠ " + tr("Acil durum bulgusu var — önce hastayı stabilize edin."), {className: "xr-urgent"}));
     const list = el("ol", "", {className: "xr-diffs"});
     for (const d of r.diffs) { const li = el("li"); if (d.urgent) li.dataset.urgent = "1"; li.append(el("strong", tr(d.diff)), el("span", tr("Öneri") + ": " + tr(d.advice))); list.append(li); }

@@ -4,9 +4,9 @@
 // Yalnızca kullanıcının görmeye yetkili olduğu koleksiyonları okur (ctx.data izin süzgecinden geçer).
 // Metinler Türkçe kalıp anahtarlarıdır; ui-copy.js bunları seçili dile çevirir.
 
-import {interpretLabs} from "./lab-interpret.js?v=20261125-r3";
+import {interpretLabs} from "./lab-interpret.js?v=20261209-r4";
 import {vetAnswer, KNOWLEDGE_EXAMPLES, KNOWLEDGE_STATS} from "./vet-knowledge.js?v=4";
-import {clinicalAnswer, CLINICAL_STATS} from "./vet-clinical.js?v=4";
+import {clinicalAnswer, CLINICAL_STATS} from "./vet-clinical.js?v=5";
 import {suggestCases, SYMPTOM_STATS} from "./vet-symptoms.js?v=3";
 import {exoticAnswer, EXOTIC_STATS, exoticSpecies} from "./vet-exotic.js?v=2";
 import {chatAnswer, stripGreeting, firstName, dayPart, HEALTH} from "./vet-chat.js?v=1";

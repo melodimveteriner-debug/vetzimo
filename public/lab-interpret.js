@@ -402,7 +402,7 @@ export function renderLabInsight(container, {values = "", result = "", date = ""
   const fmt = n => new Intl.NumberFormat(document.documentElement.lang || "tr", {maximumFractionDigits:2}).format(n);
   const list = (title, items, cls = "") => items.length ? el("section", {className:"lab-insight-block " + cls}, el("h4", {textContent:title}), el("ul", {}, ...items.map(item => el("li", {textContent:item})))) : null;
   const header = el("header", {className:"lab-insight-head"},
-    el("div", {}, el("h3", {textContent:"Klinik yorum"}), el("small", {textContent:"Karar desteği · kesin tanı ve tedavi kararı hekime aittir"})),
+    el("div", {}, el("h3", {textContent:"Klinik yorum"}), globalThis.vzSig ? Object.assign(document.createElement("span"), {innerHTML: globalThis.vzSig("rule")}).firstChild : null, el("small", {textContent:"Karar desteği · kesin tanı ve tedavi kararı hekime aittir"})),
     el("span", {className:"lab-insight-chip", textContent:[patient?.species || "Tür seçilmedi", sameWindow.length ? fill("+{0} panel birlikte", sameWindow.length) : ""].filter(Boolean).join(" · ")}));
   container.append(header);
   if (res.critical.length) container.append(el("section", {className:"lab-insight-critical", role:"alert"}, el("h4", {textContent:"Kritik değerler"}), el("ul", {}, ...res.critical.map(item => el("li", {textContent:item})))));

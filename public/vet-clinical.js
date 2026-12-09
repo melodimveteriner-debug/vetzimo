@@ -4,7 +4,7 @@
 // 3) Panel referans listeleri ve adım adım kan gazı yorumu. 4) Ek ayırıcı tanılar. 5) Beşeri ve ek veteriner ilaç dozları.
 // Kaynaklar: Plumb's Veterinary Drug Handbook (genel aralıklar), BSAVA Small Animal Formulary, MSD Veterinary Manual,
 // Ettinger Textbook of Veterinary Internal Medicine. Kesin tanı, doz ve tedavi kararı hekimindir; ürün prospektüsü önceliklidir.
-import {interpretLabs, codeFor, LAB_REF, LAB_LABEL} from "./lab-interpret.js?v=20261125-r3";
+import {interpretLabs, codeFor, LAB_REF, LAB_LABEL} from "./lab-interpret.js?v=20261209-r4";
 import {CASES} from "./vet-cases.js?v=2";
 import {symptomAnswer, extractSymptoms} from "./vet-symptoms.js?v=3";
 
