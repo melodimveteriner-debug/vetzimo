@@ -27,7 +27,7 @@ final class StayRoomGuard
             $old = $before[$row->id ?? ''] ?? null;
             if ($old && self::room($old) === self::room($row) && ($old->status ?? '') === ($row->status ?? '')
                 && ($old->start ?? '') === ($row->start ?? '') && ($old->end ?? '') === ($row->end ?? '')
-                && ($old->branch ?? '') === ($row->branch ?? '')) continue;
+                && self::site($old) === self::site($row)) continue;
             $changed[] = $row;
         }
         if (!$changed || count($changed) > 200) return;
@@ -42,10 +42,17 @@ final class StayRoomGuard
             foreach ($query->fetchAll(PDO::FETCH_NUM) as [$id, $json]) {
                 if ($id === ($row->id ?? null)) continue;
                 $other = json_decode((string)$json);
-                if (!is_object($other) || !self::active($other) || ($other->branch ?? '') !== ($row->branch ?? '')) continue;
+                if (!is_object($other) || !self::active($other) || self::site($other) !== self::site($row)) continue;
                 if (self::overlaps($row, $other)) throw new \RuntimeException('Bu bölme az önce doldu; başka bir boş bölme seçin.', 422);
             }
         }
+    }
+
+    /** Ortak veri kullanan şubelerde kaydın fiziksel şubesi atBranch alanındadır. */
+    private static function site(object $row): string
+    {
+        $at = $row->atBranch ?? '';
+        return is_string($at) && $at !== '' ? $at : (string)($row->branch ?? '');
     }
 
     private static function active(object $row): bool
