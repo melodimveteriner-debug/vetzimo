@@ -79,6 +79,7 @@
     list.addEventListener("click", e => { const li = e.target.closest("li[data-i]"); if (li) pick(+li.dataset.i); });
     input.addEventListener("blur", () => setTimeout(() => { if (!wrap.contains(document.activeElement)) { typed = false; close(); } }, 120));
     sel.addEventListener("change", show);
+    sel.addEventListener("vz-sync", show);
     sel.addEventListener("focus", () => input.focus());
     sel.addEventListener("invalid", () => { input.setCustomValidity?.(""); setTimeout(() => input.focus(), 0); });
     label && label.addEventListener("click", e => { e.preventDefault(); input.focus(); });

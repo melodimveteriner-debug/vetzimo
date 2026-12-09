@@ -5,6 +5,10 @@
 
 const TYPES = {p: "Pansiyon", h: "Hospitalizasyon", i: "Yoğun bakım"};
 const SIZES = {k: "Küçük", o: "Orta", b: "Büyük"};
+// Bölümün dış çerçeve rengi (plan içinde kısa anahtar olarak saklanır; "" = tema varsayılanı).
+export const FRAMES = {"": ["Varsayılan", ""], mo: ["Mor", "#7c5cf5"], ma: ["Mavi", "#2f7de1"], tu: ["Turkuaz", "#0fa3a3"],
+  ye: ["Yeşil", "#22a05a"], sa: ["Sarı", "#e0a800"], to: ["Turuncu", "#f0782a"], kr: ["Kırmızı", "#e0434f"],
+  pe: ["Pembe", "#e0559b"], ka: ["Kahverengi", "#9a6a3a"], gr: ["Gri", "#7b8494"], si: ["Siyah", "#2a2d34"]};
 const MAX_SECTIONS = 40;
 const MAX_CELLS = 400;
 const OPEN_KEY = "vz.wards.open";
@@ -33,15 +37,16 @@ export function parsePlan(raw) {
   const seen = new Set();
   return rows.filter(row => Array.isArray(row) && typeof row[0] === "string" && !seen.has(row[0]) && seen.add(row[0]))
     .slice(0, MAX_SECTIONS)
-    .map(([id, name, type, size, floors, per]) => ({
+    .map(([id, name, type, size, floors, per, frame]) => ({
       id: String(id).slice(0, 12), name: String(name || "").trim().slice(0, 40) || "Bölüm",
       type: TYPES[type] ? type : "p", size: SIZES[size] ? size : "o",
       floors: clamp(floors, 1, 4), per: clamp(per, 1, 24),
+      frame: typeof frame === "string" && FRAMES[frame] ? frame : "",
     }));
 }
 
 export function encodePlan(sections) {
-  return JSON.stringify(sections.map(s => [s.id, s.name, s.type, s.size, s.floors, s.per]));
+  return JSON.stringify(sections.map(s => s.frame ? [s.id, s.name, s.type, s.size, s.floors, s.per, s.frame] : [s.id, s.name, s.type, s.size, s.floors, s.per]));
 }
 
 export function cellLabel(section, floor, n) {
@@ -64,7 +69,7 @@ export function occupancy(sections, stays, now) {
     if (!["Yatışta", "Planlandı"].includes(stay.status)) continue;
     if (stay.status === "Planlandı" && stay.end && String(stay.end) < now) continue;
     const list = byLabel.get(norm(stay.room));
-    if (list) list.push(stay); else if (stay.status === "Yatışta") loose.push(stay);
+    if (list) list.push(stay); else loose.push(stay);
   }
   for (const list of byLabel.values())
     list.sort((a, b) => (a.status === "Yatışta" ? 0 : 1) - (b.status === "Yatışta" ? 0 : 1) || String(a.start).localeCompare(String(b.start)));
@@ -88,7 +93,7 @@ const kept = (tag, text, cls = "") => el(tag, {class: cls, "data-ui-preserve": "
 
 function ensureStyle() {
   if (document.querySelector("link[data-stay-wards]")) return;
-  document.head.append(el("link", {rel: "stylesheet", href: new URL("./stay-wards.css?v=1", import.meta.url).href, "data-stay-wards": ""}));
+  document.head.append(el("link", {rel: "stylesheet", href: new URL("./stay-wards.css?v=4", import.meta.url).href, "data-stay-wards": ""}));
 }
 
 const icon = {
@@ -96,13 +101,16 @@ const icon = {
   pulse: '<svg viewBox="0 0 60 16" aria-hidden="true" preserveAspectRatio="none"><path d="M0 8h16l3-6 4 12 4-9 2 3h31"/></svg>',
   plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   gear: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  move: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg>',
+  grip: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/></svg>',
   trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
 };
 const svg = markup => { const span = el("span", {class: "wd-ico"}); span.innerHTML = markup; return span; };
 
 /**
  * ctx: tr, plan() (ham JSON), stays(), patient(id), owner(patient), canWrite, canEdit (planı düzenleme),
- * openStay(id), newStay(fill), savePlan(json, renames), today, nowLocal, fmtDate
+ * openStay(id), newStay(fill), savePlan(json, renames), placeStay(id, label, kind), cancelStay(id), today, nowLocal, fmtDate
+ * Eski/aktarılmış yatışlar bölmeye yeni kayıt açılmadan, kaydın kendisi taşınarak yerleştirilir (sürükle-bırak ya da Yerleştir → boş bölmeye dokun).
  */
 export function mountWards(root, ctx) {
   ensureStyle();
@@ -111,6 +119,11 @@ export function mountWards(root, ctx) {
   let filter = ctx.only || storageGet("vz.wards.filter") || "all";
   let editing = false;
   let draft = null;
+  let pick = null;          // dokunarak yerleştirmede seçili yatış kimliği
+  let confirmId = null;     // "Kaydı kaldır" onayı bekleyen yatış
+  let trayQuery = "";
+  let busyOp = false;
+  const DT = "application/x-vz-stay";
 
   const openKey = OPEN_KEY + (ctx.only ? "." + ctx.only : "");
   const details = el("details", {class: "wd-panel" + (ctx.only ? " wd-only-" + ctx.only : "")});
@@ -130,6 +143,7 @@ export function mountWards(root, ctx) {
       if (list[0]?.status === "Yatışta") busy++; else if (list[0]) held++;
     }
     const pct = total ? Math.round(busy / total * 100) : 0;
+    const byType = typeStats(shown, byLabel);
     const summary = el("summary", {class: "wd-summary"},
       el("span", {class: "wd-title"}, svg(icon.bed), el("b", {text: t(ctx.only === "i" ? "Yoğun bakım bölmeleri" : "Bölme planı")})),
       total ? el("span", {class: "wd-chips"},
@@ -137,13 +151,55 @@ export function mountWards(root, ctx) {
         el("span", {class: "wd-chip free"}, el("i"), `Boş ${total - busy - held}`),
         held ? el("span", {class: "wd-chip held"}, el("i"), `Rezerve ${held}`) : null,
         el("span", {class: "wd-meter", role: "img", "aria-label": t("Doluluk") + " %" + pct},
-          el("span", {style: `--p:${pct}%`}), el("small", {text: "%" + pct})))
+          el("span", {style: `--p:${pct}%`}), el("small", {text: "%" + pct})),
+        ...(byType.length > 1 ? byType.map(k => el("span", {class: `wd-chip type t-${k.type}`, title: `${t(TYPES[k.type])}: ${k.busy}/${k.total}`},
+          t(TYPES[k.type]) + " %" + k.pct)) : []))
         : el("span", {class: "wd-hint", text: t("Henüz bölme tanımlanmadı")}));
 
     const body = el("div", {class: "wd-body"});
     if (editing) body.append(editor());
-    else body.append(...board(byLabel, loose));
+    else body.append(kpis(byType), ...board(byLabel, loose));
     details.replaceChildren(summary, body);
+  }
+
+  function typeStats(list, byLabel) {
+    const out = [];
+    for (const type of Object.keys(TYPES)) {
+      const secs = list.filter(s => s.type === type);
+      if (!secs.length) continue;
+      let total = 0, busy = 0, held = 0;
+      for (const s of secs) for (const c of cellsOf(s)) {
+        const l = byLabel.get(norm(c.label)) || [];
+        total++;
+        if (l[0]?.status === "Yatışta") busy++; else if (l[0]) held++;
+      }
+      out.push({type, total, busy, held, free: total - busy - held, pct: total ? Math.round(busy / total * 100) : 0, sections: secs.length});
+    }
+    return out;
+  }
+
+  // Üst doluluk göstergeleri: her bölüm türü için halka gösterge + dolu/boş/rezerve.
+  function kpis(stats) {
+    const wrap = el("div", {class: "wd-kpis", role: "list"});
+    for (const k of stats) {
+      const level = k.pct >= 90 ? "crit" : k.pct >= 70 ? "warn" : "ok";
+      const onclick = !ctx.only && stats.length > 1 ? () => { filter = filter === k.type ? "all" : k.type; storageSet("vz.wards.filter", filter); render(); } : null;
+      wrap.append(el(onclick ? "button" : "div", {type: onclick ? "button" : null, role: "listitem",
+        class: `wd-kpi t-${k.type} lv-${level}${filter === k.type ? " on" : ""}`, onclick,
+        "aria-label": `${t(TYPES[k.type])}: ${t("Doluluk")} %${k.pct}, ${t("Dolu")} ${k.busy}, ${t("Boş")} ${k.free}${k.held ? ", " + t("Rezerve") + " " + k.held : ""}`},
+        el("span", {class: "wd-ring", style: `--p:${k.pct}`}, el("b", {text: "%" + k.pct})),
+        el("span", {class: "wd-kpi-body"},
+          el("span", {class: "wd-kpi-name"}, svg(k.type === "i" ? icon.pulse : icon.bed), t(TYPES[k.type])),
+          el("span", {class: "wd-kpi-big"}, el("b", {text: String(k.busy)}), el("small", {text: ` / ${k.total} ${t("dolu")}`})),
+          el("span", {class: "wd-kpi-bar"},
+            el("i", {class: "busy", style: `width:${k.total ? k.busy / k.total * 100 : 0}%`}),
+            el("i", {class: "held", style: `width:${k.total ? k.held / k.total * 100 : 0}%`})),
+          el("span", {class: "wd-kpi-foot"},
+            el("span", {class: "free"}, el("i"), `${t("Boş")} ${k.free}`),
+            k.held ? el("span", {class: "held"}, el("i"), `${t("Rezerve")} ${k.held}`) : null,
+            el("span", {}, `${k.sections} ${t("bölüm")}`)))));
+    }
+    return wrap;
   }
 
   function board(byLabel, loose) {
@@ -165,6 +221,12 @@ export function mountWards(root, ctx) {
     if (ctx.canEdit && !ctx.only) bar.append(el("button", {type: "button", class: "button small wd-edit", onclick: startEdit},
       svg(icon.gear), t(sections.length ? "Bölmeleri düzenle" : "Bölme oluştur")));
     out.push(bar);
+    if (pick) {
+      const stay = ctx.stays().find(row => row.id === pick);
+      if (stay) out.push(el("div", {class: "wd-pickbar", role: "status"}, svg(icon.move),
+        el("span", {}, t("Yerleştirilecek:") + " ", kept("b", stayName(stay)), " — " + t("yeşil yanan boş bölmeye dokunun.")),
+        el("button", {type: "button", class: "button small", text: t("Vazgeç"), onclick: () => { pick = null; render(); }})));
+    }
 
     if (!sections.length) {
       out.push(el("div", {class: "wd-empty"},
@@ -180,20 +242,109 @@ export function mountWards(root, ctx) {
       grid.append(sectionCard(section, byLabel));
     }
     out.push(grid);
-    if (loose.length && !ctx.only) {
-      out.push(el("p", {class: "wd-loose"}, el("b", {text: `Plana bağlı olmayan yatışlar: ${loose.length}`}), " ",
-        ...loose.slice(0, 8).map(stay => el("button", {type: "button", class: "wd-loose-item", onclick: () => ctx.openStay(stay.id)},
-          kept("span", (ctx.patient(stay.patient)?.name || stay.strayName || "—") + " · " + (stay.room || "—")))),
-        el("small", {text: " " + t("Oda / kafes alanına bölme adını yazınca haritada görünür.")})));
-    }
+    if (loose.length && !ctx.only) out.splice(1, 0, tray(loose));
+    if (pick && !loose.some(stay => stay.id === pick) && !ctx.stays().some(stay => stay.id === pick)) pick = null;
     return out;
+  }
+
+  function stayName(stay) {
+    return ctx.patient(stay.patient)?.name || stay.strayName || t("Sahipsiz hayvan");
+  }
+
+  async function place(id, label, section) {
+    if (busyOp || !ctx.canWrite) return;
+    const stay = ctx.stays().find(row => row.id === id);
+    if (!stay || norm(stay.room) === norm(label)) { pick = null; render(); return; }
+    busyOp = true;
+    try {
+      await ctx.placeStay(id, label, section.type === "p" ? "Pansiyon" : "Hospitalizasyon");
+      pick = null;
+      ctx.toast(`${stayName(stay)} → ${label}`);
+    } catch (err) {
+      ctx.toast(err?.message || String(err));
+    } finally { busyOp = false; render(); }
+  }
+
+  async function cancel(id) {
+    if (busyOp || !ctx.canWrite) return;
+    busyOp = true;
+    try {
+      await ctx.cancelStay(id);
+      confirmId = null; if (pick === id) pick = null;
+      ctx.toast(t("Konaklama kaydı kaldırıldı."));
+    } catch (err) {
+      ctx.toast(err?.message || String(err));
+    } finally { busyOp = false; render(); }
+  }
+
+  const dragStart = id => e => {
+    e.dataTransfer.setData(DT, id);
+    e.dataTransfer.setData("text/plain", id);
+    e.dataTransfer.effectAllowed = "move";
+    details.classList.add("wd-dragging");
+  };
+  const dragEnd = () => { details.classList.remove("wd-dragging"); details.querySelectorAll(".wd-over").forEach(n => n.classList.remove("wd-over")); };
+
+  function tray(loose) {
+    const q = norm(trayQuery);
+    const rows = loose.filter(stay => !q || norm(stayName(stay) + " " + (ctx.patient(stay.patient) ? ctx.owner(ctx.patient(stay.patient)) : "") + " " + (stay.room || "")).includes(q))
+      .sort((a, b) => (a.status === "Yatışta" ? 0 : 1) - (b.status === "Yatışta" ? 0 : 1) || String(b.start).localeCompare(String(a.start)));
+    const box = el("section", {class: "wd-tray", "aria-label": t("Bölmeye yerleştirilmemiş yatışlar")});
+    const head = el("div", {class: "wd-tray-head"},
+      el("div", {},
+        el("b", {}, svg(icon.move), `${t("Bölmeye yerleştirilmemiş yatışlar")} `, el("span", {class: "wd-tray-n", text: String(loose.length)})),
+        el("small", {text: ctx.canWrite ? t("Eski kayıtları yeniden açmanıza gerek yok: hastayı tutup boş bölmeye sürükleyin ya da Yerleştir'e basıp boş bölmeye dokunun.") : t("Bu yatışlar henüz bir bölmeye bağlı değil.")})));
+    if (loose.length > 6) {
+      const search = el("input", {type: "search", class: "wd-tray-search", placeholder: t("Hasta, sahip veya oda ara"), "aria-label": t("Hasta, sahip veya oda ara"), value: trayQuery});
+      search.addEventListener("input", () => { trayQuery = search.value; const pos = search.selectionStart; render(); const again = details.querySelector(".wd-tray-search"); again?.focus(); again?.setSelectionRange(pos, pos); });
+      head.append(search);
+    }
+    box.append(head);
+    const list = el("div", {class: "wd-tray-list"});
+    // Bölmedeki hasta buraya bırakılırsa bölmeden çıkmaz (kayıt oda alanı boş kalamaz); yalnız bölmeler arası taşınır.
+    for (const stay of rows.slice(0, 60)) {
+      const patient = ctx.patient(stay.patient);
+      const owner = patient ? ctx.owner(patient) : "";
+      const since = String(stay.start || "").slice(0, 10);
+      const picked = pick === stay.id;
+      const card = el("article", {class: "wd-chipcard" + (picked ? " picked" : "") + (stay.status === "Yatışta" ? " busy" : " held"),
+        draggable: ctx.canWrite ? "true" : null, "data-stay": stay.id});
+      if (ctx.canWrite) { card.addEventListener("dragstart", dragStart(stay.id)); card.addEventListener("dragend", dragEnd); }
+      const info = el("div", {class: "wd-cc-info"},
+        ctx.canWrite ? el("span", {class: "wd-grip", title: t("Sürükleyin")}, svg(icon.grip)) : null,
+        el("div", {},
+          kept("strong", stayName(stay)),
+          el("small", {}, owner ? kept("span", owner) : null, owner ? " · " : null,
+            el("span", {text: (stay.status === "Yatışta" ? t("Yatışta") : t("Planlandı")) + (since ? " · " + ctx.fmtDate(since) : "")})),
+          stay.room ? el("small", {class: "wd-cc-room"}, t("Eski oda:") + " ", kept("span", stay.room)) : el("small", {class: "wd-cc-room", text: t("Oda girilmemiş")})));
+      const actions = el("div", {class: "wd-cc-actions"});
+      if (confirmId === stay.id) {
+        actions.append(el("span", {class: "wd-cc-ask", text: t("Bu konaklama kaydı kaldırılsın mı?")}),
+          el("button", {type: "button", class: "button small danger", text: t("Evet, kaldır"), onclick: () => cancel(stay.id)}),
+          el("button", {type: "button", class: "button small", text: t("Vazgeç"), onclick: () => { confirmId = null; render(); }}));
+      } else {
+        if (ctx.canWrite) actions.append(el("button", {type: "button", class: "button small primary wd-cc-place", "aria-pressed": String(picked),
+          onclick: () => { pick = picked ? null : stay.id; confirmId = null; render(); }, text: picked ? t("Seçildi — boş bölmeye dokunun") : t("Yerleştir")}));
+        actions.append(el("button", {type: "button", class: "button small", text: t("Aç"), onclick: () => ctx.openStay(stay.id)}));
+        if (ctx.canWrite) actions.append(el("button", {type: "button", class: "icon-button wd-cc-del", title: t("Kaydı kaldır"), "aria-label": t("Kaydı kaldır"),
+          onclick: () => { confirmId = stay.id; render(); }}, svg(icon.trash)));
+      }
+      card.append(info, actions);
+      list.append(card);
+    }
+    if (!rows.length) list.append(el("p", {class: "wd-muted", text: t("Aramaya uyan kayıt yok.")}));
+    if (rows.length > 60) list.append(el("p", {class: "wd-muted", text: `+${rows.length - 60}`}));
+    box.append(list);
+    return box;
   }
 
   function sectionCard(section, byLabel) {
     const cells = cellsOf(section);
     const lists = cells.map(c => byLabel.get(norm(c.label)) || []);
     const busy = lists.filter(l => l[0]?.status === "Yatışta").length;
-    const card = el("section", {class: `wd-card t-${section.type} s-${section.size}`, style: `--per:${section.per}`, "aria-label": section.name});
+    const frame = FRAMES[section.frame]?.[1];
+    const card = el("section", {class: `wd-card t-${section.type} s-${section.size}${frame ? " framed" : ""}`,
+      style: `--per:${section.per}${frame ? `;--frame:${frame}` : ""}`, "aria-label": section.name});
     card.append(el("header", {class: "wd-card-head"},
       el("div", {},
         kept("h3", section.name),
@@ -201,7 +352,9 @@ export function mountWards(root, ctx) {
           el("span", {class: "wd-tag type", text: t(TYPES[section.type])}),
           el("span", {class: "wd-tag", text: t(SIZES[section.size])}),
           el("span", {class: "wd-tag", text: `${section.floors} kat × ${section.per}`}))),
-      el("div", {class: "wd-count"}, el("b", {text: `${busy}/${cells.length}`}), el("small", {text: t("dolu")})),
+      el("div", {class: "wd-count"}, el("b", {text: `${busy}/${cells.length}`}), el("small", {text: t("dolu")}),
+        el("span", {class: `wd-pct lv-${cells.length && busy / cells.length >= .9 ? "crit" : cells.length && busy / cells.length >= .7 ? "warn" : "ok"}`,
+          style: `--p:${cells.length ? Math.round(busy / cells.length * 100) : 0}`}, el("i"), "%" + (cells.length ? Math.round(busy / cells.length * 100) : 0))),
       section.type === "i" && !ctx.only ? el("a", {class: "wd-icu-link", href: "#yogun-bakim"}, svg(icon.pulse), t("Yoğun bakım panosu")) : null));
     const stack = el("div", {class: "wd-stack"});
     for (let floor = section.floors; floor >= 1; floor--) {
@@ -222,10 +375,16 @@ export function mountWards(root, ctx) {
   function cellButton(section, label, code, list) {
     const stay = list[0];
     if (!stay) {
-      return el("button", {type: "button", class: "wd-cell free", disabled: !ctx.canWrite,
-        title: `${label} · ${t("Boş")}`, "aria-label": `${label}, ${t("Boş")}${ctx.canWrite ? ", " + t("yeni yatış aç") : ""}`,
-        onclick: () => ctx.newStay({room: label, kind: section.type === "p" ? "Pansiyon" : "Hospitalizasyon"})},
-      el("span", {class: "wd-code", text: code}), el("span", {class: "wd-state"}, svg(icon.plus), t("Boş")));
+      const cell = el("button", {type: "button", class: "wd-cell free" + (pick ? " target" : ""), disabled: !ctx.canWrite,
+        title: `${label} · ${t("Boş")}`, "aria-label": `${label}, ${t("Boş")}${ctx.canWrite ? ", " + (pick ? t("seçili hastayı buraya yerleştir") : t("yeni yatış aç")) : ""}`,
+        onclick: () => pick ? place(pick, label, section) : ctx.newStay({room: label, kind: section.type === "p" ? "Pansiyon" : "Hospitalizasyon"})},
+      el("span", {class: "wd-code", text: code}), el("span", {class: "wd-state"}, svg(pick ? icon.move : icon.plus), t(pick ? "Buraya" : "Boş")));
+      if (ctx.canWrite) {
+        cell.addEventListener("dragover", e => { if ([...e.dataTransfer.types].includes(DT)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; cell.classList.add("wd-over"); } });
+        cell.addEventListener("dragleave", () => cell.classList.remove("wd-over"));
+        cell.addEventListener("drop", e => { e.preventDefault(); const id = e.dataTransfer.getData(DT); dragEnd(); if (id) place(id, label, section); });
+      }
+      return cell;
     }
     const patient = ctx.patient(stay.patient);
     const name = patient?.name || stay.strayName || t("Sahipsiz hayvan");
@@ -234,7 +393,7 @@ export function mountWards(root, ctx) {
     const since = String(stay.start || "").slice(0, 10);
     const days = since ? Math.max(1, Math.round((Date.parse(ctx.today()) - Date.parse(since)) / 864e5) + 1) : 0;
     const meta = state === "busy" ? (days ? `${days}. gün` : "") : (since ? ctx.fmtDate(since) : t("Rezerve"));
-    const button = el("button", {type: "button", class: `wd-cell ${state}`,
+    const button = el("button", {type: "button", class: `wd-cell ${state}`, draggable: ctx.canWrite ? "true" : null,
       title: `${label} · ${name}${owner ? " · " + owner : ""}`,
       "aria-label": `${label}, ${state === "busy" ? t("Dolu") : t("Rezerve")}: ${name}`,
       onclick: () => stay.patient && patient ? ctx.openPatient(stay.patient) : ctx.openStay(stay.id)},
@@ -244,6 +403,7 @@ export function mountWards(root, ctx) {
     el("small", {class: "wd-meta", text: meta}),
     section.type === "i" && state === "busy" ? svg(icon.pulse) : null,
     list.length > 1 ? el("span", {class: "wd-dup", title: t("Bu bölmede birden fazla etkin kayıt var"), text: "+" + (list.length - 1)}) : null);
+    if (ctx.canWrite) { button.addEventListener("dragstart", dragStart(stay.id)); button.addEventListener("dragend", dragEnd); }
     return button;
   }
 
@@ -280,6 +440,12 @@ export function mountWards(root, ctx) {
           el("label", {}, el("span", {text: t("Boyut")}), select(s.size, SIZES, v => { s.size = v; }, t("Boyut"))),
           el("label", {class: "wd-f-num"}, el("span", {text: t("Kat")}), select(String(s.floors), {1: "1", 2: "2", 3: "3", 4: "4"}, v => { s.floors = Number(v); }, t("Kat sayısı"))),
           el("label", {class: "wd-f-num"}, el("span", {text: t("Kat başına")}), num(s.per, 24, v => { s.per = v; }, t("Kat başına bölme"))),
+          el("div", {class: "wd-f-frame", role: "radiogroup", "aria-label": t("Çerçeve rengi")},
+            el("span", {text: t("Çerçeve rengi")}),
+            el("div", {class: "wd-swatches"}, ...Object.entries(FRAMES).map(([key, [label, hex]]) =>
+              el("button", {type: "button", role: "radio", class: `wd-sw${key ? "" : " none"}`, style: hex ? `--sw:${hex}` : "",
+                "aria-checked": String((s.frame || "") === key), "aria-label": t(label), title: t(label),
+                onclick: e => { s.frame = key; e.currentTarget.parentNode.querySelectorAll(".wd-sw").forEach(b => b.setAttribute("aria-checked", String(b === e.currentTarget))); }})))),
           el("button", {type: "button", class: "icon-button wd-del", "aria-label": t("Bölümü sil"), title: t("Bölümü sil"),
             onclick: () => { draft.splice(index, 1); drawRows(); refreshCount(); }}, svg(icon.trash)));
       }));
@@ -342,6 +508,7 @@ export function mountWards(root, ctx) {
     return box;
   }
 
+  details.addEventListener("keydown", e => { if (e.key === "Escape" && (pick || confirmId)) { pick = null; confirmId = null; render(); } });
   render();
   return {refresh: () => { if (!editing) { sections = parsePlan(ctx.plan()); render(); } }};
 }

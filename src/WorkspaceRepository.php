@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 namespace VetNet\Cpanel;
+require_once __DIR__ . '/StayRoomGuard.php';
 require_once __DIR__ . '/ClinicChanges.php';
 
 use PDO;
@@ -216,6 +217,7 @@ final class WorkspaceRepository
                     (new ClinicDirectory($this->database))->sync($workspaceId, $revision, $state);
                 }
             }
+            if ($updated && $revision > 0) StayRoomGuard::check($this->database, $workspaceId, $original, $state);
             if ($updated && $revision > 0) ClinicChanges::write($this->database, $workspaceId, $revision + 1, ClinicChanges::take());
             if ($ownTransaction) $this->database->commit();
             return $updated ? $revision + 1 : null;
