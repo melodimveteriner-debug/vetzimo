@@ -52,7 +52,9 @@ final class StayRoomGuard
     private static function site(object $row): string
     {
         $at = $row->atBranch ?? '';
-        return is_string($at) && $at !== '' ? $at : (string)($row->branch ?? '');
+        if (is_string($at) && $at !== '') return $at;
+        $site = $row->site ?? '';
+        return is_string($site) && $site !== '' ? $site : (string)($row->branch ?? '');
     }
 
     private static function active(object $row): bool
