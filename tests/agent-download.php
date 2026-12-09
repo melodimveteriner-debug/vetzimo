@@ -35,4 +35,10 @@ $before=filemtime($zip); clearstatcache();
 passthru(escapeshellarg(PHP_BINARY).' '.escapeshellarg(__FILE__).' child '.escapeshellarg($root));
 ok(filemtime($zip)===$before,'Güncel paket gereksiz yere yeniden üretildi');
 array_map('unlink',array_merge(glob($root.'/bridge-agent/*'),glob($root.'/public/download/agents/*'),glob($root.'/public/download/agents/.build.lock'),[$root.'/public/download/manifest.json']));
+// Eski indirme adresleri güncel anahtarlara yönlenir
+foreach (['android'=>'android','VetZimo-1.0.0.apk'=>'android','agents/VetZimo-Klinik-Ajani-1.3.1.zip'=>'agent','bakanlik-koprusu-ajani.zip'=>'agent',
+  'VetZimo-Kurulum-1.0.0.exe'=>'windows','VetZimo-1.0.0-win.zip'=>'windows-zip','VetZimo-1.0.0-mac-intel.zip'=>'macos-x64','VetZimo-1.0.0-mac-apple-silicon.zip'=>'macos-arm64',
+  'VetZimo-1.0.0.AppImage'=>'linux','vetzimo-desktop_1.0.0_amd64.deb'=>'linux-deb','VetZimo-iOS.mobileconfig'=>'ios','vetzimo-telefon-kur.sh'=>'phone','VetZimo-1.0.0.aab'=>'android-aab'] as $in=>$want)
+    ok(AppDownloads::legacyKey($in)===$want,"Eski adres yanlış eşlendi: $in");
+ok(AppDownloads::legacyKey('')===null && AppDownloads::legacyKey('manifest.json')===null && AppDownloads::legacyKey('rastgele')===null,'Tanınmayan adres eşlendi');
 echo "Ajan indirme testleri geçti\n";

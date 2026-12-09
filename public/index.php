@@ -416,6 +416,14 @@ try {
             header('Cache-Control: no-cache');
             reply(['files'=>$downloads->publicCatalog()]);
         }
+        // Eski bağlantılar: /indir/<anahtar>, /indir/<dosya adı>, /download/<dosya adı>, /download/agents/<dosya> → güncel /download/<anahtar>.
+        $legacy=VetNet\Cpanel\AppDownloads::legacyKey($key);
+        if ($legacy!==null && ($legacy!==$key || str_starts_with($path,'/indir'))) {
+            $qs=is_string($_GET['src'] ?? null) && in_array($_GET['src'],VetNet\Cpanel\AppDownloads::SOURCES,true) ? '?src='.$_GET['src'] : '';
+            header('Cache-Control: no-store');
+            header('Location: /download/'.$legacy.$qs,true,301);
+            exit;
+        }
         if ($key==='' || str_starts_with($path,'/indir')) {
             if ($key==='' && ($_GET['src'] ?? '')==='qr' && $method==='GET') {
                 try { $downloads->count(VetNet\Cpanel\AppDownloads::PAGE,'qr',(string)($_SERVER['REMOTE_ADDR'] ?? ''),(string)($_SERVER['HTTP_USER_AGENT'] ?? ''),$now); }

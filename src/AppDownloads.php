@@ -34,6 +34,36 @@ final class AppDownloads
 
     public function __construct(private readonly PDO $db, private readonly string $root, private readonly string $secret) {}
 
+    /** Eski indirme adresini (anahtar ya da sürümlü dosya adı) güncel anahtara çevirir; tanınmazsa null. */
+    public static function legacyKey(string $key): ?string
+    {
+        $key = trim($key, '/');
+        if (str_starts_with($key, 'agents/')) $key = substr($key, 7);
+        if ($key === '' || $key === 'manifest.json') return null;
+        if (isset(self::APPS[$key])) return $key;
+        $k = strtolower(basename($key));
+        return match (true) {
+            str_ends_with($k, '.apk') => 'android',
+            str_ends_with($k, '.aab') => 'android-aab',
+            str_ends_with($k, '.mobileconfig') || str_ends_with($k, '.ipa') => 'ios',
+            str_ends_with($k, '.exe') || str_ends_with($k, '.msi') => 'windows',
+            (bool)preg_match('~(ajan|agent|kopru|koprusu).*\.zip\z~', $k) => 'agent',
+            (bool)preg_match('~telefon.*\.(sh|py)\z~', $k) => 'phone',
+            (bool)preg_match('~(mac|darwin).*(arm|apple|silicon|m1)~', $k) => 'macos-arm64',
+            (bool)preg_match('~(mac|darwin)~', $k) || str_ends_with($k, '.dmg') => 'macos-x64',
+            (bool)preg_match('~win.*\.zip\z~', $k) => 'windows-zip',
+            str_ends_with($k, '.appimage') => 'linux',
+            str_ends_with($k, '.deb') => 'linux-deb',
+            in_array($k, ['android', 'apk'], true) => 'android',
+            in_array($k, ['iphone', 'ipad', 'ios-profil'], true) => 'ios',
+            in_array($k, ['mac', 'macos'], true) => 'macos-arm64',
+            in_array($k, ['win', 'pc'], true) => 'windows',
+            in_array($k, ['klinik-ajani', 'ajan', 'bakanlik-koprusu'], true) => 'agent',
+            in_array($k, ['telefon', 'telefon-ajani'], true) => 'phone',
+            default => null,
+        };
+    }
+
     public function dir(): string { return $this->root.'/public/download'; }
 
     public const AGENT_FILES = ['agent.mjs','whatsapp.mjs','devices.mjs','device-parsers.mjs','recorder.js','panel.html','package.json','kur.cmd','kur.ps1','baslat.vbs','baslat.sh','OKU-BENI.txt'];
