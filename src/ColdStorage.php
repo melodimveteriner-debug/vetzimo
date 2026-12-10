@@ -70,15 +70,33 @@ final class ColdStorage
         [$workspace, $revision] = $head->fetch(PDO::FETCH_NUM) ?: ['', 0];
         $revision = (int)$revision;
         $stored = $this->stored($set);
+        if ($stored && $stored['cutoff'] === $cutoff && $stored['revision'] >= $revision) return $this->cache[$set] = $stored['ids'];
+        // Aynı büyük klinik aynı anda birçok kişi tarafından açılınca her istek tabloyu baştan taramasın (yığılma):
+        // hesabı tek istek yapar, diğerleri bekleyip onun kaydettiği sonucu kullanır.
+        $lock = $this->db->quote('vz_cold_'.$set);
+        $locked = false;
+        // İşlem (transaction) içindeyken beklemeyiz: kayıt satır kilidi tutulurken başka isteği bekletmek yazmaları uzatır.
+        if (!$this->db->inTransaction()) { try { $locked = (int)$this->db->query("SELECT GET_LOCK($lock, 60)")->fetchColumn() === 1; } catch (\PDOException) {} }
+        try {
+            if ($locked) $stored = $this->stored($set);
+            return $this->cache[$set] = $this->resolve($set, (string)$workspace, $revision, $cutoff, $stored);
+        } finally {
+            if ($locked) { try { $this->db->query("SELECT RELEASE_LOCK($lock)")->closeCursor(); } catch (\PDOException) {} }
+        }
+    }
+
+    /** @return array<string,array<string,true>> */
+    private function resolve(int $set, string $workspace, int $revision, string $cutoff, ?array $stored): array
+    {
         if ($stored && $stored['cutoff'] === $cutoff) {
-            if ($stored['revision'] === $revision) return $this->cache[$set] = $stored['ids'];
+            if ($stored['revision'] >= $revision) return $stored['ids'];
             $changes = ClinicChanges::between($this->db, (string)$workspace, $stored['revision'], $revision);
             $cold = $changes === null ? null : $this->refresh($set, $stored['ids'], $changes, $cutoff);
-            if ($cold !== null) { $this->store($set, $cutoff, $revision, $cold); return $this->cache[$set] = $cold; }
+            if ($cold !== null) { $this->store($set, $cutoff, $revision, $cold); return $cold; }
         }
         $cold = $this->compute($set, $cutoff);
         $this->store($set, $cutoff, $revision, $cold);
-        return $this->cache[$set] = $cold;
+        return $cold;
     }
 
     /** Baştan hesap: kliniğin arşive aday listeleri bir kez taranır. */

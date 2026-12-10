@@ -35,7 +35,9 @@
     input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list"); input.setAttribute("aria-expanded", "false");
     input.setAttribute("aria-controls", id); input.autocomplete = "off"; input.spellcheck = false;
     const label = (sel.id ? document.querySelector(`label[for="${CSS.escape(sel.id)}"]`) : null) || sel.closest("label");
-    input.setAttribute("aria-label", sel.getAttribute("aria-label") || (label?.textContent || "").trim() || "");
+    // Etiket metni: içindeki <select>/seçenekler hariç (büyük klinikte binlerce seçenek etikete karışıp sayfayı kilitliyordu).
+    const labelText = () => { if (!label) return ""; const c = label.cloneNode(true); c.querySelectorAll("select,option,optgroup,.vz-ss,ul,datalist").forEach(x => x.remove()); return c.textContent.replace(/\s+/g, " ").trim().slice(0, 120); };
+    input.setAttribute("aria-label", sel.getAttribute("aria-label") || labelText());
     input.placeholder = "Yazarak arayın…"; input.setAttribute("data-ui-attributes", "placeholder");
     const list = document.createElement("ul"); list.id = id; list.className = "vz-ss-list"; list.setAttribute("role", "listbox"); list.hidden = true;
     sel.parentNode.insertBefore(wrap, sel);

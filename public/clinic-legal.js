@@ -18,6 +18,9 @@ const MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz"
 const stamp = ts => {
   if (!ts) return "—";
   const d = new Date(ts * 1000);
+  // Arayüz dili Türkçe değilse tarih o dilin biçimiyle yazılır.
+  const lang = document.documentElement.lang || "tr";
+  if (!/^tr\b/i.test(lang)) { try { return new Intl.DateTimeFormat(lang, {timeZone: "Europe/Istanbul", dateStyle: "long", timeStyle: "short"}).format(d); } catch {} }
   const p = new Intl.DateTimeFormat("tr-TR", {timeZone: "Europe/Istanbul", year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false}).formatToParts(d);
   const g = t => p.find(x => x.type === t)?.value || "";
   return `${+g("day")} ${MONTHS[+g("month") - 1]} ${g("year")}, ${g("hour")}:${g("minute")}`;
