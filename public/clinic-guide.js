@@ -28,7 +28,12 @@ export async function mountGuide(root, {fetch, tr = s => s, toast = () => {}, go
     return;
   }
   if (!root.isConnected) return;
-  const topics = cache.topics || [];
+  // İçerik Türkçe yazılır; arayüz dilindeki karşılıkları ui-copy sözlüğünden gelir. Türkçe metin aramada da kalır.
+  const L = x => (typeof x === "string" && x ? tr(x) : x);
+  const topics = (cache.topics || []).map(t => ({...t, title: L(t.title), category: L(t.category), summary: L(t.summary), warn: L(t.warn),
+    keywords: [t.keywords, t.title, t.summary].filter(Boolean).join(" "),
+    steps: (t.steps || []).map(s => ({...s, title: L(s.title), text: L(s.text), media: s.media ? {...s.media, caption: L(s.media.caption)} : s.media})),
+    tips: (t.tips || []).map(L)}));
   const words = x => new Set(norm(x).split(/[^a-z0-9]+/).filter(Boolean));
   const index = topics.map(t => [t, words([t.title, t.summary, t.keywords, t.category, ...(t.steps || []).flatMap(s => [s.title, s.text])].join(" ")), words(t.title + " " + t.keywords)]);
   const hit = (set, w) => { for (const x of set) if (x.startsWith(w)) return true; return false; };
