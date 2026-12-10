@@ -19,6 +19,9 @@ final class StayRoomGuard
 
     public static function check(PDO $db, string $workspace, ?object $original, object $state): void
     {
+        // Önceki durum verilmeyen kayıtlar (ör. sunucu tarafı silme) konaklama taşımaz; yalnız satır kaldırır.
+        // Bu durumda tüm konaklamaları "değişmiş" saymak, eskiden kalma çift dolu bir bölme yüzünden her silmeyi reddediyordu.
+        if ($original === null) return;
         $before = [];
         foreach (($original->stays ?? []) as $row) if (is_object($row) && isset($row->id)) $before[$row->id] = $row;
         $changed = [];
@@ -59,7 +62,11 @@ final class StayRoomGuard
 
     private static function active(object $row): bool
     {
-        return in_array($row->status ?? '', self::ACTIVE, true);
+        $status = $row->status ?? '';
+        if (!in_array($status, self::ACTIVE, true)) return false;
+        // Çıkış tarihi geçmiş planlı kayıt bölmeyi tutmaz (istemcideki çakışma kuralıyla aynı).
+        $end = substr((string)($row->end ?? ''), 0, 10);
+        return !($status === 'Planlandı' && $end !== '' && $end < (new \DateTimeImmutable('now', new \DateTimeZone('Europe/Istanbul')))->format('Y-m-d'));
     }
 
     private static function room(object $row): string

@@ -69,7 +69,7 @@ final class ClinicAccess
         'patients'=>'deletePatients','clients'=>'deleteClients','appointments'=>'deleteAppointments',
         'products'=>'deleteProducts','sales'=>'deleteSales','collections'=>'deleteCollections','initialPayments'=>'deleteCollections',
         'expenses'=>'deleteCash','payments'=>'deleteCash','clinicNotes'=>'deleteNotes',
-        'messages'=>'deleteMessages','templates'=>'deleteTemplates',
+        'messages'=>'deleteMessages','templates'=>'deleteTemplates','stays'=>'deletePatients',
     ];
     public const ACTION_GRANTS = [
         ...self::DELETE_GRANTS,'homeVisit'=>'deleteHomeVisit','overviewSales'=>'overviewSales',
