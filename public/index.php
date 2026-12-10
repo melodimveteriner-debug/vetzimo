@@ -327,6 +327,24 @@ try {
             // Stüdyo eski sürümü boş SEO alanlarını menü adıyla ("Ana sayfa", "VetZimo · Ana sayfa") kaydediyordu;
             // bu yer tutucular arama başlığını ve H1'i ezmesin, sayfanın kendi SEO metni kullanılsın.
             if (VetNet\Cpanel\MarketSeo::placeholder($marketPath,(string)($page['title'] ?? ''),(string)($page['description'] ?? ''))) { $page['title']=''; $page['description']=''; }
+            // Yönetici başlığı Türkçe yazılır; diğer dillerde katalogdaki çevirisi, yoksa sayfanın çevrilmiş SEO metni kullanılır.
+            if ($marketLang!=='tr' && $page['title']!=='') {
+                $adminMap=VetNet\Cpanel\MarketI18n::catalog($config['assets'],$marketLang);
+                $adminT=static function(string $v) use ($adminMap): ?string {
+                    $v=trim($v); if ($v==='') return null;
+                    $done=VetNet\Cpanel\MarketI18n::lookup($v,$adminMap);
+                    if ($done===null && preg_match('~\A(VetZimo\s*[|·:–-]\s*)(.+)\z~u',$v,$m)) { $rest=VetNet\Cpanel\MarketI18n::lookup($m[2],$adminMap); if ($rest!==null) $done=$m[1].$rest; }
+                    return $done;
+                };
+                $seoDef=VetNet\Cpanel\MarketSeo::PAGES[VetNet\Cpanel\MarketSeo::ALIASES[$marketPath] ?? $marketPath] ?? null;
+                $title=$adminT((string)$page['title']);
+                if ($title===null) { $page['title']=''; $page['description']=''; }
+                else {
+                    $page['title']=$title;
+                    $page['description']=$adminT((string)($page['description'] ?? '')) ?? ($seoDef ? VetNet\Cpanel\MarketI18n::lookup($seoDef[1],$adminMap) : null) ?? (string)$page['description'];
+                    $page['keywords']='';
+                }
+            }
         }
         if ($page) {
             $fields=[];
@@ -334,7 +352,7 @@ try {
           if ($page['title']!=='') {
             $title=htmlspecialchars($page['title'],ENT_QUOTES,'UTF-8');
             $description=htmlspecialchars($page['description'],ENT_QUOTES,'UTF-8');
-            $html=preg_replace_callback('~<title>.*?</title>~s',static fn()=>'<title>'.$title.' · VetZimo</title>',$html,1);
+            $html=preg_replace_callback('~<title>.*?</title>~s',static fn()=>'<title>'.$title.(stripos($title,'VetZimo')===false?' · VetZimo':'').'</title>',$html,1);
             $keywords=htmlspecialchars((string)($page['keywords'] ?? ''),ENT_QUOTES,'UTF-8');
             $html=preg_replace_callback('~<meta name="description" content="[^"]*">~',static fn()=>'<meta name="description" content="'.$description.'">'.($keywords!==''?'<meta name="keywords" content="'.$keywords.'">':''),$html,1);
             // Başlık sayfadaki renk geçişli stili korur; uzun SEO başlıkları sayfaya sığacak boyutta yazılır.
