@@ -2259,6 +2259,10 @@ try {
         header('Cache-Control: private, no-store');
         reply($workspaces->saleDiscounts($_COOKIE, $_SERVER['HTTP_X_VETNET_SCOPE'] ?? '', $now, $method==='POST' ? input(500000) : null));
     }
+    if ($path === '/api/workspace/stray-numbers' && $method === 'POST') {
+        input(512);
+        reply($workspaces->strayNumbers($_COOKIE, $_SERVER['HTTP_X_VETNET_SCOPE'] ?? '', $now));
+    }
     if ($path === '/api/workspace/vaccine-continuations' && in_array($method,['GET','POST'],true)) {
         if ($method==='POST') input(512);
         header('Cache-Control: private, no-store');

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace VetNet\Cpanel;
 require_once __DIR__.'/PatientIdentity.php';
+require_once __DIR__.'/StrayNumber.php';
 require_once __DIR__.'/DrugSafety.php';
 require_once __DIR__.'/ClinicalRecord.php';
 require_once __DIR__.'/CareTeam.php';
@@ -222,6 +223,35 @@ final class DealerWorkspace
             // tüm çalışma alanını (onlarca MB) geri göndermek silmeyi saniyelerce bekletiyordu.
             if (($input->light ?? null) === true) return ['revision'=>$saved,'since'=>$revision];
             return ['revision'=>$saved,'state'=>ClinicAccess::visible($state,$actor)];
+        } catch (\Throwable $error) {
+            if ($this->database->inTransaction()) $this->database->rollBack();
+            throw $error;
+        }
+    }
+
+    /** Eski sahipsiz hayvan kayıtlarına benzersiz numara verir (yalnız bu bayinin verisi; tekrar çağrılırsa bir şey yapmaz). */
+    public function strayNumbers(array $cookies, string $scope, int $now): array
+    {
+        $actor = $this->actor($cookies, $now);
+        if (!hash_equals($actor['membership_id'], $scope)) throw new RuntimeException('Çalışma alanı oturumu değişti.',409);
+        if (!ClinicAccess::allowed($actor,'patients',true)) return ['count'=>0];
+        $workspace = 'partner:'.$actor['partner_id'];
+        $this->database->beginTransaction();
+        try {
+            $lock = $this->database->prepare('SELECT revision FROM clinic_workspace WHERE user_id=? FOR UPDATE');
+            $lock->execute([$workspace]);
+            $head = (int)$lock->fetchColumn();
+            if ($head < 1) { $this->database->rollBack(); return ['count'=>0]; }
+            $current = $this->workspaces->load($workspace);
+            $state = $current['state'];
+            $count = StrayNumber::backfill($this->database, $workspace, $state);
+            if ($count === 0 || $current['revision'] !== $head) { $this->database->rollBack(); return ['count'=>0]; }
+            $saved = $this->workspaces->save($workspace, $head, $state);
+            if ($saved === null) throw new RuntimeException('Kayıtlar güncellendi. Sayfayı yenileyip tekrar deneyin.',409);
+            $this->database->prepare('INSERT INTO clinic_audit(partner_id,account_id,action,revision) VALUES (?,?,?,?)')
+                ->execute([$actor['partner_id'], $actor['account_id'], 'patients.strayNumbered', $saved]);
+            $this->database->commit();
+            return ['count'=>$count,'revision'=>$saved,'since'=>$head];
         } catch (\Throwable $error) {
             if ($this->database->inTransaction()) $this->database->rollBack();
             throw $error;

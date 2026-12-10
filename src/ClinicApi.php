@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace VetNet\Cpanel;
 require_once __DIR__.'/PatientIdentity.php';
+require_once __DIR__.'/StrayNumber.php';
 require_once __DIR__.'/DrugSafety.php';
 require_once __DIR__.'/ClinicalRecord.php';
 require_once __DIR__.'/FinanceOps.php';
@@ -262,6 +263,10 @@ final class ClinicApi
                 if ($conflict !== null) throw new RuntimeException($conflict, 409);
             }
         }
+        // Sahipsiz hayvan: bayi içinde benzersiz numara (S-001 · ad); aynı adlı kayıtlar birbirine karışmaz.
+        $strayChanged = [];
+        foreach ($indexed['patients'] as $pid => $row) if (($priorPatients[$pid] ?? null) != $row) $strayChanged[$pid] = $row;
+        if ($strayChanged) StrayNumber::seal($this->workspaces->database(), 'partner:'.$actor['partner_id'], $strayChanged, $priorPatients, $indexed['patients']);
         // Çift tahsilat / çift satış engeli (aynısı 2 dakika içinde kaydedildiyse onay ister).
         FinanceOps::guardDuplicates($next, $original, $now);
         // İmzalı muayene: kilitli alanlar ve imza bilgisi yalnız imza/düzeltme eki ucundan değişir.
