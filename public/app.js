@@ -883,7 +883,7 @@ var vzWardBox=null,vzWardCtl=null;
 function vzWards(only){let head=only?document.getElementById("icuMount"):document.querySelector("#main .page-head");if(!head)return;let key="wardPlan:"+Se,tag=key+(only||""),vzAt=r=>r.atBranch||r.site||Ge;
 if(vzWardBox&&vzWardBox.dataset.branch===tag){only?head.before(vzWardBox):head.after(vzWardBox);vzWardCtl?.refresh();return}
 vzWardBox=document.createElement("div");vzWardBox.className="wd-mount";vzWardBox.dataset.branch=tag;only?head.before(vzWardBox):head.after(vzWardBox);vzWardCtl=null;let box=vzWardBox;
-import("./stay-wards.js?v=5").then(({mountWards})=>{if(box!==vzWardBox)return;let pad=n=>String(n).padStart(2,"0");
+import("./stay-wards.js?v=6").then(({mountWards})=>{if(box!==vzWardBox)return;let pad=n=>String(n).padStart(2,"0");
 vzWardCtl=mountWards(box,{only,tr:We,plan:()=>Je()[key]||"[]",stays:()=>Y("stays").filter(r=>vzAt(r)===Se),patient:id=>id?W("patients",id):null,owner:pt=>pt?.owner?W("clients",pt.owner)?.name||"":"",
 canWrite:Ne!=="readonly"&&!S.subscriptionRestricted&&H("stays")&&ne(S,Fe("stays"),!0),canEdit:S.role==="dealer"&&Ne!=="readonly"&&!S.subscriptionRestricted,
 today:()=>X(),nowLocal:()=>{let d=new Date;return X()+"T"+pad(d.getHours())+":"+pad(d.getMinutes())},fmtDate:d=>he(d),toast:m=>be(m),

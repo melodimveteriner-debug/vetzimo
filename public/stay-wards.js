@@ -93,7 +93,7 @@ const kept = (tag, text, cls = "") => el(tag, {class: cls, "data-ui-preserve": "
 
 function ensureStyle() {
   if (document.querySelector("link[data-stay-wards]")) return;
-  document.head.append(el("link", {rel: "stylesheet", href: new URL("./stay-wards.css?v=4", import.meta.url).href, "data-stay-wards": ""}));
+  document.head.append(el("link", {rel: "stylesheet", href: new URL("./stay-wards.css?v=5", import.meta.url).href, "data-stay-wards": ""}));
 }
 
 const icon = {
@@ -278,12 +278,61 @@ export function mountWards(root, ctx) {
   }
 
   const dragStart = id => e => {
+    if (touchDrag) { e.preventDefault(); return; }
     e.dataTransfer.setData(DT, id);
     e.dataTransfer.setData("text/plain", id);
     e.dataTransfer.effectAllowed = "move";
     details.classList.add("wd-dragging");
   };
   const dragEnd = () => { details.classList.remove("wd-dragging"); details.querySelectorAll(".wd-over").forEach(n => n.classList.remove("wd-over")); };
+
+  // Dokunmatik sürükle-bırak (tablet/telefon): HTML5 sürükleme parmakla çalışmaz. Basılı tut (0,35 sn) → sürükle → boş bölmeye bırak.
+  // Basılı tutmadan kaydırılırsa sayfa normal kayar; bırakılan yer boş bölme değilse hiçbir şey değişmez.
+  let touchDrag = null;
+  function touchDraggable(node, id, label) {
+    node.addEventListener("touchstart", e => {
+      if (e.touches.length !== 1 || busyOp) return;
+      const t0 = e.touches[0];
+      const st = {id, x: t0.clientX, y: t0.clientY, active: false, ghost: null, over: null, timer: 0};
+      st.timer = setTimeout(() => {
+        st.active = true; touchDrag = st;
+        details.classList.add("wd-dragging");
+        node.classList.add("wd-lifted");
+        const g = el("div", {class: "wd-ghost", "aria-hidden": "true", text: label});
+        g.style.left = st.x + "px"; g.style.top = st.y + "px";
+        document.body.append(g); st.ghost = g;
+        navigator.vibrate?.(15);
+      }, 350);
+      const move = ev => {
+        const t = ev.touches[0]; if (!t) return;
+        if (!st.active) { if (Math.abs(t.clientX - st.x) > 8 || Math.abs(t.clientY - st.y) > 8) finish(); return; }
+        ev.preventDefault();
+        st.ghost.style.left = t.clientX + "px"; st.ghost.style.top = t.clientY + "px";
+        const hit = document.elementFromPoint(t.clientX, t.clientY)?.closest(".wd-cell.free");
+        const target = hit && details.contains(hit) && hit._wdDrop ? hit : null;
+        if (target !== st.over) { st.over?.classList.remove("wd-over"); target?.classList.add("wd-over"); st.over = target; }
+        // Kenara yaklaşınca sayfayı kaydır (uzun planlarda alttaki bölmelere ulaşmak için)
+        if (t.clientY < 70) window.scrollBy(0, -14); else if (t.clientY > innerHeight - 70) window.scrollBy(0, 14);
+      };
+      const finish = ev => {
+        clearTimeout(st.timer);
+        removeEventListener("touchmove", move); removeEventListener("touchend", finish); removeEventListener("touchcancel", finish);
+        if (!st.active) return;
+        ev?.preventDefault?.();
+        const drop = ev?.type === "touchend" ? st.over?._wdDrop : null;
+        st.ghost?.remove(); node.classList.remove("wd-lifted"); dragEnd();
+        // Bırakmanın ardından gelen tıklama hastayı açmasın
+        const eat = c => { c.stopPropagation(); c.preventDefault(); };
+        addEventListener("click", eat, {capture: true, once: true}); setTimeout(() => removeEventListener("click", eat, {capture: true}), 400);
+        touchDrag = null;
+        drop?.(st.id);
+      };
+      addEventListener("touchmove", move, {passive: false});
+      addEventListener("touchend", finish); addEventListener("touchcancel", finish);
+    }, {passive: true});
+    // Basılı tutunca açılan sistem menüsünü engelle
+    node.addEventListener("contextmenu", e => { if (touchDrag) e.preventDefault(); });
+  }
 
   function tray(loose) {
     const q = norm(trayQuery);
@@ -309,7 +358,7 @@ export function mountWards(root, ctx) {
       const picked = pick === stay.id;
       const card = el("article", {class: "wd-chipcard" + (picked ? " picked" : "") + (stay.status === "Yatışta" ? " busy" : " held"),
         draggable: ctx.canWrite ? "true" : null, "data-stay": stay.id});
-      if (ctx.canWrite) { card.addEventListener("dragstart", dragStart(stay.id)); card.addEventListener("dragend", dragEnd); }
+      if (ctx.canWrite) { card.addEventListener("dragstart", dragStart(stay.id)); card.addEventListener("dragend", dragEnd); touchDraggable(card, stay.id, stayName(stay)); }
       const info = el("div", {class: "wd-cc-info"},
         ctx.canWrite ? el("span", {class: "wd-grip", title: t("Sürükleyin")}, svg(icon.grip)) : null,
         el("div", {},
@@ -383,6 +432,7 @@ export function mountWards(root, ctx) {
         cell.addEventListener("dragover", e => { if ([...e.dataTransfer.types].includes(DT)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; cell.classList.add("wd-over"); } });
         cell.addEventListener("dragleave", () => cell.classList.remove("wd-over"));
         cell.addEventListener("drop", e => { e.preventDefault(); const id = e.dataTransfer.getData(DT); dragEnd(); if (id) place(id, label, section); });
+        cell._wdDrop = id => place(id, label, section);
       }
       return cell;
     }
@@ -403,7 +453,7 @@ export function mountWards(root, ctx) {
     el("small", {class: "wd-meta", text: meta}),
     section.type === "i" && state === "busy" ? svg(icon.pulse) : null,
     list.length > 1 ? el("span", {class: "wd-dup", title: t("Bu bölmede birden fazla etkin kayıt var"), text: "+" + (list.length - 1)}) : null);
-    if (ctx.canWrite) { button.addEventListener("dragstart", dragStart(stay.id)); button.addEventListener("dragend", dragEnd); }
+    if (ctx.canWrite) { button.addEventListener("dragstart", dragStart(stay.id)); button.addEventListener("dragend", dragEnd); touchDraggable(button, stay.id, name); }
     return button;
   }
 

@@ -241,3 +241,7 @@ button.wd-kpi:hover,button.wd-kpi:focus-visible{transform:translateY(-2px);box-s
 .wd-card.t-i .wd-pct{color:#e2e8f0;background:#ffffff14}
 .wd-card.t-h:not(.framed) .wd-stack{border-color:#b9b3cf}
 .wd-card.t-h .wd-tag.type{background:#9333ea18;color:#7e22ce}
+/* Dokunmatik sürükleme */
+.wd-cell.busy,.wd-cell.held,.wd-chipcard{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.wd-lifted{opacity:.45;outline:2px dashed var(--wd-free);outline-offset:2px}
+.wd-ghost{position:fixed;z-index:9999;pointer-events:none;transform:translate(-50%,-130%);padding:.45rem .8rem;border-radius:10px;background:var(--wd-free,#16a34a);color:#fff;font-weight:700;font-size:.9rem;box-shadow:0 8px 24px #0004;white-space:nowrap;max-width:70vw;overflow:hidden;text-overflow:ellipsis}
