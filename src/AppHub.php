@@ -338,6 +338,15 @@ final class AppHub
      * Olay kuyruğundaki yeni kayıtları bildirime çevirir. İlk çalışmada geçmiş kuyruk atlanır (eski olaylar yağmuru olmaz).
      * @return int eklenen bildirim sayısı
      */
+    /** Toplanarak tek bildirim yapılan klinik hatırlatmaları: başlık => [gövde metni, liste adresi]. */
+    private const DIGEST = [
+        'Aşı ve takip uyarısı' => ['aşı / takip kaydının zamanı geldi', '/clinic#followups'],
+        'Kritik stok uyarısı' => ['ürün kritik stok seviyesinde', '/clinic#products'],
+        'Son kullanma tarihi yaklaşıyor' => ['ürünün son kullanma tarihi yaklaşıyor', '/clinic#products'],
+        'Yaklaşan randevu' => ['randevu 24 saat içinde', '/clinic#appointments'],
+        'Konaklama süresi yaklaşıyor' => ['konaklamanın süresi 24 saat içinde doluyor', '/clinic#stays'],
+    ];
+
     public function fanout(int $now, int $limit = 500): int
     {
         $cursor = $this->q("SELECT payload FROM center_management WHERE id=? AND kind='app_cursor'", [self::CURSOR_ID])->fetchColumn();
@@ -373,11 +382,24 @@ final class AppHub
                     $added += (int)$this->notify($m['account_id'], $m['id'], 'customer', $category, $n['title'], $text !== '' ? $text : $clinicName[$n['partner_id']], $href, $key, $now, $policies);
                 }
             } elseif (in_array($n['kind'], ['clinic', 'visit_clinic', 'native_visit_clinic'], true)) {
+                // Görev gecikmişse (ör. cron uzun süre çalışmadıysa) birikmiş eski hatırlatmalar telefona tek tek düşmez.
+                $digest = self::DIGEST[$n['title']] ?? null;
+                if ($digest && (int)$n['next_at'] < $now - 6 * 3600) continue;
                 foreach ($this->clinicMembers($n['partner_id'], $n['branch_id'], $module, $cache) as $m) {
                     $href = str_starts_with($n['target'], '/clinic') || str_starts_with($n['target'], '/evde-hizmet') ? $n['target'] : '/clinic';
+                    if ($digest) { $groups[$m['id'].'|'.$n['title']][] = [$m, $category, $href, $key, $n['partner_id']]; continue; }
                     $added += (int)$this->notify($m['account_id'], $m['id'], $m['role'], $category, $n['title'], $clinicName[$n['partner_id']], $href, $key, $now, $policies);
                 }
             }
+        }
+        // Aynı türden birden çok hatırlatma (aşı/takip, kritik stok, son kullanma, randevu, konaklama) tek özet bildirim olur.
+        foreach ($groups ?? [] as $gk => $items) {
+            [$m, $category, $href, $key, $partner] = $items[0];
+            $title = substr($gk, strpos($gk, '|') + 1);
+            if (count($items) === 1) { $added += (int)$this->notify($m['account_id'], $m['id'], $m['role'], $category, $title, $clinicName[$partner], $href, $key, $now, $policies); continue; }
+            [$label, $list] = self::DIGEST[$title];
+            $added += (int)$this->notify($m['account_id'], $m['id'], $m['role'], $category, $title.' ('.count($items).')',
+                $clinicName[$partner].' · '.count($items).' '.$label, $list, 'digest:'.hash('sha256', implode('|', array_column($items, 3))), $now, $policies);
         }
         $this->q("UPDATE center_management SET payload=? WHERE id=?", [json_encode(['notice' => $last]), self::CURSOR_ID]);
         return $added;

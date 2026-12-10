@@ -31,8 +31,19 @@ ok($hub->fanout($now)===0,'İlk çalışmada eski olaylar bildirime döndü');
 (new DeliveryNotice($db))->add($p,'merkez','','clinic','olay-2','Tetkik sonucu hazır · Pamuk','/clinic#record/labs/l1');
 ok($hub->fanout($now)===2,'Yeni olaylar bildirime dönmedi');
 ok($hub->fanout($now)===0,'Aynı olay iki kez bildirildi');
+// Aynı türden çok hatırlatma tek özet bildirim olur; cron gecikmesiyle biriken eski hatırlatmalar telefona düşmez
+for($i=1;$i<=6;$i++) (new DeliveryNotice($db))->add($p,'merkez','','clinic',"followup:f$i",'Aşı ve takip uyarısı','/clinic#record/followups/f'.$i);
+ok($hub->fanout($now)===1,'Aşı hatırlatmaları tek özet bildirime toplanmadı');
+$dg=$db->query("SELECT title,body,href FROM app_notification WHERE title LIKE 'Aşı ve takip uyarısı%' ORDER BY id DESC LIMIT 1")->fetch();
+ok($dg['title']==='Aşı ve takip uyarısı (6)'&&str_contains($dg['body'],'6 aşı')&&$dg['href']==='/clinic#followups','Özet bildirim metni yanlış: '.json_encode($dg,JSON_UNESCAPED_UNICODE));
+(new DeliveryNotice($db))->add($p,'merkez','','clinic','followup:eski','Aşı ve takip uyarısı','/clinic#record/followups/eski');
+$db->exec("UPDATE clinic_delivery_notice SET next_at=".($now-86400)." WHERE dedupe=".$db->quote(hash('sha256','followup:eski')));
+ok($hub->fanout($now)===0,'Bir gün önce birikmiş hatırlatma telefona gönderildi');
+(new DeliveryNotice($db))->add($p,'merkez','','clinic','followup:tek','Aşı ve takip uyarısı','/clinic#record/followups/tek');
+ok($hub->fanout($now)===1&&$db->query("SELECT href FROM app_notification ORDER BY id DESC LIMIT 1")->fetchColumn()==='/clinic#record/followups/tek','Tek hatırlatma doğrudan kayda gitmiyor');
+$db->exec("DELETE FROM app_notification WHERE title LIKE 'Aşı ve takip uyarısı%'"); // sonraki sayımları etkilemesin
 $inbox=$hub->inbox($actor,null,null,false);
-ok($inbox['unread']===2 && $inbox['items'][0]['category']==='labs','Bildirim merkezi yanlış: '.json_encode($inbox,JSON_UNESCAPED_UNICODE));
+ok($inbox['unread']===2 && in_array('labs',array_column($inbox['items'],'category'),true) && in_array('stock',array_column($inbox['items'],'category'),true),'Bildirim merkezi yanlış: '.json_encode($inbox,JSON_UNESCAPED_UNICODE));
 // Sessize alma: stok kapatılır
 $hub->preferences($actor,'sessdev1',(object)['muted'=>['stock','security'],'sound'=>'vz_chime']);
 ok(!in_array('security',$hub->settings($actor)['muted'],true),'Kritik kategori sessize alındı');
@@ -127,4 +138,4 @@ $al=(new AppPush($db,$config))->wellKnown('assetlinks.json');
 ok($al[0]['target']['package_name']==='com.vetzimo.app' && strlen($al[0]['target']['sha256_cert_fingerprints'][0])===95,'assetlinks yanlış');
 ok((new AppPush($db,$config))->wellKnown('apple-app-site-association')['applinks']['details'][0]['appIDs'][0]==='TEAM123456.com.vetzimo.app','AASA yanlış');
 try { (new AppPush($db,$config))->saveSettings((object)['androidSha256'=>'kotu']); ok(false,'Geçersiz parmak izi kabul edildi'); } catch (RuntimeException $e) {}
-echo "PASS uygulama merkezi: olay→bildirim (bir kez), gizlilik, sessize alma, rozet, Web Push RFC 8291 + VAPID, FCM geçersiz anahtar, politika, sürüm, hata, hesap silme\n";
+echo "PASS uygulama merkezi: olay→bildirim (bir kez), çoklu hatırlatma tek özet, birikmiş eski hatırlatma gönderilmez, gizlilik, sessize alma, rozet, Web Push RFC 8291 + VAPID, FCM geçersiz anahtar, politika, sürüm, hata, hesap silme\n";
