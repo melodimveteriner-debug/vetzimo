@@ -468,8 +468,12 @@ export function propose(state, type, row, prior, todayDate) {
   if (type === "stays" && row.status !== "İptal") {
     if (row.end && row.end <= row.start) throw Error("Çıkış, giriş tarihinden sonra olmalı.");
     if (row.status === "Taburcu" && !row.end) throw Error("Taburcu kaydı için çıkış tarihi ve saati gerekli.");
-    const conflict = next.stays.some(item => item.id !== row.id && item.branch === row.branch && item.status !== "İptal" &&
-      (norm(item.room) === norm(row.room) || item.patient === row.patient) &&
+    // Yalnız şu an bölmeyi tutan kayıtlar çakışır (Yatışta ya da süresi geçmemiş Planlandı). Taburcu/eski kayıtlar,
+    // oda girilmemiş kayıtlar ve sahipsiz (hastasız) hayvanlar birbiriyle çakışmaz.
+    const active = item => item.status === "Yatışta" || (item.status === "Planlandı" && !(item.end && String(item.end) < (todayDate || today())));
+    const conflict = active(row) && next.stays.some(item => item.id !== row.id && item.branch === row.branch && active(item) &&
+      ((norm(row.room) && norm(item.room) === norm(row.room) && (item.atBranch || item.site || "") === (row.atBranch || row.site || "")) ||
+        (row.patient && item.patient === row.patient)) &&
       (!row.end || item.start < row.end) && (!item.end || row.start < item.end));
     if (conflict) throw Error("Bu hasta veya oda için çakışan bir konaklama var.");
   }
