@@ -1879,3 +1879,13 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
  .topbar .clinic-search:is(:focus-within,:has(#finder:not([hidden]))) .global-search{height:46px;padding-inline:12px;gap:8px;border-radius:14px;background:var(--paper);box-shadow:0 10px 30px #15253b55}
  .clinic-search:is(:focus-within,:has(#finder:not([hidden]))) .search-popover{position:fixed;inset:calc(env(safe-area-inset-top,0px) + 62px) 8px auto;max-height:calc(100dvh - 80px);overflow:auto;z-index:2147483001}
 }
+/* Yazar kasa (ÖKC) bağlantısı etkin değilken bilgi kartı */
+.okc-off{display:flex;gap:18px;align-items:flex-start;max-width:820px;margin:8px 0 24px;padding:24px;border:1px solid var(--line);border-radius:18px;background:var(--paper);color:var(--ink)}
+.okc-off-ic{flex:none;display:grid;place-items:center;width:52px;height:52px;border-radius:14px;background:var(--brand-tint);color:var(--brand-link)}
+.okc-off-ic svg{width:28px;height:28px}
+.okc-off h1{margin:.2em 0 .4em;font-size:clamp(1.3rem,2.4vw,1.7rem);line-height:1.2}
+.okc-off p{margin:0 0 .6em;color:var(--muted);line-height:1.55}
+.okc-off ul{margin:.4em 0 1em;padding-left:1.2em;line-height:1.55}
+.okc-off li{margin:.3em 0}
+.okc-off-act{display:flex;flex-wrap:wrap;gap:10px}
+@media (max-width:560px){.okc-off{flex-direction:column;padding:18px}}
