@@ -396,7 +396,7 @@ def shots_pass():
         paths.update(re.findall(r'href="(/platform/ozellikler/[a-z0-9-]+)"', open(os.path.join(PAGES, name), encoding='utf-8').read()))
     for name in os.listdir(PAGES):
         p = os.path.join(PAGES, name); t = open(p, encoding='utf-8').read(); o = t
-        t = t.replace('href="/saas.css"', 'href="/saas.css?v=2"').replace('saas.js?v=3"', 'saas.js?v=5"').replace('saas.js?v=8"', 'saas.js?v=9"').replace('saas.js?v=4"', 'saas.js?v=5"')
+        t = t.replace('href="/saas.css"', 'href="/saas.css?v=2"').replace('saas.js?v=3"', 'saas.js?v=5"').replace('saas.js?v=8"', 'saas.js?v=10"').replace('saas.js?v=4"', 'saas.js?v=5"')
         m = re.search(r'<link rel="canonical" href="https?://[^/"]+(/platform/ozellikler/[a-z0-9-]+)"', t) or re.search(r'data-page-path="(/platform/ozellikler/[a-z0-9-]+)"', t)
         path = m.group(1) if m else next((f for f in paths if key(f) == p), None)
         if path:

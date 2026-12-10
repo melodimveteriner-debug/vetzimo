@@ -125,7 +125,7 @@ document.addEventListener("click",async event=>{
   const link=event.target.closest("a[data-feature-open]");
   if (!link||(event.button??0)!==0||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey) return;
   const url=new URL(link.href);
-  if (url.origin!==location.origin||!/^\/platform\/ozellikler\/[a-z0-9-]+\/?$/.test(url.pathname)) return;
+  if (url.origin!==location.origin||!/^(?:\/[a-z]{2})?\/platform\/ozellikler\/[a-z0-9-]+\/?$/.test(url.pathname)) return;
   event.preventDefault();
   featureRequest?.abort();
   const request=new AbortController();
@@ -156,7 +156,7 @@ document.addEventListener("click",async event=>{
       if(items.length){const ul=mk("ul","fd-points");for(const t of items)ul.append(mk("li","",t));card.append(ul);}
       else{const p=detail.querySelector("p")?.textContent.trim();if(p)card.append(mk("p","fd-text",p));}
       const actions=mk("div","fd-actions"),more=mk("a","button outline","Ayrıntılı sayfa"),demo=mk("a","button primary","Paketleri inceleyin");
-      more.href=url.pathname;demo.href="/platform/paketler";actions.append(demo,more);card.append(actions);
+      more.href=url.pathname;demo.href=(url.pathname.match(/^\/[a-z]{2}(?=\/platform\/)/)?.[0]||"")+"/platform/paketler";actions.append(demo,more);card.append(actions);
       featureBody.replaceChildren(card);
       featureBody.scrollTop=0;
     }

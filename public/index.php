@@ -12,7 +12,7 @@ use VetNet\Cpanel\SessionRepository;
 
 require_once dirname(__DIR__).'/src/StaffPlan.php';
 
-foreach (['AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','FamilyPhotos','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','SmsProvider','PhoneGateway','ClientPermit','SignDevice','PermitCampaign','PrintTemplates','Support','VetDrugCatalog','Livestock','LivestockHerd','DemoSeed','Commerce','Appearance','MarketSeo'] as $class) {
+foreach (['AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','FamilyPhotos','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','SmsProvider','PhoneGateway','ClientPermit','SignDevice','PermitCampaign','PrintTemplates','Support','VetDrugCatalog','Livestock','LivestockHerd','DemoSeed','Commerce','Appearance','MarketSeo','MarketI18n'] as $class) {
     require_once dirname(__DIR__) . '/src/' . $class . '.php';
 }
 
@@ -259,6 +259,37 @@ try {
         echo VetNet\Cpanel\MarketSeo::sitemap((string)$origin,$seoPages,rtrim($config['assets'],'/').'/market-pages',array_keys(VetNet\Cpanel\SiteLegal::DOCS));
         exit;
     }
+    // Satış sitesi dil sürümleri: /en/, /de/platform/ozellikler … sunucuda çevrilmiş ayrı sayfalardır (arama motorları her dili ayrı dizine ekler).
+    $marketLang='tr';
+    $langSplit=null;
+    if (!$externalWeb && in_array($method,['GET','HEAD'],true) && ($path === '/' || $path === '/platform' || str_starts_with($path,'/platform/') || ($langSplit=VetNet\Cpanel\MarketI18n::split($path)) !== null)) {
+        $langPath=$langSplit[1] ?? ($path==='/' ? '/platform' : rtrim($path,'/'));
+        $pathLang=$langSplit[0] ?? 'tr';
+        $wanted=$_GET['lang'] ?? null;
+        $isBot=VetNet\Cpanel\MarketSeo::isBot((string)($_SERVER['HTTP_USER_AGENT'] ?? ''));
+        $cookieLang=$_COOKIE['vetzimo_ui_lang'] ?? null;
+        $target=null;
+        if (is_string($wanted) && ($wanted==='tr' || in_array($wanted,VetNet\Cpanel\MarketI18n::LANGS,true))) {
+            // Dil seçici: seçimi hatırla ve o dilin adresine geç.
+            if (!$isBot) setcookie('vetzimo_ui_lang',$wanted,['expires'=>time()+31536000,'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Lax']);
+            $target=VetNet\Cpanel\MarketI18n::url($wanted,$langPath);
+        } elseif ($wanted==='auto' && $pathLang!=='tr') {
+            // "Otomatik": seçim unutulur, asıl adreste tarayıcı diline göre gösterilir.
+            $target=VetNet\Cpanel\MarketI18n::url('tr',$langPath).'?lang=auto';
+        } elseif ($wanted===null && $pathLang==='tr' && !$isBot && is_string($cookieLang) && in_array($cookieLang,VetNet\Cpanel\MarketI18n::LANGS,true) && VetNet\Cpanel\MarketI18n::translatable($langPath)) {
+            $target=VetNet\Cpanel\MarketI18n::url($cookieLang,$langPath);
+        } elseif ($pathLang!=='tr' && $path!==VetNet\Cpanel\MarketI18n::url($pathLang,$langPath)) {
+            // /en → /en/, /en/platform → /en/, sondaki eğik çizgi; Türkçe kalan sayfalar öneksiz adrese.
+            header('Location: '.VetNet\Cpanel\MarketI18n::url($pathLang,$langPath),true,301);
+            exit;
+        }
+        if ($target!==null && $target!==$path) {
+            header('Cache-Control: no-store');
+            header('Location: '.$target,true,302);
+            exit;
+        }
+        if ($pathLang!=='tr') { $marketLang=$pathLang; $path=$langPath; }
+    }
     if (!$externalWeb && $method === 'GET' && ($path === '/' || $path === '/platform' || str_starts_with($path,'/platform/'))) {
         $marketPath=$path==='/' ? '/platform' : rtrim($path,'/');
         if (preg_match('~\A/platform/yasal(?:/([a-z-]+))?\z~',$marketPath,$legalMatch)) {
@@ -293,8 +324,14 @@ try {
         $html = marketAndPanelFavicon(file_get_contents($file),$config['assets']);
         $page = (new VetNet\Cpanel\CenterManagement($marketDb,new Center($marketDb,$config)))->market($marketPath);
         if ($page) {
+            // Stüdyo eski sürümü boş SEO alanlarını menü adıyla ("Ana sayfa", "VetZimo · Ana sayfa") kaydediyordu;
+            // bu yer tutucular arama başlığını ve H1'i ezmesin, sayfanın kendi SEO metni kullanılsın.
+            if (VetNet\Cpanel\MarketSeo::placeholder($marketPath,(string)($page['title'] ?? ''),(string)($page['description'] ?? ''))) { $page['title']=''; $page['description']=''; }
+        }
+        if ($page) {
             $fields=[];
             $html=VetNet\Cpanel\MarketText::transform($html,$page['edits'] ?? [],$fields);
+          if ($page['title']!=='') {
             $title=htmlspecialchars($page['title'],ENT_QUOTES,'UTF-8');
             $description=htmlspecialchars($page['description'],ENT_QUOTES,'UTF-8');
             $html=preg_replace_callback('~<title>.*?</title>~s',static fn()=>'<title>'.$title.' · VetZimo</title>',$html,1);
@@ -303,6 +340,7 @@ try {
             // Başlık sayfadaki renk geçişli stili korur; uzun SEO başlıkları sayfaya sığacak boyutta yazılır.
             $longTitle=mb_strlen($page['title'],'UTF-8')>28;
             $html=preg_replace_callback('~(<h1)([^>]*>).*?(</h1>)~s',static fn($m)=>$m[1].(!str_contains($m[2],'class=')?' class="lp-seo-h1'.($longTitle?' lp-h1-long':'').'"':'').$m[2].'<em class="grad">'.$title.'</em>'.$m[3],$html,1);
+          }
             if (!empty($page['section_title']) || !empty($page['section_text'])) {
                 $escape=static fn(string $value)=>htmlspecialchars($value,ENT_QUOTES,'UTF-8');
                 $section='<section class="block"><h2>'.$escape($page['section_title'] ?? '').'</h2><p>'.
@@ -323,9 +361,12 @@ try {
         $html=$marketLegal->applyFooter($html,time());
         $palette = htmlspecialchars($theme['palette'],ENT_QUOTES,'UTF-8');
         $html = preg_replace('~<html lang="tr"[^>]*>~', '<html lang="tr" data-site-palette="'.$palette.'" data-theme-lock="'.($theme['locked']?'true':'false').'" data-theme="'.($palette ?: 'classic').'">', $html, 1);
-        $html = VetNet\Cpanel\MarketSeo::apply($html,$marketPath,(string)$origin,!empty($page['title']),$marketLegal->company());
+        $marketMap=$marketLang==='tr' ? [] : VetNet\Cpanel\MarketI18n::catalog($config['assets'],$marketLang);
+        $html = VetNet\Cpanel\MarketSeo::apply($html,$marketPath,(string)$origin,!empty($page['title']),$marketLegal->company(),null,$marketLang,$marketMap);
         $html = (new VetNet\Cpanel\MarketVerification($marketDb))->apply($html);
-        echo VetNet\Cpanel\UiLocale::page(marketLogin($html),$config);
+        $html = marketLogin($html);
+        if ($marketLang!=='tr') $html=VetNet\Cpanel\MarketI18n::render($html,$marketLang,$marketMap);
+        echo VetNet\Cpanel\UiLocale::page($html,$config,$marketLang==='tr' ? null : $marketLang);
         exit;
     }
     if (!$externalWeb && $method === 'GET' && in_array($path, ['/clinic', '/app','/hasta-sahibi','/yonetim'], true)) {

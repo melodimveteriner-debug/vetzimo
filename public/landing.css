@@ -278,3 +278,4 @@ body:has(.lp) .site-header{position:sticky;top:0;z-index:30;background:color-mix
 @media (prefers-reduced-motion:reduce){.lp-live figure,.lp-live img,.lp-pointer,.lp-shot-tabs span,.lp-shot-tabs span::after{animation:none}.lp-pointer{display:none}.lp-live figure:not(:first-child){opacity:0}}
 .lp-stage:has(.lp-live) .lp-float.f3{left:-28px;bottom:-64px}
 @media (max-width:900px){.lp-stage:has(.lp-live) .lp-float.f3{left:auto;bottom:auto}}
+.lp h1 .h1-kw{display:flex;width:fit-content;max-width:100%;margin:0 0 .9rem;line-height:1.35;white-space:normal}

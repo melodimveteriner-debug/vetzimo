@@ -36,9 +36,9 @@ final class UiLocale
         return array_key_first($choices) ?? 'tr';
     }
 
-    public static function page(string $html, array $config): string
+    public static function page(string $html, array $config, ?string $force=null): string
     {
-        $requested=$_GET['lang'] ?? null;
+        $requested=$force ?? ($_GET['lang'] ?? null);
         $stored=$_COOKIE['vetzimo_ui_lang'] ?? null;
         $manual=is_string($requested) && in_array($requested,self::LANGUAGES,true);
         $auto=$requested==='auto';
@@ -56,14 +56,17 @@ final class UiLocale
         // Arama motoru botları ülke/tarayıcı diline göre değil, sayfanın asıl dili (Türkçe) ile görür; dil ancak ?lang= ile seçilir.
         if (!$manual && class_exists(MarketSeo::class) && MarketSeo::isBot((string)($_SERVER['HTTP_USER_AGENT'] ?? ''))) $locale='tr';
         $mode=$manual || (is_string($saved) && in_array($saved,self::LANGUAGES,true)) ? 'manual' : 'auto';
+        // Dil önekli satış sitesi adresinde (/en/…) dil adresten gelir; botlara çerez yazılmaz.
+        if ($force!==null && class_exists(MarketSeo::class) && MarketSeo::isBot((string)($_SERVER['HTTP_USER_AGENT'] ?? ''))) $manual=false;
         if ($manual || $auto) setcookie('vetzimo_ui_lang',$manual?$locale:'',[
             'expires'=>$manual?time()+31536000:1,'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Lax',
         ]);
         header('Vary: Accept-Language, Cookie, CF-IPCountry',false);
-        $html = preg_replace('~<html lang="tr"~i', '<html lang="'.$locale.'"', $html, 1) ?? $html;
+        if ($force!==null) $locale=$force;
+        $html = preg_replace('~<html lang="tr"~i', '<html lang="'.($locale==='zh'?'zh-Hans':$locale).'"', $html, 1) ?? $html;
         return str_replace('</head>',
             '<meta name="vetzimo-language" content="'.$locale.'" data-mode="'.$mode.'"><link rel="stylesheet" href="/ui-locale.css?v=r64">'.
             '<script type="module" src="/ui-locale.js?v=20261123-r64"></script>'.
-            ($locale!=='tr'?'<link rel="preload" as="fetch" href="/ui-copy/'.$locale.'.json?v=r290" crossorigin><script type="module" src="/ui-copy.js?v=r290"></script>':'').'</head>',$html);
+            ($locale!=='tr'?'<link rel="preload" as="fetch" href="/ui-copy/'.$locale.'.json?v=r291" crossorigin><script type="module" src="/ui-copy.js?v=r291"></script>':'').'</head>',$html);
     }
 }

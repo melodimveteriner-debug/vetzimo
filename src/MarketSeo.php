@@ -12,9 +12,9 @@ final class MarketSeo
 {
     /** Yol => [başlık (≤ 60 karakter), açıklama (≤ 160 karakter), içerik haritası adı] */
     public const PAGES = [
-        '/platform' => ['Veteriner Klinik Programı ve Yazılımı | VetZimo', 'VetZimo bulut tabanlı veteriner klinik programı: hasta takip, aşı hatırlatma, randevu, reçete, stok, kasa ve muhasebe tek yerde. Ücretsiz demo isteyin.', 'Ana sayfa'],
+        '/platform' => ['Veteriner Hasta Takip Programı ve Yazılımı | VetZimo', 'VetZimo veteriner hasta takip programı ve bulut veteriner yazılımı: aşı hatırlatma, randevu, reçete, stok, kasa ve muhasebe tek yerde. Ücretsiz demo isteyin.', 'Ana sayfa'],
         '/platform/ozellikler' => ['Veteriner Programı Özellikleri: Tüm Modüller | VetZimo', 'Hasta ve aşı takibi, randevu, muayene, laboratuvar, röntgen, reçete, stok, satış, muhasebe ve hasta sahibi uygulaması. Veteriner yazılımının tüm modülleri.', 'Özellikler'],
-        '/platform/ozellikler/hasta-yonetimi' => ['Veteriner Hasta Takip Programı | VetZimo', 'Hasta kartı, mikroçip, alerji, kronik hastalık, kilo geçmişi ve tüm klinik kayıtlar tek ekranda. Veteriner hasta takip programı ile hiçbir bilgi kaybolmaz.', 'Hasta yönetimi'],
+        '/platform/ozellikler/hasta-yonetimi' => ['Veteriner Hasta Kayıt ve Dosya Takibi | VetZimo', 'Hasta kartı, mikroçip, alerji, kronik hastalık, kilo geçmişi ve tüm klinik kayıtlar tek ekranda. Veteriner hasta takip programı ile hiçbir bilgi kaybolmaz.', 'Hasta yönetimi'],
         '/platform/ozellikler/hasta-sahibi-yonetimi' => ['Hasta Sahibi ve Müşteri Takibi | VetZimo', 'Hasta sahibi kartı, borç-alacak, iletişim izinleri, ortak sahip ve bakım veren yönetimi. Veteriner kliniği için müşteri takip programı.', 'Hasta sahibi yönetimi'],
         '/platform/ozellikler/randevu' => ['Veteriner Randevu Sistemi ve Takvimi | VetZimo', 'Sürükle-bırak randevu takvimi, hekime göre görünüm, web sitesinden online randevu ve SMS/WhatsApp hatırlatma. Veteriner randevu programı.', 'Randevu sistemi'],
         '/platform/ozellikler/web-site-tasarlayici' => ['Veteriner Kliniği Web Sitesi Oluşturucu | VetZimo', 'Kodsuz veteriner kliniği web sitesi: hazır temalar, online randevu, iletişim formu ve Google yorumları. Dakikalar içinde yayında.', 'Web sitesi oluşturucu'],
@@ -118,21 +118,33 @@ final class MarketSeo
      * @param bool $keepAdmin Yönetim panelinde başlık/açıklama girilmişse true: metinlere dokunulmaz.
      * @param array $company SiteLegal::company()
      */
-    public static function apply(string $html, string $path, string $origin, bool $keepAdmin, array $company, ?string $pageTitle = null): string
+    /** Stüdyonun boş SEO alanına koyduğu yer tutucu mu? (başlık = menü adı, açıklama = "VetZimo · menü adı") */
+    public static function placeholder(string $path, string $title, string $description): bool
     {
+        $title = trim($title); $description = trim($description);
+        if ($title === '') return true;
+        $label = self::PAGES[self::ALIASES[$path] ?? $path][2] ?? null;
+        return $description === '' || $description === 'VetZimo · '.$title || ($label !== null && $title === $label);
+    }
+
+    public static function apply(string $html, string $path, string $origin, bool $keepAdmin, array $company, ?string $pageTitle = null, string $lang = 'tr', array $map = []): string
+    {
+        $tr = static fn(string $v): string => $lang === 'tr' ? $v : (MarketI18n::lookup($v, $map) ?? $v);
         $origin = rtrim($origin, '/');
         $e = static fn(string $v) => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
         $seo = self::PAGES[self::ALIASES[$path] ?? $path] ?? null;
         if ($seo && !$keepAdmin) {
-            $html = preg_replace_callback('~<title>.*?</title>~s', static fn() => '<title>'.$e($seo[0]).'</title>', $html, 1) ?? $html;
-            $html = preg_replace_callback('~<meta name="description" content="[^"]*">~', static fn() => '<meta name="description" content="'.$e($seo[1]).'">', $html, 1) ?? $html;
+            $html = preg_replace_callback('~<title>.*?</title>~s', static fn() => '<title>'.$e($tr($seo[0])).'</title>', $html, 1) ?? $html;
+            $html = preg_replace_callback('~<meta name="description" content="[^"]*">~', static fn() => '<meta name="description" content="'.$e($tr($seo[1])).'">', $html, 1) ?? $html;
         }
         preg_match('~<title>(.*?)</title>~s', $html, $t);
         preg_match('~<meta name="description" content="([^"]*)">~', $html, $d);
-        $title = html_entity_decode(trim($t[1] ?? 'VetZimo'), ENT_QUOTES, 'UTF-8');
-        $desc = html_entity_decode($d[1] ?? '', ENT_QUOTES, 'UTF-8');
-        if ($desc === '' ) { $desc = $title.' · VetZimo veteriner klinik yönetim programı.'; $html = str_replace('</title>', '</title><meta name="description" content="'.$e($desc).'">', $html); }
-        $url = $origin.self::canonicalPath($path);
+        $title = $tr(html_entity_decode(trim($t[1] ?? 'VetZimo'), ENT_QUOTES, 'UTF-8'));
+        $desc = $tr(html_entity_decode($d[1] ?? '', ENT_QUOTES, 'UTF-8'));
+        $inLang = $lang === 'tr' ? 'tr-TR' : MarketI18n::HREFLANG[$lang];
+        if ($desc === '' ) { $desc = $title.' · VetZimo veteriner hasta takip programı.'; $html = str_replace('</title>', '</title><meta name="description" content="'.$e($desc).'">', $html); }
+        $canonical = self::ALIASES[$path] ?? $path;
+        $url = $origin.($lang === 'tr' ? self::canonicalPath($path) : MarketI18n::url($lang, $canonical));
         $image = $origin.'/market-shots/og-vetzimo.png';
         $brand = (string)($company['marka'] ?? 'VetZimo') ?: 'VetZimo';
         $org = ['@type' => 'Organization', '@id' => $origin.'/#org', 'name' => 'VetZimo', 'url' => $origin.'/', 'logo' => $origin.'/vetzimo-logo.webp',
@@ -140,23 +152,25 @@ final class MarketSeo
         if (($company['telefon'] ?? '') !== '') $org['telephone'] = (string)$company['telefon'];
         if (($company['adres'] ?? '') !== '') $org['address'] = ['@type' => 'PostalAddress', 'streetAddress' => (string)$company['adres'], 'addressCountry' => 'TR'];
         $org = array_filter($org, static fn($v) => $v !== '');
-        $graph = [$org, ['@type' => 'WebSite', '@id' => $origin.'/#site', 'url' => $origin.'/', 'name' => 'VetZimo', 'inLanguage' => 'tr-TR', 'publisher' => ['@id' => $origin.'/#org']],
-            ['@type' => 'WebPage', '@id' => $url.'#page', 'url' => $url, 'name' => $title, 'description' => $desc, 'inLanguage' => 'tr-TR', 'isPartOf' => ['@id' => $origin.'/#site']]];
+        $graph = [$org, ['@type' => 'WebSite', '@id' => $origin.'/#site', 'url' => $origin.'/', 'name' => 'VetZimo', 'inLanguage' => $inLang, 'publisher' => ['@id' => $origin.'/#org']],
+            ['@type' => 'WebPage', '@id' => $url.'#page', 'url' => $url, 'name' => $title, 'description' => $desc, 'inLanguage' => $inLang, 'isPartOf' => ['@id' => $origin.'/#site']]];
         if (in_array($path, ['/platform', '/platform/ozellikler', '/platform/paketler'], true)) {
-            $graph[] = ['@type' => 'SoftwareApplication', '@id' => $origin.'/#app', 'name' => 'VetZimo', 'applicationCategory' => 'BusinessApplication', 'applicationSubCategory' => 'Veteriner klinik yönetim yazılımı',
-                'operatingSystem' => 'Web, Android, iOS, Windows, macOS, Linux', 'url' => $origin.'/', 'description' => self::PAGES['/platform'][1], 'inLanguage' => 'tr-TR',
+            $graph[] = ['@type' => 'SoftwareApplication', '@id' => $origin.'/#app', 'name' => 'VetZimo', 'applicationCategory' => 'BusinessApplication', 'applicationSubCategory' => $tr('Veteriner hasta takip programı'),
+                'operatingSystem' => 'Web, Android, iOS, Windows, macOS, Linux', 'url' => $origin.'/', 'description' => $tr(self::PAGES['/platform'][1]), 'inLanguage' => $inLang,
                 'publisher' => ['@id' => $origin.'/#org'], 'image' => $image];
         }
         $crumbs = self::crumbs(self::ALIASES[$path] ?? $path);
         if (count($crumbs) > 1) {
-            $graph[] = ['@type' => 'BreadcrumbList', 'itemListElement' => array_map(static fn($c, $i) => ['@type' => 'ListItem', 'position' => $i + 1, 'name' => $c[0], 'item' => $origin.self::canonicalPath($c[1])], $crumbs, array_keys($crumbs))];
+            $graph[] = ['@type' => 'BreadcrumbList', 'itemListElement' => array_map(static fn($c, $i) => ['@type' => 'ListItem', 'position' => $i + 1, 'name' => $tr($c[0]), 'item' => $origin.($lang === 'tr' ? self::canonicalPath($c[1]) : MarketI18n::url($lang, $c[1]))], $crumbs, array_keys($crumbs))];
         }
         $ld = json_encode(['@context' => 'https://schema.org', '@graph' => $graph], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG);
         $head = '<link rel="canonical" href="'.$e($url).'">'
             .'<meta name="robots" content="'.(isset(self::ALIASES[$path]) ? 'noindex, follow' : 'index, follow, max-image-preview:large, max-snippet:-1').'">'
-            .'<meta property="og:type" content="website"><meta property="og:site_name" content="VetZimo"><meta property="og:locale" content="tr_TR">'
+            .'<meta property="og:type" content="website"><meta property="og:site_name" content="VetZimo"><meta property="og:locale" content="'.MarketI18n::OG[$lang].'">'
+            .implode('', array_map(static fn($l) => '<meta property="og:locale:alternate" content="'.MarketI18n::OG[$l].'">', array_diff(array_merge(['tr'], MarketI18n::LANGS), [$lang])))
+            .(isset(self::ALIASES[$path]) ? '' : MarketI18n::alternates($origin, $canonical))
             .'<meta property="og:title" content="'.$e($title).'"><meta property="og:description" content="'.$e($desc).'"><meta property="og:url" content="'.$e($url).'">'
-            .'<meta property="og:image" content="'.$e($image).'"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="VetZimo veteriner klinik programı">'
+            .'<meta property="og:image" content="'.$e($image).'"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="'.$e($tr('VetZimo veteriner hasta takip programı ve yazılımı')).'">'
             .'<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="'.$e($title).'"><meta name="twitter:description" content="'.$e($desc).'"><meta name="twitter:image" content="'.$e($image).'">'
             .'<meta name="application-name" content="VetZimo"><meta name="theme-color" content="#5b3fd6">'
             .'<script type="application/ld+json">'.$ld.'</script>';
@@ -188,6 +202,8 @@ final class MarketSeo
             if (!is_file($file)) continue;
             $prio = $path === '/platform' ? '1.0' : (in_array($path, ['/platform/ozellikler', '/platform/paketler', '/platform/demo'], true) ? '0.9' : (str_starts_with($path, '/platform/ozellikler/') || str_starts_with($path, '/platform/cozumler/') ? '0.8' : '0.6'));
             $rows[] = [self::canonicalPath($path), gmdate('Y-m-d', (int)filemtime($file)), $prio];
+            // Her dilin kendi adresi ayrı sayfa olarak listelenir (dil bağlantıları sayfadaki hreflang etiketlerindedir).
+            if (MarketI18n::translatable($path)) foreach (MarketI18n::LANGS as $lang) $rows[] = [MarketI18n::url($lang, $path), gmdate('Y-m-d', (int)filemtime($file)), number_format(max(0.1, (float)$prio - 0.1), 1, '.', '')];
         }
         foreach ($legalSlugs as $slug) $rows[] = ['/platform/yasal/'.$slug, gmdate('Y-m-d'), '0.3'];
         $xml = '<?xml version="1.0" encoding="UTF-8"?>'."\n".'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'."\n";
