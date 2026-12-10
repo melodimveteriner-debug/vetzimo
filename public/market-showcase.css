@@ -47,3 +47,5 @@
 /* Evde hizmet rota çizgisi ve ayar dişlisi */
 .ms-route{fill:none;stroke:#1baf7a;stroke-width:5;stroke-linecap:round;stroke-dasharray:10 8;animation:ms-route 1.6s linear infinite}@keyframes ms-route{to{stroke-dashoffset:-36}}
 .ms-spin{animation:ms-spin 6s linear infinite}@keyframes ms-spin{to{transform:rotate(360deg)}}
+
+.ms-card .ms-shot{display:block;width:100%;height:auto;aspect-ratio:16/10;object-fit:cover;object-position:top left;border-radius:12px;border:1px solid color-mix(in srgb,currentColor 10%,transparent);background:#fff}

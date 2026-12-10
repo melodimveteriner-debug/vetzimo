@@ -5,7 +5,7 @@ import hashlib, html, os, re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAGES = os.path.join(ROOT, 'public', 'market-pages')
-CSS = '<link rel="stylesheet" href="/market-showcase.css?v=3">'
+CSS = '<link rel="stylesheet" href="/market-showcase.css?v=4">'
 key = lambda path: os.path.join(PAGES, hashlib.sha256(path.encode()).hexdigest() + '.html')
 e = html.escape
 
@@ -135,6 +135,9 @@ ART = {
  </svg>''',
 }
 
+SHOTS = os.path.join(ROOT, 'public', 'market-shots')
+SHOT_V = 3
+
 FEATURES = [
  ('/platform/ozellikler/gelen-kutusu', 'inbox', 'İletişim', 'Çok kanallı gelen kutusu',
   'WhatsApp, Instagram, Facebook, Telegram, SMS, e-posta ve web formu mesajları tek ekranda. Kim yanıtladıysa adı ve imzasıyla görünür.',
@@ -174,7 +177,7 @@ FEATURES = [
   'Klinik cebinizde', ['Bayi, şube, personel ve hasta sahibi tek girişle kendi alanına düşer; bildirime dokununca ilgili kayıt açılır.', 'Rol bazlı akıllı bildirimler: herkes yalnız yetkili olduğu kaydı görür; aynı türden hatırlatmalar tek özet bildirimde toplanır, sessiz saatler ve kategori tercihleri kişiye özeldir.', 'Bildirim merkezi, okundu/okunmadı, uygulama simgesinde rozet, parmak izi veya yüz tanıma ile kilit ve çevrimdışı uyarısı.']),
  ('/platform/ozellikler/yatis-bolme-plani', 'wards', 'Klinik', 'Yatış ve pansiyon bölme planı',
   'Pansiyon, hospitalizasyon ve yoğun bakım bölmeleri kafes görünümünde tek ekranda; hangi yerin dolu, boş ya da rezerve olduğunu ilk bakışta görürsünüz.',
-  'Hangi kafes boş, tek bakışta', ['Her bölüm için kat ve sıra sayısı, küçük/orta/büyük boy ve tür seçilir; kediler ve köpekler ayrı bölümlerde planlanır.', 'Boş yere dokununca yatış formu oda ve bölmesi dolu açılır; dolu yere dokununca hastanın dosyasına gidersiniz. Hastayı sürükleyip başka bölmeye taşıyabilirsiniz.', 'Pansiyon, hospitalizasyon ve yoğun bakım için ayrı doluluk yüzdeleri; her şubenin kendi planı ve kendi yatan hastaları vardır, aynı bölmeye iki kayıt açılmaz.']),
+  'Hangi kafes boş, tek bakışta', ['Her bölüm için kat ve sıra sayısı, küçük/orta/büyük boy ve tür seçilir; kediler ve köpekler ayrı bölümlerde planlanır.', 'Boş yere dokununca yatış formu oda ve bölmesi dolu açılır; dolu yere dokununca hastanın dosyasına gidersiniz. Hastayı sürükleyip başka bölmeye taşıyabilirsiniz.', 'Pansiyon, hospitalizasyon ve yoğun bakım için ayrı doluluk yüzdeleri; her şubenin kendi planı ve kendi yatan hastaları vardır, aynı bölmeye iki kayıt açılmaz.', 'Bölmeye yerleşmemiş yatışlar planın altında listelenir; listeden sürükleyip boş bölmeye bırakırsınız. Biten ya da hatalı yatış sağ alttaki “Yatışı Sil” ile kaldırılır.', 'Sahipsiz hayvanlara S-001, S-002 gibi kliniğe özel benzersiz numara kendiliğinden verilir; aynı adlı kayıtlar karışmaz.']),
  ('/platform/ozellikler/hbs-tarbil-esitleme', 'hbs', 'Uyum', 'HBS ve TARBİL eşitleme',
   'Bakanlığa bildirilmesi gereken aşı ve reçeteler “Bekliyor” ve “Gönderildi” durumlarıyla tek listede; HBS stok miktarlarınız VetZimo stoğuyla karşılaştırılır.',
   'Eksik bildirim kalmasın', ['Uygulanan aşılar ve yazılan reçeteler kendiliğinden listeye düşer; mikroçip veya pasaport eksikse satırda kırmızı uyarı görünür.', 'Gönderdiklerinizi tek tek ya da toplu olarak “Gönderildi” işaretlersiniz; belge numarası ve işaretleyen kişi kayda geçer, kaç gündür beklediği görünür.', 'HBS’deki stok miktarlarını yazın veya listeden yapıştırın; farklı olan ürünler tek dokunuşla stok sayımına aktarılır, siz onaylamadan stok değişmez.']),
@@ -187,6 +190,24 @@ FEATURES = [
  ('/platform/ozellikler/ilac-katalogu', 'drugcat', 'Klinik', 'Bakanlık veteriner ilaç kataloğu',
   'Ruhsatlı 1.751 veteriner ürünü uygulama ve reçete formunda doğrudan seçilir; uygulama yolu, kilogram başına doz, mL karşılığı ve arınma süreleri hazır gelir.',
   'Doz ve arınma elinizin altında', ['Ürün adı veya etken maddeyle arayın; birden çok uygulama yolu olan ürünlerde yolu seçince doz ona göre değişir.', 'Hayvanın kilosu girildiğinde verilecek miktar mL veya tablet olarak hesaplanır.', 'Süt ve et arınma süreleri ile gebelik, tür ve yaşla ilgili uyarılar uygulama sırasında gösterilir.']),
+ ('/platform/ozellikler/klinik-rehberi', 'settings', 'Eğitim', 'Klinik Rehberi',
+  'VetZimo’yu adım adım öğreten uygulama içi rehber: aşı planından randevuya, entegrasyonlardan yönetime kısa anlatımlar ve gerçek ekran görüntüleri.',
+  'Ekibiniz kendi kendine öğrenir', ['Başlangıç, kayıt, aşı, günlük iş, ticari, iletişim, entegrasyon ve yönetim başlıklarında konu kartları; arama kutusuyla istediğiniz konu hemen bulunur.', 'Her konu okuma süresi, adım adım anlatım ve varsa kısa video ile açılır; yeni personel ilk gün kendi başına öğrenir.', 'Aradığınız konu yoksa “Yeni eğitim istiyorum” ile talep bırakırsınız. Rehber ücretli paketlerde açıktır.']),
+ ('/platform/ozellikler/onam-formlari', 'sign', 'Uyum', 'Dijital onam formları',
+  'Ameliyat, anestezi, kısırlaştırma, yatış ve sahipsiz hayvan teslim formları klinikte tablette, yüz yüze ya da SMS, WhatsApp ve e-posta bağlantısıyla imzalatılır.',
+  'Kâğıt onam arşivine son', ['İmza bekliyor, imzalandı ve reddedildi durumlarıyla tek liste; hangi formun kimde beklediği ilk bakışta görünür.', 'Form; işlem, ücret ve ödeme bilgileri, kliniğin logosu ve anteti ile hazırlanır; hukuki maddeler hazır gelir.', 'İmza; tarih, saat, IP ve cihaz bilgisiyle saklanır. Onaylıyorum ve Onaylamıyorum seçenekleri yan yana durur.']),
+ ('/platform/ozellikler/is-takibi', 'settings', 'Ekip', 'İş takibi panosu',
+  'Klinik ekibinin görevleri Yapılacak, Devam ediyor, Bekliyor ve Tamamlandı sütunlarında; kartları sürükleyerek durumunu değiştirirsiniz.',
+  'Kim ne yapıyor, net', ['Görev bir personele, birden çok şubeden kişilere ya da tüm ekibe atanır; atanan kişiye sesli ve yazılı bildirim gider.', 'Öncelik, son tarih ve alt adımlar kartta görünür; geciken görevler kırmızı uyarıyla öne çıkar.', 'Görevi yalnız atanan kişi ilerletir ve tamamlar; tamamlanan görevi yönetici siler.']),
+ ('/platform/ozellikler/hesaplayicilar', 'settings', 'Klinik', 'Klinik hesaplayıcılar',
+  'İlaç dozu, sabit hızlı infüzyon, sıvı tedavisi, enerji ihtiyacı, kan transfüzyonu, çikolata ve ksilitol zehirlenmesi ile birim dönüşümleri tek ekranda.',
+  'Hesap makinesine gerek yok', ['Kilo, mg/kg doz ve ilacın yoğunluğunu girince toplam doz ve çekilecek mL anında hesaplanır; tablet gücü girilirse tablet sayısı çıkar.', 'Sonuç tek dokunuşla kopyalanır ve muayene notuna yapıştırılır.', 'Hesaplar karar desteğidir; doz ve tedavi kararı her zaman veteriner hekimdedir.']),
+ ('/platform/ozellikler/yogun-bakim-panosu', 'wards', 'Klinik', 'Yoğun bakım panosu',
+  'Yatan hastaların talimatları, vital bulguları ve infüzyonları tek ekranda; yoğun bakım bölmelerinin doluluğu panonun hemen üstünde görünür.',
+  'Vardiya devri kolaylaşır', ['Kartlar ve saatlik çizelge görünümü; saati gelen talimat renklenir, uygulanınca uygulayan kişiyle kayda geçer.', 'Ateş, nabız, solunum ve ağrı skoru gibi vital bulgular trend olarak izlenir; sınır dışı değerler uyarı verir.', 'Yoğun bakım bölmelerinde boş yere dokununca yatış açılır, dolu yere dokununca hastanın dosyasına gidilir.']),
+ ('/platform/ozellikler/gebelik-dogum-takibi', 'settings', 'Klinik', 'Gebelik ve doğum takibi',
+  'Kedi ve köpeklerde çiftleşme tarihinden tahmini doğuma kadar gün gün gelişim cetveli; ultrason ve röntgen kontrolleri doğru günde hatırlatılır.',
+  'Her gün ne beklenir, görünür', ['Cetvel üzerinde günün gelişim aşaması, yavrunun yaklaşık boyu ve hasta sahibine ipuçları gösterilir.', 'Ultrason kontrolünde yavru sayısı ve kalp atışı, röntgende iskelet sayımı girilir; tahmini yavru sayısı sonda görünür.', 'Anı fotoğrafları ve kontrol görüntüleri hasta sahibi panelinde de görünür; izin verilirse kliniğin web sitesinde yayınlanır.']),
  ('/platform/ozellikler/ayarlar-merkezi', 'settings', 'Klinik', 'Tek yerden ayarlar',
   'Klinik, ekip, bildirim, cihaz, tema, iletişim ve entegrasyon ayarları aranabilir sekmelerle tek ekranda toplanır.',
   'Dağınıklığa son', ['Yedi sekme ve arama kutusu: aradığınız ayarı adını yazarak bulursunuz.', 'Bildirim tercihleri, bağlı cihazlar, tema, Bas Konuş ve Google yorum bağlantısı aynı yerden yönetilir.', 'Her ekip üyesi yalnız yetkili olduğu ayarları görür; değişiklikler kayıt altına alınır.']),
@@ -212,7 +233,12 @@ def detail(base, path, art, eyebrow, title, lead, h2, bullets):
     return head + body + tail
 
 def showcase(skip=()):
-    cards = ''.join(f'<a class="ms-card" href="{p}"><span class="ms-badge">YENİ · {e(eb)}</span>{ART[a]}<h3>{e(t)}</h3><p>{e(l)}</p></a>' for p, a, eb, t, l, *_ in FEATURES if p not in skip)
+    def pic(p, a, t):
+        slug = p.rsplit('/', 1)[1]
+        if os.path.exists(os.path.join(SHOTS, slug + '.webp')):
+            return f'<img class="ms-shot" src="/market-shots/{slug}.webp?v={SHOT_V}" alt="{e(t)}" width="1200" height="750" loading="lazy" decoding="async">'
+        return ART[a]
+    cards = ''.join(f'<a class="ms-card" href="{p}" data-feature-open><span class="ms-badge">YENİ · {e(eb)}</span>{pic(p, a, t)}<h3>{e(t)}</h3><p>{e(l)}</p></a>' for p, a, eb, t, l, *_ in FEATURES if p not in skip)
     return f'<section class="ms-section" data-ms-showcase><h2 class="sub-title">Yeni özellikler</h2><div class="ms-grid">{cards}</div></section>'
 
 # ───────────────────────── Uygulama indir sayfası ─────────────────────────
@@ -303,7 +329,7 @@ def site_links():
     """Tüm satış sayfalarına menü ve alt menü bağlantısı; showcase css sürümü."""
     for name in os.listdir(PAGES):
         p = os.path.join(PAGES, name); t = open(p, encoding='utf-8').read(); o = t
-        t = t.replace('market-showcase.css?v=1"', 'market-showcase.css?v=3"')
+        t = re.sub(r'market-showcase.css\?v=[0-9]+"', 'market-showcase.css?v=4"', t)
         t = t.replace('market-downloads.css?v=2"', 'market-downloads.css?v=4"').replace('market-downloads.css?v=3"', 'market-downloads.css?v=4"').replace('market-downloads.js?v=1"', 'market-downloads.js?v=2"')
         if 'id="main-nav"' in t and 'data-dl-nav' not in t:
             t = re.sub(r'(<nav id="main-nav"[^>]*>.*?)(</nav>)', lambda m: m.group(1) + NAV_LINK + m.group(2), t, count=1, flags=re.S)
@@ -318,7 +344,9 @@ def main():
     fp = key('/platform/ozellikler')
     s = open(fp, encoding='utf-8').read()
     s = re.sub(r'<section class="ms-section" data-ms-showcase>.*?</section>', '', s, flags=re.S)
-    s = s.replace('</header><div class="cards">', '</header>' + showcase() + '<h2 class="sub-title">Tüm modüller</h2><div class="cards">', 1)
+    s = s.replace('</header><h2 class="sub-title">Tüm modüller</h2><div class="cards">', '</header><div class="cards">', 1)
+    listed = set(re.findall(r'<a class="card" href="([^"]+)"', s))
+    s = s.replace('</header><div class="cards">', '</header>' + showcase(skip=listed) + '<h2 class="sub-title">Tüm modüller</h2><div class="cards">', 1)
     if 'market-showcase.css' not in s: s = s.replace('</head>', CSS + '</head>', 1)
     for path, art, eyebrow, title, lead, *_ in FEATURES:
         s = re.sub(r'(<a class="card" href="' + re.escape(path) + r'"[^>]*>)<span class="eyebrow">[^<]*</span><h3>[^<]*</h3><p>[^<]*</p>',
@@ -361,7 +389,6 @@ def main():
     shots_pass()
     print('Yeni/güncel sayfa:', len(FEATURES))
 
-SHOTS = os.path.join(ROOT, 'public', 'market-shots')
 def shots_pass():
     """Özellik sayfalarında temsili çizim yerine gerçek VetZimo ekran görüntüsü; saas.css/js sürümleri."""
     paths = set(f[0] for f in FEATURES)
@@ -369,14 +396,14 @@ def shots_pass():
         paths.update(re.findall(r'href="(/platform/ozellikler/[a-z0-9-]+)"', open(os.path.join(PAGES, name), encoding='utf-8').read()))
     for name in os.listdir(PAGES):
         p = os.path.join(PAGES, name); t = open(p, encoding='utf-8').read(); o = t
-        t = t.replace('href="/saas.css"', 'href="/saas.css?v=2"').replace('saas.js?v=3"', 'saas.js?v=5"').replace('saas.js?v=4"', 'saas.js?v=5"')
+        t = t.replace('href="/saas.css"', 'href="/saas.css?v=2"').replace('saas.js?v=3"', 'saas.js?v=5"').replace('saas.js?v=8"', 'saas.js?v=9"').replace('saas.js?v=4"', 'saas.js?v=5"')
         m = re.search(r'<link rel="canonical" href="https?://[^/"]+(/platform/ozellikler/[a-z0-9-]+)"', t) or re.search(r'data-page-path="(/platform/ozellikler/[a-z0-9-]+)"', t)
         path = m.group(1) if m else next((f for f in paths if key(f) == p), None)
         if path:
             slug = path.rsplit('/', 1)[1]
             if os.path.exists(os.path.join(SHOTS, slug + '.webp')):
                 h1 = re.search(r'<h1>([^<]*)</h1>', t)
-                fig = (f'<figure class="feature-shot"><img src="/market-shots/{slug}.webp?v=1" alt="{h1.group(1) if h1 else "VetZimo"} · VetZimo ekranı" '
+                fig = (f'<figure class="feature-shot"><img src="/market-shots/{slug}.webp?v={SHOT_V}" alt="{h1.group(1) if h1 else "VetZimo"}" '
                        'width="1200" height="750" loading="lazy" decoding="async"><figcaption>Gerçek VetZimo ekranı · örnek kurgusal verilerle</figcaption></figure>')
                 t = re.sub(r'<figure class="feature-(?:illustration|shot)">.*?</figure>', fig, t, count=1, flags=re.S)
         if t != o: open(p, 'w', encoding='utf-8').write(t)

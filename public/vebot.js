@@ -483,8 +483,59 @@ export function createEngine(ctx) {
     [/hatirlat/, "Otomatik aşı ve randevu hatırlatmaları için:", ["Önce Müşteriler › Telefon Bağlantısı ile kliniğin numarasını eşleştirin.", "Diğer › Ayarlar › İletişim ve bildirimler’den hatırlatma saatini ve kanalı (SMS / WhatsApp) seçin.", "Hasta sahibinin iletişim izni Var ise aşı ve kontrol tarihinden önce mesaj kendiliğinden gider."], [["Telefon Bağlantısı", "#telefon-baglantisi"], ["Ayarlar", "#ayarlar"]]],
     [/google (yorum|degerlendirme|isletme)/, "Google yorumu istemek için:", ["Diğer › Ayarlar › Klinik › Google yorum bağlantısı’na işletme bağlantınızı ekleyin.", "Ziyaret ve evde hizmet sonrası hasta sahibine isteğe bağlı yorum bağlantısı gönderilir."], [["Ayarlar", "#ayarlar"]]],
   ];
+  // Yeni özellikler ve bölümler: "Bölme planı nasıl kullanılır?", "HBS eşitleme nerede?", "Hangi modüller var?" gibi sorular.
+  // Sağlık bilgi tabanından önce, yalnız açık bir kullanım/özellik sorusunda (nasıl, nerede, nedir, ekran, özellik…) yanıt verir.
+  const FEATURE_ASK = /\b(nasil|nereden|nerede|nereye|nedir|ne demek|ne ise yarar|ne yapar|var mi|kullan|ac(ar|abilir|ilir|mak|arim)|ekle|olustur|gonder|yap(ar|abilir|ilir|mak|arim)|ogren|calisir|ozellig|ozellik|ekran|modul|how|where|what is)/;
+  const FEATURE_GUIDES = [
+    [/bolme plan|kafes plan|pansiyon plan|bolmeye (yerlestir|tasi)|yatis(i)? sil|sahipsiz (hayvan )?(kayd|numara|ekle)/, "Bölme planını kullanmak için:", ["Hastalar › Yatış ve Konaklama’yı açın; bölme planı sayfanın üstündedir.", "Boş yere dokunarak yatış açın, hastayı sürükleyip başka bölmeye taşıyın; biten yatışı sağ alttaki Yatışı Sil ile kaldırın.", "Sahipsiz hayvana S-001 gibi kliniğe özel numara kendiliğinden verilir."], [["Yatış ve Konaklama", "#stays"], ["Yoğun Bakım Panosu", "#yogun-bakim"]]],
+    [/\bhbs\b|tarbil/, "HBS ve TARBİL eşitleme için:", ["Ürün ve stok ekranını açın; HBS / TARBİL bölümü üsttedir.", "Bekliyor listesindeki aşı ve reçeteleri bakanlığa gönderdikten sonra Gönderildi olarak işaretleyin.", "HBS stok miktarlarını yapıştırın; farklı ürünler onayınızla stok sayımına aktarılır."], [["Ürün ve stok", "#products"]]],
+    [/gelmeme risk|no.?show|akilli etiket|kural tabanli|yapay zeka etiket/, "Gelmeme riski ve akıllı etiketler:", ["Randevular listesinde hasta sahibinin geçmişine göre risk rozeti görünür; yüksek risk kırmızıdır.", "Önerilerde “Kural tabanlı” ya da “Yapay zekâ” etiketi kaynağı gösterir; karar her zaman hekimdedir."], [["Randevular", "#appointments"]]],
+    [/ilac katalog|bakanlik (ilac|katalog)/, "Bakanlık ilaç kataloğu için:", ["Büyükbaş ekranında uygulama veya reçete formunda ürün adını ya da etken maddeyi yazın.", "Uygulama yolunu ve hayvanın kilosunu girin; doz mL olarak, süt ve et arınma süreleriyle birlikte gelir."], [["Büyükbaş", "#buyukbas"]]],
+    [/suru zeka|suru gosterge|buyukbas (modul|ekran|bolum)/, "Sürü zekâsı için:", ["Büyükbaş ekranını açın; iş listesi, sürü göstergeleri ve protokoller ayrı bölümlerdedir.", "Gebelik muayenesi, kuruya çıkış ve doğum gibi işler günü gelince listeye düşer."], [["Büyükbaş", "#buyukbas"]]],
+    [/klinik rehber|egitim video|kullanim kilavuz|vetzimo.*(ogren|egitim)/, "Klinik Rehberi için:", ["Diğer › Ayarlar › Klinik Rehberi’ni açın (ücretli paketlerde).", "Konuyu arayın ya da kategori seçin; aradığınız yoksa Yeni eğitim istiyorum’a basın."], [["Klinik Rehberi", "#klinik-rehberi"]]],
+    [/yogun bakim pano|icu pano|saatlik cizelge|vital takip/, "Yoğun bakım panosu için:", ["Hastalar › Yoğun Bakım Panosu’nu açın; üstte yoğun bakım bölmeleri, altta yatan hastalar vardır.", "Kartlar veya Saatlik çizelge görünümünde talimatları uygulayın; vital bulgular trend olarak izlenir."], [["Yoğun Bakım Panosu", "#yogun-bakim"]]],
+    [/\bonam|riza formu|ameliyat onay/, "Onam formu almak için:", ["Hastalar › Onam Formları’nda Yeni onam’a basın; şablonu ve hastayı seçin.", "Klinikte imzalatın ya da SMS, WhatsApp veya e-posta ile gönderin; durum listede görünür."], [["Onam Formları", "#onamlar"]]],
+    [/gebelik (takib|takip|cetvel|bolum)|dogum (takib|takip|cetvel)/, "Gebelik ve doğum takibi için:", ["Dişi kedi veya köpeğin dosyasını açın; Gebelik bölümünde çiftleşme tarihini girin.", "Cetvel gün gün gelişimi gösterir; ultrason ve röntgen sonuçlarını Sonuç gir ile ekleyin."], [["Hastalar", "#patients"]]],
+    [/dis semas|\bsoap\b|agri skor|problem listesi/, "SOAP muayene ve diş şeması için:", ["Yeni muayene açın; SOAP alanları, ağrı skoru ve problem listesi formdadır.", "Diş şemasında dişe dokunarak durumunu işaretleyin; muayene imzalanınca sürüm olarak saklanır."], [["Yeni muayene", "new:exams"]]],
+    [/kronik (takip|hastalik takip)|bakim koc|bakim gunlug/, "Kronik takip için:", ["Hasta dosyasının üstündeki Kronik düğmesine basın; hastalığı ve hedefleri seçin.", "Hasta sahibi bakım günlüğünü kendi panelinden doldurur; sonuçlar dosyada sade grafikle görünür."], [["Hastalar", "#patients"]]],
+    [/acil (qr|kart)|qr kart/, "Acil durum QR kartı için:", ["Hasta dosyasının üstündeki Acil QR düğmesine basın.", "Kartı yazdırın veya hasta sahibine gönderin; okutulunca alerji, kronik hastalık ve iletişim bilgisi açılır."], [["Hastalar", "#patients"]]],
+    [/\bsevk|ikinci gorus|bakim ekib|vaka ozeti/, "Sevk, ikinci görüş ve bakım ekibi için:", ["Hasta dosyasının üstündeki Sevk veya Bakım ekibi düğmesine basın.", "Paylaşım süresini seçin; karşı tarafa otomatik vaka özetiyle süreli bağlantı gider."], [["Hastalar", "#patients"]]],
+    [/fiyat teklif|tedavi secenek|teklif (gonder|hazirla|olustur)/, "Fiyat teklifi için:", ["Hasta dosyasının üstündeki Fiyat teklifi düğmesine basın; tedavi seçeneklerini fiyatlarıyla ekleyin.", "Teklifi bağlantıyla gönderin; hasta sahibi seçeneği onaylayınca dosyaya işlenir."], [["Hastalar", "#patients"]]],
+    [/pos mutabakat|bolunmus (odeme|tahsilat)|gun sonu|cift tahsilat/, "Bölünmüş tahsilat ve POS mutabakatı için:", ["Tahsilatlar ekranının üstündeki Bölünmüş tahsilat ile tutarı nakit, kart ve havale arasında bölün.", "POS mutabakatı ile gün sonu kart toplamını banka raporuyla karşılaştırın."], [["Tahsilatlar", "#collections"]]],
+    [/klinik radar|kalite rapor|ekip yuku|is yuku/, "Klinik radar ve kalite raporu için:", ["Raporlar ekranındaki Klinik radar düğmesine basın.", "Gecikmiş aşı, sınır dışı tetkik, kilo kaybı ve geciken talimatlar tek listede; kalite ve ekip yükü ayrı sekmelerde."], [["Raporlar", "#reports"]]],
+    [/ilac guvenlig|cift kontrol|kontrendikasyon uyari/, "İlaç güvenliği için:", ["Reçete veya uygulama sırasında tür, alerji ve etkileşim kontrolü kendiliğinden yapılır.", "Uyarı çıkarsa gerekçe yazmadan devam edilemez; gerekçe kayda geçer."], [["Reçeteler", "#prescriptions"]]],
+    [/hesaplayici|cri hesap|infuzyon hesap|sivi hesap/, "Klinik hesaplayıcılar için:", ["Hastalar › Klinik Hesaplayıcılar’ı açın; ilaç dozu, CRI, sıvı, enerji ve transfüzyon bölümleri vardır.", "Değerleri girin; sonucu Sonucu kopyala ile muayene notuna yapıştırın."], [["Klinik Hesaplayıcılar", "#hesaplayicilar"]]],
+    [/bas konus|sesli komut|\bdikte/, "Bas Konuş için:", ["Mikrofon (Bas Konuş) düğmesine basılı tutup konuşun: “Pamuk için yeni muayene aç, kilo 4”.", "Ayarlar › Görünüm ve ses › Bas Konuş’tan hızlı ya da cihaz içi modu seçin."], [["Ayarlar", "#ayarlar"]]],
+    [/is takib|kanban|gorev (ata|ekle|olustur)/, "İş takibi için:", ["Çalışma alanı › İş Takibi’ni açın; Görev ekle ile görev oluşturun ve sorumlu seçin.", "Kartları sütunlar arasında sürükleyin; yalnız atanan kişi ilerletir ve tamamlar."], [["İş Takibi", "#is-takibi"]]],
+    [/aile fotograf|ani fotograf/, "Aile fotoğrafları için:", ["Hasta sahibi kendi panelinden 3 fotoğraf yükler ve yayın izni verir.", "Aile Fotoğrafları ekranında onaylayın; izinli fotoğraflar web sitenizde görünür."], [["Aile Fotoğrafları", "#aile-fotograflari"]]],
+    [/faturadan stok|irsaliyeden stok/, "Faturadan stok girişi için:", ["Ürün ve stok › Faturadan Stok Girişi’ni açın ya da bana faturanın fotoğrafını veya XML dosyasını ekleyin.", "Kalemler stok ürünleriyle eşleşir; onaylayınca stok girişi yapılır."], [["Faturadan Stok Girişi", "#faturadan-stok"]]],
+    [/toplu fiyat|fiyat(lari)? (guncelle|artir)/, "Toplu fiyat güncellemek için:", ["Ürün ve stok › Toplu Fiyat Güncelle’yi açın.", "Yüzde veya tutar girin ya da Excel ile yükleyin; önizlemeyi onaylayınca fiyatlar güncellenir."], [["Toplu Fiyat Güncelle", "#toplu-fiyat"]]],
+    [/borc hatirlat|borclu(lara)? (mesaj|sms|hatirlat)/, "Borç hatırlatma için:", ["Kasa ve muhasebe › Borç Hatırlatma’yı açın; açık bakiyesi olanlar listelenir.", "Seçtiklerinize SMS veya WhatsApp ile ödeme bağlantılı hatırlatma gönderin."], [["Borç Hatırlatma", "#borc-hatirlatma"]]],
+    [/prim rapor|personel prim|hekim prim/, "Prim raporu için:", ["Raporlar › Personel Prim Raporu’nu açın; dönem ve şube seçin.", "Personel bazında satış, hizmet ve prim tutarları listelenir."], [["Personel Prim Raporu", "#prim-raporu"]]],
+    [/iki adimli|\b2fa\b|dogrulama uygulama|authenticator/, "İki adımlı doğrulama için:", ["Sağ üstteki hesap menüsünden İki Adımlı Doğrulama’yı açın.", "QR kodu doğrulama uygulamasıyla okutun ve 6 haneli kodu girin; sonraki girişlerde kod istenir."], [["İki adımlı doğrulama", "#iki-adimli-dogrulama"]]],
+    [/yasal metin|aydinlatma metni|gizlilik politika|cerez politika|kullanim sart/, "Yasal metinler için:", ["Diğer › Ayarlar › Yasal metinler’i açın; KVKK, gizlilik, çerez ve kullanım şartları ortak şablonla gelir.", "Klinik bilgileriniz kendiliğinden eklenir; düzenleyip kaydedin, web sitenizin altında görünür."], [["Yasal metinler", "#yasal-metinler"]]],
+    [/isletme analiz|kar zarar|brut kar/, "İşletme analizi için:", ["Raporlar › İşletme Analizi’ni açın ve dönemi seçin.", "Ciro, brüt kâr, tahsilat ve giderler karşılaştırmalı grafiklerle görünür."], [["İşletme Analizi", "#isletme-analizi"]]],
+  ];
+  const CATEGORY_ASK = /\b(kategori|moduller|modul(ler)?i|bolumler|neler var|hangi (ozellik|modul|bolum)|ozellikler|yeni ozellik|yenilik|menude neler)/;
+  function categories() {
+    return answer("VetZimo’daki başlıca bölümler:", {
+      items:[["Klinik: hastalar, SOAP muayene ve diş şeması, aşı, tetkik ve radyoloji, ameliyat, reçete, yatış ve bölme planı, yoğun bakım, onam, gebelik takibi, hesaplayıcılar", ""],
+        ["Müşteri ve iletişim: müşteriler, sohbet, telefon bağlantısı, toplu gönderim, müşteri onayları, aile fotoğrafları", ""],
+        ["Ticari: satış ve tahsilat, bölünmüş tahsilat ve POS, ürün ve stok, HBS ve TARBİL, faturadan stok, toplu fiyat, borç hatırlatma", ""],
+        ["Raporlar: işletme analizi, prim raporu, klinik radar ve kalite", ""],
+        ["Çalışma alanı: genel bakış, iş takibi, randevular ve gelmeme riski, evde hizmet", ""],
+        ["Büyükbaş: sürü zekâsı ve Bakanlık ilaç kataloğu", ""],
+        ["Ayarlar: ekip ve şubeler, tema, Bas Konuş, yasal metinler, iki adımlı doğrulama, Klinik Rehberi", ""]],
+      note:"Bir bölümün nasıl kullanıldığını sorabilirsiniz: “Bölme planı nasıl kullanılır?”", links:[["Klinik Rehberi", "#klinik-rehberi"]],
+    });
+  }
+  function featureGuide(t) {
+    if (!FEATURE_ASK.test(t)) return null;
+    for (const [pattern, title, steps, links] of FEATURE_GUIDES) if (pattern.test(t)) return answer(title, {items: steps.map(step => [step, ""]), links});
+    return CATEGORY_ASK.test(t) ? categories() : null;
+  }
   function howTo(t) {
-    const asking = /\b(nasil|nereden|nerede|nereye|ne yapmam|yardim|kurulum|kur(ar|abilir|mak|ulur)|bagla(r|yabilir|mak|nir)|ekle(r|yebilir|mek|nir)|olustur|ac(ar|abilir|mak|ilir)|yap(ar|abilir|ilir|mak)|ogren|ne ise yarar|how|setup|connect)/.test(t);
+    const asking = /\b(nasil|nereden|nerede|nereye|ne yapmam|yardim|kurulum|kur(ar|abilir|mak|ulur)|bagla(r|yabilir|mak|nir)|ekle(r|yebilir|mek|nir)|olustur|ac(ar|abilir|mak|ilir)|yap(ar|abilir|ilir|mak)|ogren|ne ise yarar|nedir|ne demek|var mi|ozellik|how|setup|connect)/.test(t);
     for (const [pattern, title, steps, links] of GUIDES) {
       if (!pattern.test(t)) continue;
       if (!asking) continue;
@@ -497,7 +548,7 @@ export function createEngine(ctx) {
     return answer("Size şu konularda yardımcı olabilirim:", {
       items:[["“Bugünkü ciro ne kadar?” · “Bu ay en çok satılan ürün hangisi?”", ""], ["“Kritik stokta neler var?” · “SKT yaklaşan ürünler”", ""],
         ["“Yarınki randevular” · “Bugün kaç muayene yapıldı?”", ""], ["“Geciken aşılar” · “Açık bakiyesi olan müşteriler”", ""],
-        ["“Pamuk’un son hemogramını özetle” · “Pamuk’un son ilaçları”", ""], ["“Yeni randevu” · “Günün özeti”", ""], ["Kullanım: “Web sitesi nasıl kurulur?” · “Instagram’ı nasıl bağlarım?” · “Personel nasıl eklenir?” · “e-Fatura nasıl kesilir?”", ""], ["Hekim bilgisi: " + KNOWLEDGE_EXAMPLES.slice(0, 6).join(" · "), ""], [KNOWLEDGE_EXAMPLES.slice(6).join(" · "), ""]],
+        ["“Pamuk’un son hemogramını özetle” · “Pamuk’un son ilaçları”", ""], ["“Yeni randevu” · “Günün özeti”", ""], ["Kullanım: “Web sitesi nasıl kurulur?” · “Instagram’ı nasıl bağlarım?” · “Personel nasıl eklenir?” · “e-Fatura nasıl kesilir?”", ""], ["Yeni özellikler: “Bölme planı nasıl kullanılır?” · “HBS eşitleme nerede?” · “Gebelik takibi nasıl?” · “Hangi modüller var?”", ""], ["Hekim bilgisi: " + KNOWLEDGE_EXAMPLES.slice(0, 6).join(" · "), ""], [KNOWLEDGE_EXAMPLES.slice(6).join(" · "), ""]],
       note:"Yanıtlar yalnızca bu cihazda, görmeye yetkili olduğunuz kayıtlardan hazırlanır. Veriler dışarı gönderilmez.", links:[["Neler biliyorum?", "about:"]],
     });
   }
@@ -557,6 +608,7 @@ export function createEngine(ctx) {
     memo = null;
     const t = norm(text);
     if (!t) return help();
+    { const fg = featureGuide(t); if (fg) return fg; if (CATEGORY_ASK.test(t) && !HEALTH.test(t)) return categories(); }
     // Hekim başvuru bilgisi (doz, aşı, referans, zehirlenme, ayırıcı tanı…); hasta adı geçiyorsa tür ve kilo kayıttan alınır.
     // "Geciken aşılar", "yarınki aşılar" gibi liste soruları hekim bilgisine değil klinik kayıtlarına gider.
     // "kaç" tek başına liste sorusu sayılmaz ("kedide normal ateş kaç" hekim bilgisidir); klinik kayıt kelimesiyle birlikteyse sayılır.
