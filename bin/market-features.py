@@ -90,6 +90,49 @@ ART = {
   <g><rect x="200" y="66" width="30" height="16" rx="8" class="ms-g"/><circle cx="222" cy="74" r="6" class="ms-d"/><rect x="200" y="92" width="30" height="16" rx="8" class="ms-g"/><circle cx="222" cy="100" r="6" class="ms-d"/></g>
   <g class="ms-spin" style="transform-origin:262px 120px"><circle cx="262" cy="120" r="16" fill="none" stroke="var(--brand-bg,#713fa9)" stroke-width="8" stroke-dasharray="6 5"/><circle cx="262" cy="120" r="7" class="ms-a"/></g>
  </svg>''',
+ 'wards': '''<svg class="ms-art" viewBox="0 0 320 180" role="img" aria-label="Kafes görünümlü bölme planında dolu ve boş yerler">
+  <rect x="18" y="16" width="200" height="148" rx="12" class="ms-soft"/>
+  <g><rect class="ms-row" x="30" y="30" width="52" height="38" rx="6" fill="#fde2e2" stroke="#dc2626" stroke-width="2"/><rect class="ms-row" x="92" y="30" width="52" height="38" rx="6" fill="#e3f6ec" stroke="#1baf7a" stroke-width="2"/><rect class="ms-row" x="154" y="30" width="52" height="38" rx="6" fill="#fde2e2" stroke="#dc2626" stroke-width="2"/>
+  <rect class="ms-row" x="30" y="78" width="52" height="38" rx="6" fill="#e3f6ec" stroke="#1baf7a" stroke-width="2"/><rect class="ms-row" x="92" y="78" width="52" height="38" rx="6" fill="#fff4e0" stroke="#d97706" stroke-width="2"/><rect class="ms-row" x="154" y="78" width="52" height="38" rx="6" fill="#e3f6ec" stroke="#1baf7a" stroke-width="2"/>
+  <rect class="ms-row" x="30" y="126" width="52" height="28" rx="6" fill="#fde2e2" stroke="#dc2626" stroke-width="2"/><rect class="ms-row" x="92" y="126" width="52" height="28" rx="6" fill="#e3f6ec" stroke="#1baf7a" stroke-width="2"/><rect class="ms-row" x="154" y="126" width="52" height="28" rx="6" fill="#e3f6ec" stroke="#1baf7a" stroke-width="2"/></g>
+  <path d="M30 66h52M154 66h52M30 152h52" stroke="#64748b" stroke-width="3" stroke-dasharray="2 2"/>
+  <rect class="ms-move ms-a" style="--dx:-128px" x="236" y="92" width="40" height="26" rx="6"/>
+  <g transform="translate(270 44)"><circle r="24" fill="none" stroke="#e5e7eb" stroke-width="7"/><circle class="ms-sign" r="24" fill="none" stroke="#1baf7a" stroke-width="7" stroke-dasharray="150" stroke-dashoffset="90" transform="rotate(-90)"/><text y="5" text-anchor="middle" font-size="13" font-weight="700" fill="#1f2a44">%38</text></g>
+ </svg>''',
+ 'hbs': '''<svg class="ms-art" viewBox="0 0 320 180" role="img" aria-label="Bakanlığa bildirilecek aşı ve reçeteler ile HBS stok farkı">
+  <rect x="18" y="18" width="160" height="144" rx="12" class="ms-soft"/>
+  <g><rect class="ms-row" x="30" y="32" width="136" height="28" rx="7" fill="#fff"/><rect class="ms-row" x="30" y="68" width="136" height="28" rx="7" fill="#fff"/><rect class="ms-row" x="30" y="104" width="136" height="28" rx="7" fill="#fff"/></g>
+  <g><rect x="120" y="40" width="38" height="12" rx="6" fill="#d97706"/><rect class="ms-fill" x="120" y="76" width="38" height="12" rx="6" fill="#1baf7a"/><rect class="ms-fill" x="120" y="112" width="38" height="12" rx="6" fill="#1baf7a"/></g>
+  <path d="M40 46h60M40 82h50M40 118h66" class="ms-line" stroke-width="4" opacity=".35"/>
+  <rect x="200" y="30" width="102" height="56" rx="10" class="ms-soft"/><text x="212" y="52" font-size="11" fill="#1f2a44">VetZimo 24</text><text x="212" y="72" font-size="11" fill="#1f2a44">HBS 22</text>
+  <g class="ms-stamp"><rect x="250" y="58" width="46" height="20" rx="10" fill="#dc2626"/><text x="273" y="72" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">−2</text></g>
+  <rect x="200" y="104" width="102" height="44" rx="10" class="ms-a"/><text x="251" y="131" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">Sayıma aktar</text>
+ </svg>''',
+ 'risk': '''<svg class="ms-art" viewBox="0 0 320 180" role="img" aria-label="Randevu satırında gelmeme riski ve kural tabanlı etiket">
+  <rect x="18" y="18" width="284" height="144" rx="12" class="ms-soft"/>
+  <g><rect class="ms-row" x="32" y="32" width="256" height="32" rx="8" fill="#fff"/><rect class="ms-row" x="32" y="74" width="256" height="32" rx="8" fill="#fff"/><rect class="ms-row" x="32" y="116" width="256" height="32" rx="8" fill="#fff"/></g>
+  <path d="M46 48h70M46 90h58M46 132h80" class="ms-line" stroke-width="4" opacity=".35"/>
+  <g class="ms-slide"><rect x="170" y="38" width="106" height="20" rx="10" fill="#fde2e2" stroke="#dc2626"/><text x="223" y="52" text-anchor="middle" font-size="10" font-weight="700" fill="#b91c1c">Gelmeme riski %50</text></g>
+  <g class="ms-slide"><rect x="170" y="80" width="106" height="20" rx="10" fill="#fff4e0" stroke="#d97706"/><text x="223" y="94" text-anchor="middle" font-size="10" font-weight="700" fill="#b45309">Gelmeme riski %20</text></g>
+  <g class="ms-slide"><rect x="170" y="122" width="106" height="20" rx="10" fill="#efe7fb" stroke="#713fa9"/><text x="223" y="136" text-anchor="middle" font-size="10" font-weight="700" fill="#5b2a91">✦ Yapay zekâ</text></g>
+ </svg>''',
+ 'herd': '''<svg class="ms-art" viewBox="0 0 320 180" role="img" aria-label="Sürü göstergeleri ve günlük iş listesi">
+  <rect x="18" y="18" width="284" height="56" rx="12" fill="#0f5c4a"/><circle class="ms-pulse" cx="270" cy="40" r="12" fill="#facc15"/>
+  <path d="M30 66q40-18 80 0t80 0 80 0 26-6" fill="none" stroke="#3fae6a" stroke-width="10"/>
+  <g transform="translate(40 50)"><rect class="ms-move" style="--dx:30px" width="22" height="12" rx="4" fill="#1f2a44"/></g>
+  <g><rect class="ms-row" x="18" y="86" width="88" height="76" rx="10" class="ms-soft"/><rect class="ms-row" x="116" y="86" width="88" height="76" rx="10" class="ms-soft"/><rect class="ms-row" x="214" y="86" width="88" height="76" rx="10" class="ms-soft"/></g>
+  <text x="30" y="122" font-size="18" font-weight="700" fill="#1f2a44">33%</text><text x="128" y="122" font-size="18" font-weight="700" fill="#1f2a44">86 g</text><text x="226" y="122" font-size="18" font-weight="700" fill="#1f2a44">12</text>
+  <g><rect class="ms-fill" x="30" y="140" width="64" height="7" rx="3" fill="#1baf7a"/><rect class="ms-fill" x="128" y="140" width="40" height="7" rx="3" fill="#d97706"/><rect class="ms-fill" x="226" y="140" width="56" height="7" rx="3" fill="#2a78d6"/></g>
+ </svg>''',
+ 'drugcat': '''<svg class="ms-art" viewBox="0 0 320 180" role="img" aria-label="Bakanlık ilaç kataloğundan seçilen ürün için kiloya göre doz ve arınma süresi">
+  <rect x="18" y="18" width="140" height="144" rx="12" class="ms-soft"/><rect x="30" y="30" width="116" height="20" rx="10" fill="#fff" stroke="#c7cbd6"/>
+  <g><rect class="ms-row" x="30" y="60" width="116" height="20" rx="6" fill="#fff"/><rect class="ms-row" x="30" y="86" width="116" height="20" rx="6" fill="#efe7fb"/><rect class="ms-row" x="30" y="112" width="116" height="20" rx="6" fill="#fff"/><rect class="ms-row" x="30" y="138" width="116" height="16" rx="6" fill="#fff"/></g>
+  <path d="M40 70h70M40 96h80M40 122h60" class="ms-line" stroke-width="4" opacity=".35"/>
+  <rect x="176" y="18" width="126" height="144" rx="12" fill="#fff" stroke="#e5e7eb"/>
+  <text x="188" y="42" font-size="11" fill="#64748b">Doz</text><g class="ms-slide"><text x="188" y="62" font-size="15" font-weight="700" fill="#1f2a44">450 kg → 9 mL</text></g>
+  <text x="188" y="88" font-size="11" fill="#64748b">Arınma</text><g class="ms-slide"><text x="188" y="106" font-size="11.5" font-weight="700" fill="#b45309">Süt 5 g · Et 28 g</text></g>
+  <g class="ms-slide"><rect x="188" y="122" width="102" height="26" rx="8" fill="#fde2e2"/><text x="239" y="139" text-anchor="middle" font-size="10" font-weight="700" fill="#b91c1c">Gebelikte dikkat</text></g>
+ </svg>''',
 }
 
 FEATURES = [
@@ -128,7 +171,22 @@ FEATURES = [
   'Hasta sahibi kapıda beklemez', ['Yola çıktı, yaklaşıyor ve tamamlandı bildirimleri uygulama, SMS veya WhatsApp ile kliniğin kendi hattından gider.', 'Hasta sahibi canlı takip sayfasında personelin konumunu ve kalan süreyi görür; ziyaret bitince konum paylaşımı kendiliğinden kapanır.', 'Ziyaret sonrası isteğe bağlı Google yorum bağlantısı gönderilir; her bayi kendi Google işletme bağlantısını ekler.']),
  ('/platform/ozellikler/mobil-uygulamalar', 'apps', 'Uygulamalar', 'Android, iOS ve masaüstü uygulamalar',
   'VetZimo telefon, tablet, Windows, macOS ve Linux’ta uygulama olarak çalışır; randevu, sonuç, mesaj ve ödeme bildirimleri kilit ekranına gelir.',
-  'Klinik cebinizde', ['Bayi, şube, personel ve hasta sahibi tek girişle kendi alanına düşer; bildirime dokununca ilgili kayıt açılır.', 'Rol bazlı akıllı bildirimler: herkes yalnız yetkili olduğu kaydı görür, sessiz saatler ve kategori tercihleri kişiye özeldir.', 'Bildirim merkezi, okundu/okunmadı, uygulama simgesinde rozet, parmak izi veya yüz tanıma ile kilit ve çevrimdışı uyarısı.']),
+  'Klinik cebinizde', ['Bayi, şube, personel ve hasta sahibi tek girişle kendi alanına düşer; bildirime dokununca ilgili kayıt açılır.', 'Rol bazlı akıllı bildirimler: herkes yalnız yetkili olduğu kaydı görür; aynı türden hatırlatmalar tek özet bildirimde toplanır, sessiz saatler ve kategori tercihleri kişiye özeldir.', 'Bildirim merkezi, okundu/okunmadı, uygulama simgesinde rozet, parmak izi veya yüz tanıma ile kilit ve çevrimdışı uyarısı.']),
+ ('/platform/ozellikler/yatis-bolme-plani', 'wards', 'Klinik', 'Yatış ve pansiyon bölme planı',
+  'Pansiyon, hospitalizasyon ve yoğun bakım bölmeleri kafes görünümünde tek ekranda; hangi yerin dolu, boş ya da rezerve olduğunu ilk bakışta görürsünüz.',
+  'Hangi kafes boş, tek bakışta', ['Her bölüm için kat ve sıra sayısı, küçük/orta/büyük boy ve tür seçilir; kediler ve köpekler ayrı bölümlerde planlanır.', 'Boş yere dokununca yatış formu oda ve bölmesi dolu açılır; dolu yere dokununca hastanın dosyasına gidersiniz. Hastayı sürükleyip başka bölmeye taşıyabilirsiniz.', 'Pansiyon, hospitalizasyon ve yoğun bakım için ayrı doluluk yüzdeleri; her şubenin kendi planı ve kendi yatan hastaları vardır, aynı bölmeye iki kayıt açılmaz.']),
+ ('/platform/ozellikler/hbs-tarbil-esitleme', 'hbs', 'Uyum', 'HBS ve TARBİL eşitleme',
+  'Bakanlığa bildirilmesi gereken aşı ve reçeteler “Bekliyor” ve “Gönderildi” durumlarıyla tek listede; HBS stok miktarlarınız VetZimo stoğuyla karşılaştırılır.',
+  'Eksik bildirim kalmasın', ['Uygulanan aşılar ve yazılan reçeteler kendiliğinden listeye düşer; mikroçip veya pasaport eksikse satırda kırmızı uyarı görünür.', 'Gönderdiklerinizi tek tek ya da toplu olarak “Gönderildi” işaretlersiniz; belge numarası ve işaretleyen kişi kayda geçer, kaç gündür beklediği görünür.', 'HBS’deki stok miktarlarını yazın veya listeden yapıştırın; farklı olan ürünler tek dokunuşla stok sayımına aktarılır, siz onaylamadan stok değişmez.']),
+ ('/platform/ozellikler/akilli-etiketler', 'risk', 'Klinik', 'Gelmeme riski ve akıllı etiketler',
+  'Randevu listesinde, hasta sahibinin geçmiş randevularına göre hesaplanan “Gelmeme riski” rozeti görünür; hatırlatmayı kime öncelikle göndereceğinizi bilirsiniz.',
+  'Boş kalan saatler azalır', ['Risk, aynı hasta sahibinin tamamlanan ve gelinmeyen randevularından hesaplanır; yüksek risk kırmızı, düşük risk turuncu rozetle gösterilir.', 'Ekrandaki her öneri kaynağını söyler: “Kural tabanlı” etiketi sabit klinik kurallarını, “Yapay zekâ” etiketi model önerisini belirtir.', 'Yapay zekâ önerileri kaydedilmeden önce kontrol edilmesi için işaretlenir; karar her zaman hekimde kalır.']),
+ ('/platform/ozellikler/suru-zekasi', 'herd', 'Büyükbaş', 'Sürü zekâsı · büyükbaş, koyun ve keçi',
+  'Üreme, sağlık, besleme, yönetim ve resmi kayıt başlıkları altında 17 bölüm; günlük iş listesi ve sürü göstergeleri sensör gerektirmeden, girdiğiniz kayıtlardan hesaplanır.',
+  'Sürünün nabzı tek ekranda', ['21 günlük gebelik oranı, kızgınlık tespit oranı, ilk tohumlama günü, boş gün ve buzağılama aralığı hedefleriyle birlikte gösterilir.', 'Gebelik muayenesi, kuruya çıkış, doğum, senkronizasyon protokolü ve tırnak bakımı gibi işler günü gelince iş listesine düşer; ahır başında hızlı tarama ile tamamlanır.', 'Geçiş dönemi, meme sağlığı, antibiyotik kullanım karnesi, biyogüvenlik, işletme ekonomisi, üretici paneli ve ziyaret raporu ayrı bölümlerde.']),
+ ('/platform/ozellikler/ilac-katalogu', 'drugcat', 'Klinik', 'Bakanlık veteriner ilaç kataloğu',
+  'Ruhsatlı 1.751 veteriner ürünü uygulama ve reçete formunda doğrudan seçilir; uygulama yolu, kilogram başına doz, mL karşılığı ve arınma süreleri hazır gelir.',
+  'Doz ve arınma elinizin altında', ['Ürün adı veya etken maddeyle arayın; birden çok uygulama yolu olan ürünlerde yolu seçince doz ona göre değişir.', 'Hayvanın kilosu girildiğinde verilecek miktar mL veya tablet olarak hesaplanır.', 'Süt ve et arınma süreleri ile gebelik, tür ve yaşla ilgili uyarılar uygulama sırasında gösterilir.']),
  ('/platform/ozellikler/ayarlar-merkezi', 'settings', 'Klinik', 'Tek yerden ayarlar',
   'Klinik, ekip, bildirim, cihaz, tema, iletişim ve entegrasyon ayarları aranabilir sekmelerle tek ekranda toplanır.',
   'Dağınıklığa son', ['Yedi sekme ve arama kutusu: aradığınız ayarı adını yazarak bulursunuz.', 'Bildirim tercihleri, bağlı cihazlar, tema, Bas Konuş ve Google yorum bağlantısı aynı yerden yönetilir.', 'Her ekip üyesi yalnız yetkili olduğu ayarları görür; değişiklikler kayıt altına alınır.']),
