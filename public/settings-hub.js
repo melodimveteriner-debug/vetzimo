@@ -1,7 +1,7 @@
 // Ayarlar merkezi: dağınık ayar sayfaları tek yerde, kategorilere ayrılmış sekmelerde. Her kart yalnız kullanıcının
 // yetkili olduğu sayfayı gösterir; alt sayfalarda üstte "Ayarlar › kategori" şeridi ve kardeş sekmeler çıkar.
 // Uygulama bildirim tercihleri (kategori sessize alma, ses, sessiz saatler), cihazlar ve hesap silme burada çalışır.
-const STYLE = "/settings-hub.css?v=2";
+const STYLE = "/settings-hub.css?v=3";
 export const GROUPS = [
   ["klinik", "Klinik", [
     ["settings", "Genel ayarlar", "Klinik adı, logo, iletişim, çalışma saatleri ve varsayılanlar"],
@@ -189,7 +189,24 @@ export async function notificationPrefs(root, ctx) {
   const from = h("input", "", null, {type: "time", value: s.quiet?.from || "22:00"}), to = h("input", "", null, {type: "time", value: s.quiet?.to || "08:00"});
   const quiet = h("div", "sh-row"); const ql = h("label", "sh-switch"); ql.append(quietOn, h("span", "", tr("Sessiz saatler (kritik bildirimler yine gelir)")));
   quiet.append(ql, from, h("span", "", "–"), to);
-  form.append(permission, cats, soundRow, quiet, h("button", "sh-btn primary", tr("Kaydet"), {type: "submit"}), status);
+  // Uygulama izinleri (kurulumda seçilenler): her izin açık/kapalı görünür, "İzinleri düzenle" ile değiştirilir.
+  const appPerm = h("div", "sh-perm sh-app-perm");
+  const drawAppPerm = () => {
+    const P = window.vzPermissions;
+    if (!P) { appPerm.hidden = true; return; }
+    appPerm.hidden = false;
+    const list = h("ul", "sh-perm-list");
+    for (const x of P.items()) {
+      const li = h("li", x.on === false ? "off" : "on");
+      const lab = h("span", ""); lab.append(h("i", "", x.i, {ariaHidden: "true"}), " ", h("b", "", tr(x.t))); li.append(lab, h("small", "", x.on === false ? tr("Kapalı") : x.on ? tr("Açık") : tr("Sorulmadı")));
+      list.append(li);
+    }
+    const b = h("button", "sh-btn", tr("İzinleri düzenle"), {type: "button"});
+    b.addEventListener("click", async () => { await P.show(); drawAppPerm(); drawPerm(); });
+    appPerm.replaceChildren(h("strong", "", tr("Uygulama izinleri")), list, b);
+  };
+  drawAppPerm();
+  form.append(permission, appPerm, cats, soundRow, quiet, h("button", "sh-btn primary", tr("Kaydet"), {type: "submit"}), status);
   form.addEventListener("submit", async e => {
     e.preventDefault();
     const muted = [...cats.querySelectorAll("input:not(:checked):not(:disabled)")].map(i => i.value);

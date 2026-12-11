@@ -1,3 +1,6 @@
+// Uygulama izinlerinde (app-permissions.js) konum kapatıldıysa konum hiç istenmez.
+const vzLocOff=()=>{try{return JSON.parse(localStorage.getItem("vz-perm-v1")||"null")?.on?.location===false;}catch{return false;}};
+const VZ_LOC_OFF="Bu cihazda konum izni kapalı. Uygulama ayarlarındaki Uygulama izinleri bölümünden açabilir veya konumu elle girebilirsiniz.";
 const MAX_STOPS=25;
 const loadOptions=async(kind,id,target,signal)=>{
   target.replaceChildren(new Option("Seçin",""));
@@ -104,6 +107,7 @@ for(const button of document.querySelectorAll("[data-locate]")){
     const root=button.closest("[data-itinerary],form");
     const box=button.closest(".visit-locate-box");
     const status=(box||button.closest("details"))?.querySelector("[data-location-feedback]")||root.querySelector("[data-location-feedback]");
+    if(vzLocOff()){status.textContent=VZ_LOC_OFF;return;}
     if(!navigator.geolocation){status.textContent="Konumu elle girebilirsiniz.";return;}
     navigator.geolocation.getCurrentPosition(({coords})=>{
       root.querySelector("[name=latitude]").value=coords.latitude.toFixed(5);
@@ -648,6 +652,7 @@ if (mailFeedback) {
     startBtn.addEventListener("click", async () => {
       out.textContent = "Konum izni isteniyor…";
       try { lock = await navigator.wakeLock?.request("screen"); } catch {}
+      if (vzLocOff()) { out.textContent = VZ_LOC_OFF; return; }
       if (Geo) {
         try { const p = await Geo.requestPermissions({permissions: ["location"]}); if (p.location === "denied") return fail({code: 1}); } catch {}
         watch = await Geo.watchPosition({enableHighAccuracy: true, timeout: 20000, maximumAge: 5000}, (pos, err) => err ? fail(err) : send(pos));

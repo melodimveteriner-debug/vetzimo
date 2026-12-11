@@ -998,6 +998,7 @@ export function mountVeBot(ctx) {
     if (busy) return;
     if (live) { clearTimeout(quiet); live.stop(); return; }
     if (recorder && recorder.state === "recording") { stopRecording(false); return; }
+    if (window.vzPermissions && !window.vzPermissions.gate("mic")) return; // uygulama izinlerinde mikrofon kapalı
     if (SR && await quickListen()) return;
     try {
       stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1, echoCancellation:true, noiseSuppression:true}});

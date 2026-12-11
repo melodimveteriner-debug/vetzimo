@@ -1,6 +1,7 @@
 // VetZimo uygulama köprüsü: aynı web arayüzü Android/iOS (Capacitor), Windows/macOS (Electron) ve tarayıcıda (PWA)
 // çalışırken işletim sistemi özelliklerini kullanır: push bildirimi, simge rozeti, bildirime dokununca ilgili sayfa,
 // izin açıklaması, biyometrik kilit, çevrimdışı bildirimi, sürüm denetimi ve hata raporu. Oturum yoksa hiçbir şey yapmaz.
+import {allowed, decided, set as setPermission} from "./app-permissions.js?v=1";
 const cap = window.Capacitor;
 const native = !!cap?.isNativePlatform?.();
 const desktop = window.vetzimoDesktop || null;
@@ -108,6 +109,11 @@ async function registerWeb(ask) {
 }
 
 export async function enablePush() {
+  const ok = await enablePushInner();
+  if (ok) setPermission("notify", true);
+  return ok;
+}
+async function enablePushInner() {
   if (!cfg) await load();
   if (native) {
     const ok = await registerNative(true);
@@ -182,7 +188,7 @@ async function desktopPoll() {
     const d = await call("/api/app/notifications?unread=1");
     const seen = Number(store.get("desk-last") || 0);
     const fresh = d.items.filter(i => i.id > seen).reverse();
-    for (const i of fresh.slice(-3)) desktop.notify({title: i.title, body: i.body || i.clinic, href: i.href, id: i.id, membership: i.membership});
+    if (allowed("notify") !== false) for (const i of fresh.slice(-3)) desktop.notify({title: i.title, body: i.body || i.clinic, href: i.href, id: i.id, membership: i.membership});
     if (d.items[0]) store.set("desk-last", String(Math.max(seen, d.items[0].id)));
     refreshBadge(d.unread);
   } catch {}
@@ -562,19 +568,24 @@ async function init() {
   if (q.get("vzn") || q.get("vzm")) { const id = q.get("vzn"), m = q.get("vzm"); history.replaceState(null, "", location.pathname + location.hash); if (id) call("/api/app/notifications", {action: "read", ids: [Number(id)]}).catch(() => {}); if (m && m !== cfg.scope && cfg.role !== "center") { try { await call("/api/identity/select", {membershipId: m}); location.reload(); return; } catch {} } }
   navigator.serviceWorker?.addEventListener?.("message", e => { if (e.data?.type === "vz-open") open(e.data); if (e.data?.type === "vz-resubscribe") registerWeb(false).catch(() => {}); });
   // İzin daha önce verildiyse sessizce yeniden kayıt (anahtar yenilenmiş olabilir); verilmediyse soru sorulmaz.
-  if (native) registerNative(false).catch(() => {});
-  else if (desktop) { call("/api/app/device", {platform, provider: "desktop", ...deviceInfo()}).catch(() => {}); desktop.onOpen?.(open); desktopPoll(); setInterval(() => document.hidden || desktopPoll(), 30000); }
-  else if ("Notification" in window && Notification.permission === "granted") registerWeb(false).catch(() => {});
+  // Uygulama izinlerinde bildirim kapatıldıysa bu cihaz kaydedilmez ve sunucudaki kaydı devre dışı bırakılır.
+  const pushOff = allowed("notify") === false;
+  if (pushOff) call("/api/app/device", {action: "mute"}).catch(() => {});
+  if (native) { if (!pushOff) registerNative(false).catch(() => {}); }
+  else if (desktop) { if (!pushOff) call("/api/app/device", {platform, provider: "desktop", ...deviceInfo()}).catch(() => {}); desktop.onOpen?.(open); desktopPoll(); setInterval(() => document.hidden || desktopPoll(), 30000); }
+  else if (!pushOff && "Notification" in window && Notification.permission === "granted") registerWeb(false).catch(() => {});
   refreshBadge(cfg.badge);
   setInterval(() => document.hidden || scopeNoticed || refreshBadge(), 60000);
   document.addEventListener("visibilitychange", () => { if (document.hidden) hiddenAt = Date.now(); else { refreshBadge(); if (hiddenAt && Date.now() - hiddenAt > 300000) biometricGate(); } });
   if (native) { P("App")?.addListener?.("appUrlOpen", e => { try { const u = new URL(e.url); open({href: u.searchParams.get("href") || u.pathname}); } catch {} }); biometricGate(); }
   checkRelease();
-  // Uygulamada ilk girişte bir kez nazikçe sorulur (zorunlu değil); reddedilirse 14 gün tekrar sorulmaz.
-  if ((native || matchMedia("(display-mode: standalone)").matches) && permissionState() === "prompt" && Date.now() - Number(store.get("asked") || 0) > 14 * 86400000) {
-    store.set("asked", String(Date.now()));
-    setTimeout(() => enablePush().catch(() => {}), 4000);
-  }
+  // İzinler uygulamanın ilk açılışında izin ekranında (app-permissions.js) sorulur. Seçim sonradan değişirse:
+  document.addEventListener("vz-permissions", e => {
+    if (e.detail?.notify === false) { call("/api/app/device", {action: "mute"}).catch(() => {}); return; }
+    if (native) registerNative(false).catch(() => {});
+    else if (desktop) call("/api/app/device", {platform, provider: "desktop", ...deviceInfo()}).catch(() => {});
+    else if ("Notification" in window && Notification.permission === "granted") registerWeb(false).catch(() => {});
+  });
 }
 
 window.VetZimoNative = {platform, native, desktop: !!desktop, confirmLeave, enablePush, permissionState, setSound, refreshBadge, setBiometric, biometricOn, open};

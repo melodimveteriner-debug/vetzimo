@@ -36,3 +36,9 @@
 .sh-account-id{display:grid;gap:2px;padding:12px 14px;border:1px solid var(--line,#e3dfee);border-radius:12px;margin-bottom:14px}.sh-account-id span{color:var(--muted,#6b6585)}
 .sh-form{display:grid;gap:10px;max-width:460px;margin-bottom:18px}.sh-form h4{margin:0}.sh-field{display:grid;gap:4px}.sh-field input{padding:10px 12px;border:1px solid var(--line,#d8d4e6);border-radius:10px;font:inherit}
 .sh-account-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
+.sh-app-perm{flex-direction:column;align-items:stretch}.sh-perm-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:6px}
+.sh-perm-list li{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 10px;border-radius:10px;border:1px solid var(--line,#e5e7eb);min-width:0}.sh-perm-list li span{flex:1 1 auto;color:inherit;min-width:0}
+.sh-perm-list li.on small{color:#15803d;font-weight:600}.sh-perm-list li.off small{color:#b45309;font-weight:600}
+:root[data-clinic-palette=nebula] .sh-perm-list li.on small{color:#4ade80}:root[data-clinic-palette=nebula] .sh-perm-list li.off small{color:#fbbf24}
+.sh-app-perm>.sh-btn{align-self:flex-start}
+.sh-perm-list li i{font-style:normal}.sh-perm-list li b{font-weight:600}

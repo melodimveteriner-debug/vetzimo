@@ -534,6 +534,8 @@ try {
         if ($path==='/api/app/device' && $method==='POST') {
             $body=input(6000);
             if (($body->action??'')==='revoke') { $hub->revokeDevice($actor,(string)($body->id??'')); reply($hub->settings($actor)); }
+            // Uygulama izinlerinde bildirim kapatıldı: yalnız bu oturum cihazının kayıtları devre dışı kalır.
+            if (($body->action??'')==='mute') { $hub->forgetSession($sessionDevice); reply(['ok'=>true]); }
             reply($hub->register($actor,$sessionDevice,$body,$now));
         }
         if ($path==='/api/app/preferences' && $method==='POST') reply($hub->preferences($actor,$sessionDevice,input(4096)));

@@ -144,8 +144,12 @@ const CSS = `.bs-cam{position:fixed;inset:0;z-index:2147483000;background:#0b0d1
  * Aynı kod 1,8 sn içinde tekrar okunursa yok sayılır (ürün kamera önünde dururken çift eklenmesin).
  * @param {{title?:string, tr?:(s:string)=>string, continuous?:boolean, onCode:(code:string)=>({ok:boolean,text:string}|Promise<{ok:boolean,text:string}>)}} o
  */
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+
 export async function openCamera(o) {
   const tr = o.tr || (s => s);
+  // Uygulama izinlerinde kamera kapatıldıysa açılmaz; kullanıcıya "İzinleri düzenle" gösterilir.
+  if (window.vzPermissions && !window.vzPermissions.gate("camera")) { o.onClose?.(); return; }
   if (!navigator.mediaDevices?.getUserMedia) throw new Error(tr("Bu tarayıcı kameraya erişemiyor. Güncel Chrome veya Safari kullanın."));
   if (!document.getElementById("bs-css")) document.head.append(Object.assign(document.createElement("style"), {id: "bs-css", textContent: CSS}));
   const box = document.createElement("div");
@@ -158,9 +162,9 @@ export async function openCamera(o) {
   msg.textContent = tr("Kamera açılıyor…");
   document.body.append(box);
   let stream = null, stop = false, seen = new Map(), busy = false;
-  const close = () => { stop = true; stream?.getTracks().forEach(t => t.stop()); box.remove(); document.removeEventListener("keydown", esc, true); o.onClose?.(); };
-  const esc = e => { if (e.key === "Escape") { e.preventDefault(); close(); } };
-  document.addEventListener("keydown", esc, true);
+  const close = () => { stop = true; stream?.getTracks().forEach(t => t.stop()); box.remove(); document.removeEventListener("keydown", onKey, true); o.onClose?.(); };
+  const onKey = e => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+  document.addEventListener("keydown", onKey, true);
   box.querySelector("[data-close]").onclick = close;
   try {
     stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: "environment"}, width: {ideal: 1920}, height: {ideal: 1080}}, audio: false});
