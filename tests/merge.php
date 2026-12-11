@@ -16,7 +16,7 @@ if(($argv[1]??'')==='worker'){
     $actor=(new IdentityApi($db))->actor($who,time());
     $rev=(new WorkspaceRepository($db))->revision('partner:'.$actor['partner_id']); $conflicts=0;
     for($k=0;$k<$count;$k++){
-        $patch=(object)['clients'=>(object)['prepend'=>[(object)['id'=>sprintf('m%02d%03d',$w,$k),'branch'=>'merkez','name'=>"Eş $w-$k",'phone'=>'05551112233']]]];
+        $patch=(object)['clients'=>(object)['prepend'=>[(object)['id'=>sprintf('m%02d%03d',$w,$k),'branch'=>'merkez','name'=>"Eş $w-$k",'phone'=>sprintf('055520%02d%03d',$w,$k)]]]];
         for($try=0;$try<50;$try++){
             try { $u=[]; $rev=$api->save($who,$actor['membership_id'],time(),(object)['revision'=>$rev,'patch'=>$patch],$u); break; }
             catch(RuntimeException $e){ if($e->getCode()!==409) throw $e; $conflicts++; $rev=(new WorkspaceRepository($db))->revision('partner:'.$actor['partner_id']); usleep(random_int(1000,10000)); }
@@ -52,7 +52,7 @@ $save=function(int $rev,object $patch,?ClinicApi &$used=null) use($work,$dealer,
     try { return ['revision'=>$used->save($dealer,$scope,$now,(object)['revision'=>$rev,'patch'=>json_decode(json_encode($patch))],$u),'updates'=>$u,'sync'=>$used->sync]; }
     catch(RuntimeException $e){ return ['error'=>$e->getCode()]; }
 };
-$row=fn(string $id,string $name)=>(object)['id'=>$id,'branch'=>'merkez','name'=>$name,'phone'=>'05551000099'];
+$row=fn(string $id,string $name)=>(object)['id'=>$id,'branch'=>'merkez','name'=>$name,'phone'=>'0555100'.str_pad((string)(crc32($id)%10000),4,'0',STR_PAD_LEFT)];
 
 // 1) İki cihaz aynı revizyondan farklı müşterileri günceller → ikisi de kaydedilir, ikinci cihaz ilkinin değişikliğini alır
 $r0=$repo->revision($workspace);

@@ -8,7 +8,8 @@ use RuntimeException;
 
 /**
  * Hasta kimliği bütünlüğü:
- * - Mikroçip ve pasaport numarası bayi içinde (tüm şubelerde) tekildir; sunucu, tarayıcıda yüklü olmayan kayıtları da denetler.
+ * - Mikroçip ve pasaport numarası (hasta), telefon ve T.C. kimlik numarası (hasta sahibi) bayi içinde (tüm şubelerde)
+ *   tekildir; sunucu, tarayıcıda yüklü olmayan kayıtları da denetler.
  *   Başka bir bayide aynı çip bulunabilir (hasta başka kliniği tercih etmiş olabilir); bu bayiye engel değildir.
  * - Mükerrer hasta birleştirme: kaldırılan kaydın tüm klinik kayıtları (muayene, aşı, tetkik, satış, randevu, onam…)
  *   korunan hastaya taşınır; kaldırılan hasta silinmez, "birleştirildi" olarak pasife alınır. Her birleştirme günlüğe
@@ -56,34 +57,92 @@ final class PatientIdentity
         if (!$prior && !empty($row->mergedInto)) throw new RuntimeException('Hasta kaydı geçersiz.', 422);
     }
 
-    /**
-     * Çip / pasaport tekilliği. $state tüm hastaları içeriyorsa onunla, kayıtları satır satır tutan bayilerde
-     * veritabanındaki çip dizini ile denetlenir. Çakışan hastanın adını döndürür.
-     */
-    public function conflicts(string $partner, object $row, array $submitted, ?object $fullState): ?string
+    /** Telefon: yalnız rakamlar, son 10 hane (0555…, +90 555…, 555… aynı numaradır). */
+    public static function phoneKey(mixed $value): string
     {
-        foreach (['chip' => 'mikroçip', 'passport' => 'pasaport'] as $field => $label) {
-            $value = self::chip($row->$field ?? '');
-            if ($value === '') continue;
-            foreach ($submitted as $other) {
-                if (!is_object($other) || $other->id === $row->id || !empty($other->mergedInto)) continue;
-                if (self::chip($other->$field ?? '') === $value) return 'Bu ' . $label . ' numarası başka bir hastada kayıtlı: ' . ($other->name ?? '') . ($other->protocol ?? '' ? ' (' . $other->protocol . ')' : '') . '. Aynı hayvansa kayıtları birleştirin.';
+        $digits = is_string($value) || is_int($value) ? (preg_replace('/\D+/', '', (string)$value) ?? '') : '';
+        return strlen($digits) >= 7 ? substr($digits, -10) : '';
+    }
+
+    /** T.C. kimlik numarası: 11 hane. */
+    public static function nationalKey(mixed $value): string
+    {
+        $digits = is_string($value) || is_int($value) ? (preg_replace('/\D+/', '', (string)$value) ?? '') : '';
+        return strlen($digits) === 11 ? $digits : '';
+    }
+
+    /** Mükerrer denetiminde karşılaştırılan alanlar: koleksiyon → alan → [anahtar işlevi, mesaj]. */
+    public const UNIQUE = [
+        'clients' => [
+            'phone' => ['phoneKey', 'Hasta sahibi önceden kayıtlı: bu telefon numarası {0} adına kayıtlı.'],
+            'nationalId' => ['nationalKey', 'Hasta sahibi önceden kayıtlı: bu T.C. kimlik numarası {0} adına kayıtlı.'],
+        ],
+        'patients' => [
+            'chip' => ['chip', 'Hasta önceden kayıtlı: bu mikroçip numarası {0} adlı hastada kayıtlı. Aynı hayvansa kayıtları birleştirin.'],
+            'passport' => ['chip', 'Hasta önceden kayıtlı: bu pasaport numarası {0} adlı hastada kayıtlı. Aynı hayvansa kayıtları birleştirin.'],
+        ],
+    ];
+
+    public static function key(string $collection, string $field, mixed $value): string
+    {
+        $fn = self::UNIQUE[$collection][$field][0] ?? null;
+        return $fn === null ? '' : self::$fn($value);
+    }
+
+    public static function message(string $collection, string $field, object $other): string
+    {
+        $who = trim((string)($other->name ?? '')) ?: 'başka bir kayıt';
+        if (trim((string)($other->protocol ?? '')) !== '') $who .= ' (' . trim((string)$other->protocol) . ')';
+        return str_replace('{0}', $who, self::UNIQUE[$collection][$field][1]);
+    }
+
+    /**
+     * Bayi içi (tüm şubeler) tekillik: telefon / T.C. (hasta sahibi), mikroçip / pasaport (hasta).
+     * Yalnız yeni ya da değeri değişen alan denetlenir; eski verideki mükerrerler düzenlemeyi engellemez.
+     * $known: bayinin tüm kayıtları (sunucudaki + bu istekte gönderilen), id → kayıt.
+     */
+    public static function duplicate(string $collection, object $row, ?object $prior, array $known): ?string
+    {
+        foreach (self::UNIQUE[$collection] ?? [] as $field => $_) {
+            $value = self::key($collection, $field, $row->$field ?? '');
+            if ($value === '' || ($prior && $value === self::key($collection, $field, $prior->$field ?? ''))) continue;
+            foreach ($known as $other) {
+                if (!is_object($other) || ($other->id ?? null) === ($row->id ?? null) || !empty($other->mergedInto)) continue;
+                if (self::key($collection, $field, $other->$field ?? '') === $value) return self::message($collection, $field, $other);
             }
-            if ($field === 'chip' && $fullState === null) {
-                try {
-                    $q = $this->db->prepare("SELECT r.row_key, r.record_data FROM clinic_record_set s JOIN clinic_record r ON r.set_id=s.id
-                        WHERE s.workspace_id=? AND r.chip_key IN (?,?) AND r.collection='patients' LIMIT 5");
-                    $q->execute(['partner:' . $partner, $value, $row->$field]);
-                    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $hit) {
-                        $data = json_decode((string)$hit['record_data']);
-                        if (!is_object($data) || ($data->id ?? '') === $row->id || !empty($data->mergedInto)) continue;
-                        if (isset($submitted[$data->id])) continue; // aynı istekte değişmiş, yukarıda denetlendi
-                        if (self::chip($data->chip ?? '') === $value) return 'Bu mikroçip numarası başka bir hastada kayıtlı: ' . ($data->name ?? '') . '. Aynı hayvansa kayıtları birleştirin.';
-                    }
-                } catch (\PDOException $e) {
-                    if (!in_array($e->getCode(), ['42S02', '42S22'], true)) throw $e;
-                }
-            }
+        }
+        return null;
+    }
+
+    /**
+     * Formda yazarken denetim: bayinin tüm şubelerinde (tarayıcıda yüklü olmayanlar dahil) aynı değer var mı?
+     * Sonuç yalnız çakışan kaydın adını ve protokolünü verir.
+     */
+    public function lookup(string $partner, string $collection, string $field, string $value, string $exceptId, array $skip = []): ?array
+    {
+        if (!isset(self::UNIQUE[$collection][$field])) throw new RuntimeException('Alan geçersiz.', 422);
+        $key = self::key($collection, $field, $value);
+        if ($key === '') return null;
+        $column = ['phone' => 'phone_key', 'nationalId' => 'nid_key', 'chip' => 'chip_key', 'passport' => 'passport_key'][$field];
+        $params = ['partner:' . $partner, $collection, $key, $field === 'chip' ? trim($value) : $key];
+        try {
+            $q = $this->db->prepare("SELECT r.record_data FROM clinic_record_set s JOIN clinic_record r ON r.set_id=s.id
+                WHERE s.workspace_id=? AND r.collection=? AND r.$column IN (?,?) LIMIT 50");
+            $q->execute($params);
+        } catch (\PDOException $e) {
+            if (!in_array($e->getCode(), ['42S22', '42000'], true)) throw $e;
+            // Dizin henüz kurulmadıysa (veritabanı güncellemesi bekliyor): yalnız bu bayinin kayıtlarında tarama.
+            $q = $this->db->prepare("SELECT r.record_data FROM clinic_record_set s JOIN clinic_record r ON r.set_id=s.id
+                WHERE s.workspace_id=? AND r.collection=? AND JSON_UNQUOTE(JSON_EXTRACT(r.record_data, ?)) IS NOT NULL
+                AND JSON_UNQUOTE(JSON_EXTRACT(r.record_data, ?)) <> ''");
+            $q->execute(['partner:' . $partner, $collection, '$.' . $field, '$.' . $field]);
+        }
+        foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $json) {
+            $data = json_decode((string)$json);
+            if (!is_object($data) || ($data->id ?? '') === $exceptId || isset($skip[$data->id ?? '']) || !empty($data->mergedInto)) continue;
+            if (self::key($collection, $field, $data->$field ?? '') !== $key) continue;
+            return ['id' => (string)($data->id ?? ''), 'name' => (string)($data->name ?? ''), 'protocol' => (string)($data->protocol ?? ''),
+                'branch' => (string)($data->branch ?? ''), 'message' => self::message($collection, $field, $data)];
         }
         return null;
     }

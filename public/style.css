@@ -1678,3 +1678,5 @@ td.dealer-message-body{min-width:16em;max-width:28em;font-size:.88rem}td.dealer-
 @media (max-width:560px){.consent-item-row{grid-template-columns:minmax(0,1fr) 60px 96px auto}}
 .consent-info .consent-field textarea{min-height:0;height:auto}
 .consent-pay label span{white-space:nowrap}
+.vz-dup-note{display:block;margin-top:4px;font-size:12px;font-weight:650;color:#b3261e;line-height:1.35}
+input[data-dup]{border-color:#b3261e!important;box-shadow:0 0 0 3px rgba(179,38,30,.15)!important}

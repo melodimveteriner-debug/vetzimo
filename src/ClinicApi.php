@@ -57,7 +57,7 @@ final class ClinicApi
                 $clinicUpdates = [];
                 return $this->saveOnce($cookies, $scope, $now, $request, $clinicUpdates);
             } catch (RuntimeException $error) {
-                if ($error->getCode() !== 409 || $attempt >= 4 || !property_exists($request, 'patch') || $this->workspaces->rebased === null && $attempt > 0) throw $error;
+                if ($error->getCode() !== 409 || !str_contains($error->getMessage(), 'güncellendi') || $attempt >= 4 || !property_exists($request, 'patch') || $this->workspaces->rebased === null && $attempt > 0) throw $error;
                 if ($this->workspaces->database()->inTransaction()) throw $error;
                 $request->revision = $base;
                 usleep(random_int(2000, 15000) * ($attempt + 1));
@@ -247,20 +247,29 @@ final class ClinicApi
             }
             $next->$key = $rows;
         }
-        // Hasta kimliği: vefat → pasif; mikroçip/pasaport bayi içinde (tüm şubeler, tarayıcıda yüklü olmayanlar dahil) tekil.
+        // Hasta kimliği: vefat → pasif. Mükerrer engeli: telefon / T.C. (hasta sahibi), mikroçip / pasaport (hasta)
+        // bayi içinde tüm şubelerde tekil; sunucudaki tam veriyle (tarayıcıda yüklü olmayanlar dahil) denetlenir.
         $identity = new PatientIdentity($this->workspaces->database());
         $priorPatients = [];
         foreach ($original->patients ?? [] as $row) $priorPatients[$row->id] = $row;
-        $known = $priorPatients;
-        foreach ($indexed['patients'] as $pid => $row) $known[$pid] = $row;
-        foreach ($indexed['patients'] as $pid => $row) {
-            $prior = $priorPatients[$pid] ?? null;
-            if ($prior == $row) continue;
-            PatientIdentity::normalize($row, $prior);
-            foreach (['chip', 'passport'] as $field) {
-                if (PatientIdentity::chip($row->$field ?? '') === PatientIdentity::chip($prior->$field ?? '')) continue;
-                $conflict = $identity->conflicts((string)$actor['partner_id'], $row, $known, null);
+        foreach (['clients', 'patients'] as $collection) {
+            $prior = [];
+            foreach ($original->$collection ?? [] as $row) $prior[$row->id] = $row;
+            $known = $prior;
+            foreach ($indexed[$collection] ?? [] as $rid => $row) $known[$rid] = $row;
+            foreach ($indexed[$collection] ?? [] as $rid => $row) {
+                $before = $prior[$rid] ?? null;
+                if ($before == $row) continue;
+                if ($collection === 'patients') PatientIdentity::normalize($row, $before);
+                $conflict = PatientIdentity::duplicate($collection, $row, $before, $known);
                 if ($conflict !== null) throw new RuntimeException($conflict, 409);
+                // Büyük kliniklerde sunucu yalnız değişen satırları okur: kalan kayıtlar veritabanı dizininden denetlenir.
+                foreach (PatientIdentity::UNIQUE[$collection] as $field => $_) {
+                    $value = PatientIdentity::key($collection, $field, $row->$field ?? '');
+                    if ($value === '' || ($before && $value === PatientIdentity::key($collection, $field, $before->$field ?? ''))) continue;
+                    $hit = $identity->lookup((string)$actor['partner_id'], $collection, $field, (string)$row->$field, (string)$rid, $indexed[$collection]);
+                    if ($hit !== null) throw new RuntimeException($hit['message'], 409);
+                }
             }
         }
         // Sahipsiz hayvan: bayi içinde benzersiz numara (S-001 · ad); aynı adlı kayıtlar birbirine karışmaz.

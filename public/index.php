@@ -1537,6 +1537,18 @@ try {
             default=>throw new RuntimeException('İşlem geçersiz.',422),
         });
     }
+    if ($path==='/api/clinic/identity-check' && $method==='GET') {
+        // Formda yazarken mükerrer denetimi: telefon / T.C. (hasta sahibi), mikroçip / pasaport (hasta); bayinin tüm şubeleri.
+        header('Cache-Control: private, no-store');
+        $actor=$identity->actor($_COOKIE,$now);
+        if (!in_array($actor['role'],['dealer','branch','staff'],true)) throw new RuntimeException('Klinik hesabı gerekli.',403);
+        $collection=(string)($_GET['c'] ?? ''); $field=(string)($_GET['f'] ?? '');
+        if (!isset(VetNet\Cpanel\PatientIdentity::UNIQUE[$collection][$field])) throw new RuntimeException('Alan geçersiz.',422);
+        if (!VetNet\Cpanel\ClinicAccess::allowed($actor,$collection)) throw new RuntimeException('Bu kayıtları görme yetkiniz yok.',403);
+        $value=substr((string)($_GET['v'] ?? ''),0,60); $except=substr((string)($_GET['id'] ?? ''),0,80);
+        $hit=(new VetNet\Cpanel\PatientIdentity($db))->lookup((string)$actor['partner_id'],$collection,$field,$value,$except);
+        reply($hit===null?['taken'=>false]:['taken'=>true,'message'=>$hit['message'],'id'=>$hit['id']]);
+    }
     if ($path==='/api/clinic/daily-note' && in_array($method,['GET','POST'],true)) {
         // Günlük ekip notu (gün sonu kontrol listesi): saat ve metin; düzenleme yalnız klinik yöneticisi.
         $actor=$identity->actor($_COOKIE,$now);

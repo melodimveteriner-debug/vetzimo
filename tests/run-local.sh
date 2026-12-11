@@ -58,6 +58,7 @@ fresh test_demoseed empty; run demo-seed.php env VETNET_TEST_DSN='mysql:host=127
 fresh test_demolife empty; run demo-lifecycle.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_demolife' php tests/demo-lifecycle.php
 fresh test_consent empty;  run consent.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_consent' php tests/consent.php
 fresh test_pid empty; run patient-identity.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_pid' php tests/patient-identity.php
+fresh test_dup empty; run owner-duplicates.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_dup' php tests/owner-duplicates.php
 fresh test_drug empty; run drug-safety.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_drug' php tests/drug-safety.php
 fresh test_soap empty; run clinical-record.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_soap' php tests/clinical-record.php
 fresh test_stockops empty; run stock-ops.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_stockops' php tests/stock-ops.php
