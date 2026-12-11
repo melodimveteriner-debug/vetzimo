@@ -295,14 +295,14 @@ export function mountLivestock(root, ctx) {
       (sel.closest("label") || sel).before(row);
       const [inp, cam, msg] = row.children;
       const pick = async code => {
-        const m = await import("./barcode-scan.js?v=3"), p = m.findProduct(list, code);
+        const m = await import("./barcode-scan.js?v=4"), p = m.findProduct(list, code);
         m.feedback(!!p);
         if (!p) { msg.textContent = `${T("Tanımsız barkod")}: ${m.plainCode(code)}`; return {ok: false, text: msg.textContent}; }
         sel.value = p.id; paint(); sel.dispatchEvent(new Event("change", {bubbles: true}));
         msg.textContent = `${p.name} ${T("seçildi")}`; return {ok: true, text: p.name};
       };
       inp.addEventListener("keydown", e => { if (e.key !== "Enter") return; e.preventDefault(); const c = inp.value.trim(); inp.value = ""; if (c) pick(c); });
-      cam.onclick = () => import("./barcode-scan.js?v=3").then(m => m.openCamera({title: T("Ürünü barkodla seç"), tr: T, continuous: false, onCode: pick})).catch(e => toast(e.message));
+      cam.onclick = () => import("./barcode-scan.js?v=4").then(m => m.openCamera({title: T("Ürünü barkodla seç"), tr: T, continuous: false, onCode: pick})).catch(e => toast(e.message));
     }
   }
   /* ---------------- Bakanlık ilaç kataloğu ---------------- */

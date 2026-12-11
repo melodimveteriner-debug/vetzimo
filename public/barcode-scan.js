@@ -103,25 +103,78 @@ async function zxRead() {
   return zxing;
 }
 
-async function detector() {
-  if ("BarcodeDetector" in window) {
-    try {
-      const sup = await window.BarcodeDetector.getSupportedFormats();
-      const f = NATIVE.filter(x => sup.includes(x));
-      if (f.includes("ean_13")) { const d = new window.BarcodeDetector({formats: f}); return async src => (await d.detect(src)).map(x => x.rawValue); }
-    } catch {}
-  }
+// Okuyucu: önce tarayıcının kendi BarcodeDetector'ı (Android Chrome); yoksa, desteklemiyorsa ya da hata verirse
+// sitede barındırılan zxing-wasm. Her karede önce çerçevenin içi (barkodun tutulduğu yer) tam çözünürlükte,
+// sonra (her 3 karede bir) tüm görüntü taranır: uzaktan tutulan küçük barkodlar da okunur.
+async function nativeDetector() {
+  if (!("BarcodeDetector" in window)) return null;
+  try {
+    const sup = await window.BarcodeDetector.getSupportedFormats();
+    const f = NATIVE.filter(x => sup.includes(x));
+    if (!f.includes("ean_13")) return null;
+    const d = new window.BarcodeDetector({formats: f});
+    return async src => (await d.detect(src)).map(x => x.rawValue).filter(Boolean);
+  } catch { return null; }
+}
+async function zxDetector() {
   const m = await zxRead();
+  await m.getZXingModule?.(); // wasm burada yüklenir: dosya eksikse hata hemen görünür
   const cv = document.createElement("canvas"), g = cv.getContext("2d", {willReadFrequently: true});
-  return async src => {
-    const w = src.videoWidth || src.width, h = src.videoHeight || src.height;
-    if (!w || !h) return [];
-    const s = Math.min(1, 1280 / Math.max(w, h));
-    cv.width = Math.round(w * s); cv.height = Math.round(h * s);
-    g.drawImage(src, 0, 0, cv.width, cv.height);
-    const r = await m.readBarcodes(g.getImageData(0, 0, cv.width, cv.height), {formats: ZXF, tryHarder: true, maxNumberOfSymbols: 1});
+  const read = async (src, sx, sy, sw, sh, max) => {
+    const s = Math.min(1, max / Math.max(sw, sh));
+    cv.width = Math.max(1, Math.round(sw * s)); cv.height = Math.max(1, Math.round(sh * s));
+    g.drawImage(src, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+    const r = await m.readBarcodes(g.getImageData(0, 0, cv.width, cv.height), {formats: ZXF, tryHarder: true, tryRotate: true, tryInvert: false, tryDownscale: true, maxNumberOfSymbols: 1});
     return r.filter(x => x.isValid).map(x => x.text);
   };
+  let n = 0;
+  return async (src, roi) => {
+    const w = src.videoWidth || src.width, h = src.videoHeight || src.height;
+    if (!w || !h) return [];
+    if (roi) { const out = await read(src, roi.x, roi.y, roi.w, roi.h, 1600); if (out.length) return out; }
+    return ++n % 3 === 0 || !roi ? read(src, 0, 0, w, h, 1280) : [];
+  };
+}
+async function detector() {
+  const nat = await nativeDetector();
+  let zx = null, zxFail = null, fails = 0, idle = 0;
+  const getZx = async () => { if (zx) return zx; if (zxFail) throw zxFail; try { return zx = await zxDetector(); } catch (e) { zxFail = e; throw e; } };
+  if (!nat) await getZx(); // yerleşik okuyucu yoksa zxing şart: yüklenemezse kullanıcıya söylenir
+  return async (src, roi) => {
+    if (nat && fails < 5) {
+      try {
+        const r = await nat(src); fails = 0;
+        if (r.length) { idle = 0; return r; }
+        // Yerleşik okuyucu bazı cihazlarda (eski Android WebView) hiçbir şey bulamaz: 4 sn sonra zxing de devreye girer.
+        if (++idle < 30) return [];
+      } catch { fails++; }
+    }
+    try { return await (await getZx())(src, roi); } catch { return []; }
+  };
+}
+
+/** Görüntüde, ekrandaki çerçeveye denk gelen bölge (video object-fit:cover ile kırpılarak gösterilir). */
+function roiOf(video, frame) {
+  const vw = video.videoWidth, vh = video.videoHeight, vr = video.getBoundingClientRect(), fr = frame.getBoundingClientRect();
+  if (!vw || !vh || !vr.width || !fr.width) return null;
+  const sc = Math.max(vr.width / vw, vr.height / vh), ox = (vw * sc - vr.width) / 2, oy = (vh * sc - vr.height) / 2;
+  const pad = 0.15; // çerçevenin biraz dışı da taransın
+  let x = (fr.left - vr.left + ox) / sc, y = (fr.top - vr.top + oy) / sc, w = fr.width / sc, h = fr.height / sc;
+  x -= w * pad; y -= h * pad * 2; w *= 1 + 2 * pad; h *= 1 + 4 * pad;
+  x = Math.max(0, x); y = Math.max(0, y); w = Math.min(vw - x, w); h = Math.min(vh - y, h);
+  return w > 20 && h > 20 ? {x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h)} : null;
+}
+
+/** Arka kameralar arasında ana kamerayı seçer (geniş açı / ultra geniş lensler yakına odaklanamaz). */
+async function backCamera() {
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+    if (devs.length < 2 || !devs.some(d => d.label)) return null;
+    const back = devs.filter(d => /back|rear|environment|arka|traseira|trasera|arrière|rück/i.test(d.label));
+    if (back.length < 2) return null;
+    const bad = /ultra|wide|geniş|tele|depth|macro|infrared|ir\b/i;
+    return (back.find(d => /camera2 0\b|camera 0\b/i.test(d.label)) || back.find(d => !bad.test(d.label)) || back[0]).deviceId;
+  } catch { return null; }
 }
 
 const CSS = `.bs-cam{position:fixed;inset:0;z-index:2147483000;background:#0b0d14;color:#fff;display:flex;flex-direction:column;font:15px/1.4 system-ui,sans-serif}
@@ -167,7 +220,13 @@ export async function openCamera(o) {
   document.addEventListener("keydown", onKey, true);
   box.querySelector("[data-close]").onclick = close;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: "environment"}, width: {ideal: 1920}, height: {ideal: 1080}}, audio: false});
+    const want = {width: {ideal: 1920}, height: {ideal: 1080}};
+    stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: "environment"}, ...want}, audio: false});
+    // İzin verildikten sonra kamera adları okunabilir: çok kameralı telefonda ana arka kameraya geç.
+    const main = await backCamera();
+    if (main && stream.getVideoTracks()[0]?.getSettings?.().deviceId !== main) {
+      try { const s2 = await navigator.mediaDevices.getUserMedia({video: {deviceId: {exact: main}, ...want}, audio: false}); stream.getTracks().forEach(t => t.stop()); stream = s2; } catch {}
+    }
   } catch (e) {
     close();
     throw new Error(e?.name === "NotAllowedError" ? tr("Kamera izni verilmedi. Tarayıcı ayarlarından bu site için kameraya izin verin.") : tr("Kamera açılamadı."));
@@ -177,9 +236,11 @@ export async function openCamera(o) {
   try { await video.play(); } catch {}
   const track = stream.getVideoTracks()[0], caps = track.getCapabilities?.() || {};
   try { if (caps.focusMode?.includes("continuous")) await track.applyConstraints({advanced: [{focusMode: "continuous"}]}); } catch {}
+  // Hafif yakınlaştırma: telefon barkoda çok yaklaştırılmadan (netlik kaybolmadan) okunur.
+  try { if (caps.zoom && caps.zoom.max >= 1.6) await track.applyConstraints({advanced: [{zoom: Math.max(caps.zoom.min || 1, 1.6)}]}); } catch {}
   if (caps.torch) { const t = box.querySelector("[data-torch]"); let on = false; t.hidden = false; t.onclick = async () => { on = !on; try { await track.applyConstraints({advanced: [{torch: on}]}); } catch {} }; }
   let detect;
-  try { detect = await detector(); } catch { msg.textContent = tr("Okuyucu yüklenemedi; sayfayı yenileyip tekrar deneyin."); return; }
+  try { detect = await detector(); } catch { msg.textContent = tr("Okuyucu yüklenemedi; sayfayı yenileyip tekrar deneyin."); frame.classList.add("no"); return; }
   msg.textContent = tr("Barkodu veya karekodu çerçeveye getirin.");
   const flash = c => { frame.classList.remove("ok", "no"); frame.classList.add(c); setTimeout(() => frame.classList.remove(c), 700); };
   const loop = async () => {
@@ -187,7 +248,7 @@ export async function openCamera(o) {
     if (!busy && video.readyState >= 2) {
       busy = true;
       try {
-        const codes = await detect(video), now = Date.now();
+        const codes = await detect(video, roiOf(video, frame)), now = Date.now();
         for (const code of codes) {
           if (!code || now - (seen.get(code) || 0) < 1800) { seen.set(code, now); continue; }
           seen.set(code, now);
@@ -203,7 +264,7 @@ export async function openCamera(o) {
       } catch {}
       busy = false;
     }
-    setTimeout(loop, 120);
+    setTimeout(loop, 60);
   };
   loop();
   return {close};
