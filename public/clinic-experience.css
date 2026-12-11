@@ -1306,7 +1306,7 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 .pr-item.is-up .pr-acts{align-self:center;align-items:center;gap:8px}
 .pr-item.is-up .pr-dot{width:34px;height:34px;margin-right:4px;box-shadow:none}
 /* Hasta başlığı: ad | hasta sahibi | düğmeler aynı satırda, dikey ortalı ve eşit boşluklu */
-.patient-profile-header{grid-template-columns:minmax(min(100%,240px),max-content) minmax(0,1fr) minmax(0,max-content);align-items:center;column-gap:clamp(14px,2vw,28px)}
+.patient-profile-header{grid-template-columns:minmax(min(100%,240px),max-content) minmax(min(100%,280px),1fr) minmax(0,max-content);align-items:center;column-gap:clamp(14px,2vw,28px)}
 .patient-profile-header>:not(.patient-profile-name):not(.patient-profile-owner):not(.patient-profile-actions){grid-column:1/-1}
 .patient-profile-owner{display:grid;gap:4px;align-self:center;justify-self:center;width:min(100%,380px);min-width:0}
 .patient-profile-owner>span{font-size:.7rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted,#5b6475)}
@@ -1889,3 +1889,6 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 .okc-off li{margin:.3em 0}
 .okc-off-act{display:flex;flex-wrap:wrap;gap:10px}
 @media (max-width:560px){.okc-off{flex-direction:column;padding:18px}}
+.vz-sales-mini td{vertical-align:middle}
+.vz-sales-mini td:nth-child(5){white-space:nowrap}
+.vz-sales-mini td:nth-child(5) .button{margin-left:8px}
