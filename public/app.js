@@ -1069,7 +1069,7 @@ function vzDevices(el){el&&import("./device-hub.js?v=6").then(m=>m.mountDevices(
 function vzReviewLink(el){import("./review-link.js?v=2").then(m=>m.mountReviewLink(el,{api:(p,i={})=>fetch(p,{credentials:"same-origin",...i}),scope:S.scopeId||"",tr:t=>We(t)})).catch(()=>{el.textContent=We("Yüklenemedi.")})}
 var vzDevBusy=!1;
 function vzDeviceStart(){if(!S.php||!vzF("devices")||!H("labs"))return;setTimeout(vzDeviceImport,4e3);setInterval(()=>{document.hidden||vzDeviceImport()},6e4)}
-async function vzDeviceImport(){if(vzDevBusy||ue||!S.php||!vzF("devices")||!ne(S,"labs",!0))return;vzDevBusy=!0;try{
+async function vzDeviceImport(){if(vzDevBusy||ue||!S.php||!vzF("devices")||!ne(S,"patients",!0))return;vzDevBusy=!0;try{
 let post=b=>fetch("/api/clinic/devices",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-VeTNet-Scope":S.scopeId||""},body:JSON.stringify(b)});
 let r=await post({action:"claim"});if(!r.ok)return;let{items:t}=await r.json();if(!t?.length)return;
 let m=await import("./device-parsers.js?v=1"),day=new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Istanbul"}),have=new Set(U.labs.map(l=>l.id)),rows=[],done=[];
@@ -1618,7 +1618,7 @@ function vzDentalParse(v){try{let o=JSON.parse(v||"{}");return o&&typeof o==="ob
 function vzDentalSummary(o){let k=Object.keys(o).filter(x=>/^\d{3}$/.test(x)).sort();return k.length?k.map(t=>`<span class="vz-tooth-chip" style="--c:${vzToothColor(o[t])}"><b>${t}</b> ${p(ae(o[t]))}</span>`).join(""):`<span class="hint">${p(ae("Tüm dişler sağlam işaretli."))}</span>`}
 function vzDentalOpen(hidden,note,species,locked,onDone){import("./dental-chart.js?v=6").then(({openDentalChart})=>openDentalChart({data:vzDentalParse(hidden.value),species:/kedi|cat/i.test(species||"")?"Kedi":"Köpek",locked,note:note.value,statuses:VZ_TOOTH,t:ae,dialog:vzDialog,button:R,onApply:(o,n)=>{hidden.value=Object.keys(o).length?JSON.stringify(o):"";note.value=n;onDone()}})).catch(e=>be(e.message||ae("Diş şeması açılamadı.")))}
 function vzExamForm(root,row){let f=k=>root.querySelector("#field-"+k),form=root.closest("form")||root,signed=!!row?.signedAt,saved=!!(row?.id&&W("exams",row.id));
-!signed&&vzF("examAssist")&&ne(S,"exams",!0)&&vzExamAssist(root,row);
+!signed&&vzF("examAssist")&&ne(S,"patients",!0)&&vzExamAssist(root,row);
 let pain=f("pain");pain&&!root.querySelector(".vz-pain-hint")&&(pain.closest(".form-field")||pain).insertAdjacentHTML("beforeend",`<small class="hint vz-pain-hint">${p(ae("0 yok · 1–3 hafif · 4–6 orta · 7–10 şiddetli (davranış, duruş, palpasyon yanıtı)"))}</small>`);
 let anchor=(f("differentials")||f("assessment"))?.closest(".form-field");
 if(vzF("dental")&&anchor&&!root.querySelector(".vz-dental")){anchor.insertAdjacentHTML("afterend",`<section class="vz-dental"><div class="vz-dental-head"><strong>${p(ae("Diş şeması"))}</strong>${R(signed?"Diş şemasını görüntüle":"Diş şemasını aç",'data-vz-dental',"","small")}</div><input type="hidden" name="dental"><input type="hidden" name="dentalNote"><div class="vz-tooth-sum"></div><p class="hint vz-dental-n"></p></section>`);
