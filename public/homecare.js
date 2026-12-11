@@ -1,5 +1,5 @@
 import {uiLabel,uiLanguage} from "./ui-locale.js?v=20261123-r64";
-import {evaluate,loadRules} from "./homecare-triage.js?v=20261201-r2";
+import {evaluate,loadRules} from "./homecare-triage.js?v=20261211-r3";
 const observations={routine:"Rutin gözlem",change:"Bir değişiklik fark ettim",contact:"Kliniğin beni aramasını istiyorum"};
 const decisions={reviewed:"İncelendi",contact:"Klinik iletişim isteği",called:"Arandı"};
 const dateFormat=new Intl.DateTimeFormat((document.documentElement.lang||"tr"),{dateStyle:"short",timeStyle:"short",timeZone:"Europe/Istanbul"});
@@ -31,6 +31,7 @@ export const triageReasons={
   appetite_activity:"Yemiyor ve hareketsiz",contact:"Aranma isteği",med_missed:"İlaç dozu atlandı",
   stool_blood:"Kanlı dışkı",stool_diarrhea:"İshal",urine_unable:"İdrar yapamıyor",urine_blood:"Kanlı idrar",vomit_many:"Sık kusma",pain_seen:"Ağrılı görünüyor",
   wound_discharge:"Yarada akıntı",wound_open:"Dikiş açılmış",temp_critical:"Ateş tehlikeli düzeyde",temp_high:"Yüksek ateş",
+  srr_critical:"Uykuda solunum çok hızlı",srr_high:"Uykuda solunum hızlı",
 };
 const advice={
   urgent:{title:"Bu durum acil olabilir",text:"Lütfen beklemeden kliniğinizi arayın ve hayvanınızı en kısa sürede kliniğe götürün. Klinik kapalıysa ve ulaşamıyorsanız en yakın 7/24 açık veteriner kliniğine başvurun."},
@@ -219,8 +220,13 @@ export function mountHomeCare(root,{scope,patient="",patients,clinic=false,recor
       const temperature=element("input");
       temperature.inputMode="decimal";temperature.maxLength=4;temperature.placeholder="Örn. 38,6";
       formGrid.append(field("Evde ölçülen ateş (°C)",temperature));entries.push(["temperature",temperature]);
+      const breathing=element("input");
+      breathing.inputMode="numeric";breathing.maxLength=3;breathing.placeholder="Örn. 22";
+      const breathField=field("Uykuda solunum sayısı (nefes/dk)",breathing);
+      formGrid.append(breathField);entries.push(["breathing",breathing]);
+      import("./breath-counter.js?v=1").then(({attachBreathButton})=>attachBreathButton(breathing)).catch(()=>{/* sayaç yüklenemezse elle girilir */});
       details.open=true;
-      details.append(element("summary","Günlük kontrol: iştah, su, dışkı, idrar, kusma, ağrı, yara, ateş ve kilo"),formGrid);
+      details.append(element("summary","Günlük kontrol: iştah, su, dışkı, idrar, kusma, ağrı, yara, ateş, kilo ve uykuda solunum"),formGrid);
       const checkin=element("section","","homecare-card");
       const emergencyHint=element("div","","homecare-hint");
       emergencyHint.append(paragraph("Klinik gözlemleri daha sonra inceler. Acil durumda kliniğinizi doğrudan arayın."),...contactLines(contact));
@@ -287,6 +293,11 @@ export function mountHomeCare(root,{scope,patient="",patients,clinic=false,recor
       if(Number(row.details?.temperature)>0){
         const t=Number(row.details.temperature),line=element("div",null,t>=39.5||t<37?"homecare-flag":"");
         line.append(element("dt","Evde ölçülen ateş"),element("dd",String(t).replace(".",",")+" °C"));
+        recorded.append(line);
+      }
+      if(Number(row.details?.breathing)>0){
+        const b=Number(row.details.breathing),line=element("div",null,b>30||b<8?"homecare-flag":"");
+        line.append(element("dt","Uykuda solunum"),element("dd",b+" /dk"));
         recorded.append(line);
       }
       if(recorded.childElementCount)article.append(recorded);

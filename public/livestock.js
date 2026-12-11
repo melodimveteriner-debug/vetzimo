@@ -563,6 +563,7 @@ export function mountLivestock(root, ctx) {
         for (const k of Object.keys(b)) if (/^c\d_/.test(k)) delete b[k]; }
       return post(b, {queue: kind !== "calving"}).then(async r => { await onDone?.(r); return r; });
     }, {after: f => {
+      if (kind === "hoof") { const sel = f.querySelector("[name=score]"); import("./gait-scorer.js?v=1").then(m => m.attachGaitButton(sel, {animal: a.tag || a.name || ""})).catch(() => {}); return; }
       if (kind !== "calving") return;
       const box = f.querySelector("[data-calves]"), cnt = f.querySelector("[name=count]");
       const paint = () => { box.innerHTML = Array.from({length: Number(cnt.value)}, (_, i) => `<fieldset><legend>${T("Yavru")} ${i + 1}</legend>
@@ -1094,7 +1095,7 @@ export function mountLivestock(root, ctx) {
 
   /* Sürü Zekâsı: ayrı modül, yalnız açıldığında yüklenir. */
   const herdView = kind => async () => {
-    const m = await import("./livestock-herd.js?v=2");
+    const m = await import("./livestock-herd.js?v=3");
     await m.herdView(kind, {ctx, get, post, body, T, esc, ask, modal, card, chip, empty, fmtD, fmtDT, go, toast, icon, countUp, render, canWrite, farms, eventForm, when, nowLocal, today, opKey, id, root, form, dlg, KINDS, SPECIES, EXIT_REASONS, qs, branch});
   };
   const views = {"": viewSummary, isler: herdView("isler"), tarama: herdView("tarama"), zeka: herdView("zeka"), hayvanlar: viewAnimals, hayvan: viewAnimal, isletmeler: viewFarms, isletme: viewFarm, toplu: viewBatches, parti: viewBatch, ureme: viewRepro, lab: viewLabs, ziyaret: viewVisits, rapor: viewReports, ayarlar: viewSettings};

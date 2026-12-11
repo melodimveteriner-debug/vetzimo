@@ -269,6 +269,11 @@ async function chute(h) {
     cardEl.querySelectorAll("[data-v]").forEach(b => b.onclick = () => rec(b.dataset.v, b));
     cardEl.querySelector("[data-in]")?.addEventListener("submit", e => { e.preventDefault(); rec(String(e.target.v.value).replace(",", "."), e.target.querySelector("button")); });
     cardEl.querySelector("[data-in] input")?.focus();
+    if (st.mode === "hoof" && !bad) {
+      const gb = document.createElement("button"); gb.type = "button"; gb.className = "lv-link"; gb.textContent = T("Videodan değerlendir");
+      gb.onclick = () => import("./gait-scorer.js?v=1").then(m => m.openGaitScorer({animal: a.tag || a.name || "", onResult: v => { const b = cardEl.querySelector(`[data-v="${v}"]`); if (b && cur === a) rec(String(v), b); }})).catch(e => toast(e.message, true));
+      cardEl.append(gb);
+    }
   }
   async function rec(v, btn) {
     const a = cur, m = MODES[st.mode]; if (!a) return;

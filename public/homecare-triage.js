@@ -62,6 +62,7 @@ export function evaluate(rules, {observation = "", details = {}, note = ""} = {}
   if (details?.comfort === "pain") raise(1, "pain_seen");
   if (details?.wound === "discharge" || details?.wound === "open") raise(details.wound === "open" ? 2 : 1, "wound_" + details.wound);
   if (details?.temperature != null && details.temperature !== "") { const t = Number(String(details.temperature).replace(",", ".")); if (t >= 40.5 || t < 37) raise(2, "temp_critical"); else if (t >= 39.5) raise(1, "temp_high"); }
+  if (details?.breathing != null && details.breathing !== "") { const b = Number(details.breathing); if (b >= 40) raise(2, "srr_critical"); else if (b > 30) raise(1, "srr_high"); }
   if (observation === "contact") raise(1, "contact");
   if (details?.medication === "missed") { if (!reasons.includes("med_missed")) reasons.push("med_missed"); }
   const order = code => (p.urgent.some(([c]) => c === code) ? 0 : 1);

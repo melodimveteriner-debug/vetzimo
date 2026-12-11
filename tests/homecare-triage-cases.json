@@ -359,5 +359,33 @@
    "pain_seen",
    "stool_diarrhea"
   ]
+ },
+ {
+  "note": "",
+  "details": {
+   "breathing": "22"
+  },
+  "level": "routine",
+  "has": []
+ },
+ {
+  "note": "",
+  "details": {
+   "breathing": "34"
+  },
+  "level": "soon",
+  "has": [
+   "srr_high"
+  ]
+ },
+ {
+  "note": "",
+  "details": {
+   "breathing": "44"
+  },
+  "level": "urgent",
+  "has": [
+   "srr_critical"
+  ]
  }
 ]

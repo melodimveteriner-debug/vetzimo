@@ -216,6 +216,11 @@ final class HomeCare
             if ($t<30||$t>45) throw new RuntimeException('Ateş değeri 30–45 °C arasında olmalı.',422);
             $out['temperature']=str_replace(',','.',$temp);
         }
+        $breath=$input->breathing ?? '';
+        if ($breath!=='') {
+            if (!is_string($breath)||!preg_match('/\A[0-9]{1,3}\z/',$breath)||(int)$breath<4||(int)$breath>200) throw new RuntimeException('Solunum sayısını dakikada nefes olarak girin (4–200).',422);
+            $out['breathing']=(string)(int)$breath;
+        }
         return $out;
     }
 

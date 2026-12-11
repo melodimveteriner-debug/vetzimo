@@ -105,6 +105,7 @@ final class HomeCareTriage
         if (($details['comfort'] ?? '') === 'pain') $raise(1, 'pain_seen');
         if (in_array($details['wound'] ?? '', ['discharge', 'open'], true)) $raise(($details['wound'] ?? '') === 'open' ? 2 : 1, 'wound_'.$details['wound']);
         if (isset($details['temperature'])) { $t = (float)$details['temperature']; if ($t >= 40.5 || $t < 37.0) $raise(2, 'temp_critical'); elseif ($t >= 39.5) $raise(1, 'temp_high'); }
+        if (isset($details['breathing'])) { $b = (int)$details['breathing']; if ($b >= 40) $raise(2, 'srr_critical'); elseif ($b > 30) $raise(1, 'srr_high'); }
         if ($observation === 'contact') $raise(1, 'contact');
         if (($details['medication'] ?? '') === 'missed' && !in_array('med_missed', $reasons, true)) $reasons[] = 'med_missed';
         $urgent = $p['urgent'];

@@ -411,7 +411,7 @@ try {
             default => '/identity.html',
         });
         if (!is_readable($file)) throw new RuntimeException('VetZimo arayüz dosyaları eksik.', 503);
-        header("Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; frame-src 'self' https://www.paytr.com; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+        header("Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; frame-src 'self' https://www.paytr.com; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
         header('Content-Type: text/html; charset=utf-8');
         // Yüklü uygulamalar (Android/iOS/masaüstü/PWA) sürüm etiketi aynı kalıp içeriği değişen dosyaları "değişmez" önbellekte
         // tutabiliyor; bu beyaz ekrana yol açar. Her cihaz dönem değişince bir kez HTTP önbelleğini temizler.

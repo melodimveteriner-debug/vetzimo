@@ -1,5 +1,5 @@
 import {uiText,uiLanguage,uiLabel,mountLanguageSelect} from "./ui-locale.js?v=20261123-r64";
-import {mountHomeCare} from "./homecare.js?v=20261201-r74";
+import {mountHomeCare} from "./homecare.js?v=20261211-r75";
 import {healthEvents,mountHealthTimeline} from "./health-timeline.js";
 import {petPortrait} from "./pet-portrait.js";
 import {loadAppearance} from "./theme.js?v=2";
@@ -1275,6 +1275,7 @@ async function mountCareCoach({panel,scope}) {
         const input=el("input","",{type:"number",step:"any",inputMode:"decimal",name:param.key});
         label.append(el("span",param.label+(param.unit&&!/^\d+-\d+$/.test(param.unit)?" ("+param.unit+")":"")),input);
         form.append(label);
+        if (param.key==="rr"||/nefes\/dk/.test(param.unit||"")) import("./breath-counter.js?v=1").then(({attachBreathButton})=>attachBreathButton(input,{pet:plan.patientName||""})).catch(()=>{/* sayaç yüklenemezse elle girilir */});
       }
       const note=el("textarea","",{name:"note",rows:2,maxLength:1000});
       const noteLabel=el("label","",{className:"care-input care-note"});noteLabel.append(el("span",uiLabel("Not (isteğe bağlı)")),note);
