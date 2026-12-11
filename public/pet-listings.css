@@ -153,3 +153,15 @@
 /* Hasta detayı mini kutusu */
 .pl-mini{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .pl-media.is-click,.pl-mate-media.is-click{cursor:pointer}
+/* İlan Oluştur: tür seçimi */
+.pl-dialog.pl-pick{width:min(520px,calc(100vw - 24px));max-width:min(520px,calc(100vw - 24px));height:fit-content;max-height:calc(100dvh - 24px);border-radius:22px;margin:auto}
+.pl-pick-lead{margin:-6px 0 0;color:var(--pl-muted)}
+.pl-pick-list{display:grid;gap:10px}
+/* Hasta sahibi portalı ve klinik temalarının genel düğme degradesi bu kartlara uygulanmaz. */
+.pl-pick-opt{display:flex;align-items:center;gap:14px;width:100%;min-height:0;text-align:left;border:2px solid var(--pl-line)!important;border-radius:18px!important;padding:14px 16px!important;background:var(--pl-paper)!important;color:var(--pl-ink)!important;box-shadow:none!important;font:inherit;font-weight:400;cursor:pointer;transition:border-color .15s,background .15s,transform .15s}
+.pl-pick-opt:hover,.pl-pick-opt:focus-visible{border-color:var(--c)!important;background:color-mix(in srgb,var(--c) 9%,var(--pl-paper))!important;transform:translateY(-1px);outline:none}
+.pl-pick-i{flex:none;display:grid;place-items:center;width:52px;height:52px;border-radius:16px;font-size:1.7rem;background:color-mix(in srgb,var(--c) 14%,transparent)}
+.pl-pick-t{display:grid;gap:2px;min-width:0;flex:1}
+.pl-pick-t b{font-size:1.05rem;color:var(--c)}
+.pl-pick-t small{color:var(--pl-muted,#64748b);font-size:.85rem}
+.pl-pick-go{font-size:1.6rem;color:var(--c);line-height:1}

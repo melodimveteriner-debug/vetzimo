@@ -1680,3 +1680,6 @@ td.dealer-message-body{min-width:16em;max-width:28em;font-size:.88rem}td.dealer-
 .consent-pay label span{white-space:nowrap}
 .vz-dup-note{display:block;margin-top:4px;font-size:12px;font-weight:650;color:#b3261e;line-height:1.35}
 input[data-dup]{border-color:#b3261e!important;box-shadow:0 0 0 3px rgba(179,38,30,.15)!important}
+/* Hasta sayfası: İlan Oluştur */
+.vz-listing-btn{background:linear-gradient(135deg,#ec4899,#f97316)!important;color:#fff!important;border-color:transparent!important;font-weight:700}
+.vz-listing-btn:hover{filter:brightness(1.06)}

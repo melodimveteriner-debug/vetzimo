@@ -534,7 +534,7 @@ const ownerIcon=(name,size=20)=>`<svg aria-hidden="true" width="${size}" height=
 
 async function portal() {
   const [data,session]=await Promise.all([api("portal"),api("session")]);
-  if (!document.querySelector('link[href^="/owner-portal.css"]')) document.head.append(Object.assign(document.createElement("link"),{rel:"stylesheet",href:"/owner-portal.css?v=7"}));
+  if (!document.querySelector('link[href^="/owner-portal.css"]')) document.head.append(Object.assign(document.createElement("link"),{rel:"stylesheet",href:"/owner-portal.css?v=8"}));
   document.documentElement.classList.add("owner-portal-page");
   const hour=new Date().getHours();
   const firstName=String(data.name||"").trim().split(/\s+/)[0]||data.name;
@@ -585,7 +585,7 @@ async function portal() {
   document.addEventListener("keydown",event=>{if (event.key==="Escape"&&document.documentElement.classList.contains("op-drawer-open")) {setDrawer(false);menuButton.focus();}});
   view.append(hero,menuBar,toolbar,backdrop,content);
   const panels=new Map();
-  let visitFrame, listingsLoad=null;
+  let visitFrame, listingsLoad=null, listingsReady=null;
   function panel(key,label) {
     if (panels.has(key)) return panels.get(key).body;
     const body=el("div","",{className:"owner-panel",id:"owner-"+key});
@@ -603,7 +603,7 @@ async function portal() {
   }
   function show(key) {
     if (key==="visit"&&visitFrame&&!visitFrame.hasAttribute("src")) visitFrame.src=visitFrame.dataset.src;
-    if (key==="listings"&&listingsLoad) { const go=listingsLoad; listingsLoad=null; go(); }
+    if (key==="listings"&&listingsLoad) { const go=listingsLoad; listingsLoad=null; listingsReady=go(); }
     for (const [id,{button,body}] of panels) {
       body.hidden=id!==key;
       if (id===key) { button.setAttribute("aria-current","page"); menuTitle.textContent=button.textContent; button.scrollIntoView?.({block:"nearest",inline:"center",behavior:"smooth"}); }
@@ -659,6 +659,8 @@ async function portal() {
   const ageText=birth=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(birth||""))return"";const b=new Date(birth+"T12:00:00"),n=new Date();let m=(n.getFullYear()-b.getFullYear())*12+n.getMonth()-b.getMonth();if(n.getDate()<b.getDate())m--;if(m<0)return"";return m<12?m+" "+uiLabel("aylık"):Math.floor(m/12)+" "+uiLabel("yaşında");};
   const nextVaccine=id=>(data.sections.vaccines?data.vaccines:[]).filter(v=>v.patient===id&&v.status!=="done").sort((a,b)=>String(a.scheduledAt).localeCompare(String(b.scheduledAt)))[0];
   const petGrid=el("div","",{className:"portal-pet-grid"});
+  // İlan formu için aşı durumu: geciken aşı varsa "eksik", yapılmış aşı varsa "tam", hiç kayıt yoksa belirtilmez.
+  const listingPet=row=>{const vs=(data.vaccines||[]).filter(v=>v.patient===row.id);return {...row,vaccinated:vs.some(v=>v.status==="late")?false:vs.some(v=>v.status==="done")?true:null};};
   for (const row of data.pets) {
     const portrait=petPortrait(row), card=el("article","",{className:"portal-pet op-pet"});
     card.dataset.species=row.species||"";
@@ -674,6 +676,15 @@ async function portal() {
     else if (data.sections.vaccines) { const ok=el("span","",{className:"op-chip is-ok"}); ok.append("✓ ",el("span",uiLabel("Aşıları güncel"))); chips.append(ok); }
     if (chips.children.length) label.append(chips);
     if (portrait?.sample) label.append(el("small",uiLabel("Temsili görsel"),{className:"op-sample"}));
+    // İlan Oluştur: tür seçimi (eş arıyor, kayıp, yuva arıyor) → bu dostun bilgileriyle dolu ilan formu.
+    if (session.scopeId) {
+      const ad=el("button","📢 "+uiLabel("İlan Oluştur"),{type:"button",className:"op-listing-btn"});
+      ad.addEventListener("click",()=>{
+        show("listings");
+        (listingsReady||Promise.resolve(null)).then(api=>api?.create({choose:true,patient:listingPet(row)})).catch(()=>{});
+      });
+      label.append(ad);
+    }
     card.append(label);
     petGrid.append(card);
   }
@@ -701,8 +712,8 @@ async function portal() {
   if (session.scopeId) {
     const host=panel("listings","İlanlar");
     host.append(el("p",uiLabel("Yükleniyor…"),{className:"op-loading"}));
-    listingsLoad=()=>import("./pet-listings.js?v=1").then(m=>m.mountListings(host,{mode:"owner",tr:uiLabel,pets:data.pets||[],
-      defaults:{contactName:data.name||""},
+    listingsLoad=()=>import("./pet-listings.js?v=2").then(m=>m.mountListings(host,{mode:"owner",tr:uiLabel,pets:(data.pets||[]).map(listingPet),
+      defaults:{contactName:data.name||"",contactPhone:data.contact?.phone||"",city:data.contact?.city||"",district:data.contact?.district||""},
       fetch:(url,init={})=>{const h=new Headers(init.headers);h.set("X-VeTNet-Scope",session.scopeId);return fetch(url,{credentials:"same-origin",...init,headers:h});},
       toast:msg=>{const t=el("div",msg,{className:"op-toast",role:"status"});document.body.append(t);setTimeout(()=>t.remove(),3200);}}))
       .catch(()=>{host.textContent=uiLabel("İlanlar yüklenemedi.");});

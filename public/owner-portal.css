@@ -156,3 +156,7 @@ button.op-stat{cursor:pointer}button.op-stat:hover{transform:translateY(-3px);bo
 /* İlanlar sekmesi: bildirim balonu */
 .op-toast{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9999;max-width:min(92vw,420px);padding:11px 16px;border-radius:14px;background:var(--op-ink,#1b1640);color:var(--op-paper,#fff);font-weight:600;font-size:.9rem;box-shadow:0 14px 30px -12px rgba(0,0,0,.5)}
 .owner-portal-page #owner-listings{min-width:0}
+/* Dost kartında İlan Oluştur */
+.op-listing-btn{position:relative;z-index:1;margin-top:10px;display:inline-flex;align-items:center;gap:6px;border:0;border-radius:999px;padding:8px 14px;font:inherit;font-size:.84rem;font-weight:700;color:#fff;background:linear-gradient(135deg,var(--op-a),var(--op-b));cursor:pointer;box-shadow:0 6px 16px -8px var(--op-a)}
+.op-listing-btn:hover{filter:brightness(1.06)}
+.op-listing-btn:focus-visible{outline:2px solid var(--op-a);outline-offset:2px}

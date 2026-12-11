@@ -831,9 +831,12 @@ final class IdentityApi
         $branch=ClinicAccess::branch($state,$actor['branch_id']);
         $dataBranch=($branch->sharedWith ?? '') ?: $branch->id;
         $pets=[]; $ids=[];
+        // İlan formunu hazır doldurmak için hasta sahibinin kendi iletişim bilgisi (yalnız kendisine döner).
+        $contact=['phone'=>'','city'=>'','district'=>''];
+        foreach($state->clients ?? [] as $c) if(($c->id ?? '')===$actor['customer_id']) { $contact=['phone'=>(string)($c->phone ?? ''),'city'=>(string)($c->city ?? ''),'district'=>(string)($c->district ?? '')]; break; }
         // Vefat eden veya birleştirilen hasta sahibine gösterilmez (klinik tüm kayıtları görmeye devam eder).
         foreach($state->patients as $pet) if($pet->branch===$dataBranch && ($pet->owner===$actor['customer_id'] || isset($shared[$pet->id])) && !PatientIdentity::hiddenFromOwner($pet) && !in_array($pet->id,$ids,true)) {
-            $pets[]=array_intersect_key((array)$pet,array_flip(['id','name','species','breed','birth','photo','sex']))+($pet->owner!==$actor['customer_id']?['accessRole'=>$shared[$pet->id]]:[]); $ids[]=$pet->id;
+            $pets[]=array_intersect_key((array)$pet,array_flip(['id','name','species','breed','birth','photo','sex','color','neutered']))+($pet->owner!==$actor['customer_id']?['accessRole'=>$shared[$pet->id]]:[]); $ids[]=$pet->id;
         }
         $modules=ClinicAccess::modules($actor);
         $sections=[]; foreach(ClinicAccess::CUSTOMER_SECTIONS as $key) $sections[$key]=($modules->$key ?? 'none')==='read';
@@ -896,6 +899,6 @@ final class IdentityApi
                 }
             }
         }
-        return ['homeCare'=>$sections['homeCare'],'exams'=>array_values($exams),'balanceCents'=>$sections['balance']?$balanceCents:null,'name'=>$actor['name'],'clinic'=>['partner'=>$partner['name'],'branch'=>$branch->name,'phone'=>$branch->phone ?? $partner['phone']], 'pets'=>$pets,'vaccines'=>$vaccines,'appointments'=>$appointments,'shared'=>$shared,'sections'=>$sections];
+        return ['homeCare'=>$sections['homeCare'],'exams'=>array_values($exams),'balanceCents'=>$sections['balance']?$balanceCents:null,'name'=>$actor['name'],'clinic'=>['partner'=>$partner['name'],'branch'=>$branch->name,'phone'=>$branch->phone ?? $partner['phone']], 'pets'=>$pets,'contact'=>$contact,'vaccines'=>$vaccines,'appointments'=>$appointments,'shared'=>$shared,'sections'=>$sections];
     }
 }

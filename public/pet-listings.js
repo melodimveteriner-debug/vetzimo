@@ -34,9 +34,42 @@ export function ageOf(birth, tr = s => s) {
   return m < 12 ? m + " " + tr("aylık") : Math.floor(m / 12) + " " + tr("yaşında");
 }
 
+/** Hasta kaydındaki kısırlık değeri: "Evet"/"Hayır"/true/false/1/0 → "1" | "0" | "" */
+export function neuteredOf(raw) {
+  if (raw === true || raw === 1) return "1";
+  if (raw === false || raw === 0) return "0";
+  const s = String(raw ?? "").trim().toLocaleLowerCase("tr");
+  if (/^(evet|yes|1|true|kısır|kisir)$/.test(s)) return "1";
+  if (/^(hayır|hayir|no|0|false)$/.test(s)) return "0";
+  return "";
+}
+/** İlan türüne göre hazır açıklama taslağı (kullanıcı değiştirebilir). */
+export function draftBody(kind, pet, tr = s => s) {
+  if (!pet) return "";
+  const n = String(pet.name || "").trim() || tr("Dostumuz");
+  const facts = [pet.breed, ageOf(pet.birth, tr), pet.color].map(x => String(x || "").trim()).filter(Boolean).join(", ");
+  const about = facts ? " (" + facts + ")" : "";
+  if (kind === "mate") return n + about + " " + tr("için sağlıklı, aşıları tam ve uyumlu bir eş arıyoruz. Ayrıntılar için iletişime geçebilirsiniz.");
+  if (kind === "lost") return n + about + " " + tr("kayboldu. Görenlerin veya bilgisi olanların lütfen bizimle iletişime geçmesini rica ediyoruz.");
+  if (kind === "found") return n + about + " " + tr("bulundu. Sahibinin veya tanıyanların bizimle iletişime geçmesini rica ediyoruz.");
+  return n + about + " " + tr("için sevgi dolu, sorumlu ve kalıcı bir yuva arıyoruz. Ayrıntılar için iletişime geçebilirsiniz.");
+}
+
+/** Hasta kaydındaki fotoğraf (data URL) ilan kapağına uygunsa döner; değilse "". */
+function petCover(pet) {
+  const u = typeof pet?.photo === "string" ? pet.photo : "";
+  if (!/^data:image\/(jpeg|png|webp);base64,/.test(u) || u.length > 6e6) return Promise.resolve("");
+  return new Promise(ok => {
+    const i = new Image();
+    i.onload = () => ok(i.naturalWidth >= 160 && i.naturalHeight >= 160 ? u : "");
+    i.onerror = () => ok("");
+    i.src = u;
+  });
+}
+
 function ensureCss() {
   if (document.getElementById("pl-css")) return;
-  document.head.append(Object.assign(document.createElement("link"), {id: "pl-css", rel: "stylesheet", href: "/pet-listings.css?v=1"}));
+  document.head.append(Object.assign(document.createElement("link"), {id: "pl-css", rel: "stylesheet", href: "/pet-listings.css?v=3"}));
 }
 
 async function shrink(file) {
@@ -315,6 +348,36 @@ export function mountListings(host, o) {
     d.showModal();
   }
 
+  /** İlan Oluştur: önce tür seçilir (eş arıyor, kayıp, yuva arıyor), sonra form hastanın bilgileriyle dolu açılır. */
+  function pickKind(preset) {
+    const d = dialog();
+    d.classList.add("pl-pick");
+    const pet = preset.patient || null;
+    const box = el("div", "", {className: "pl-view"});
+    d.append(box);
+    box.append(head(d, tr("İlan Oluştur")));
+    box.append(el("p", pet?.name ? pet.name + " · " + tr("Hangi ilanı oluşturmak istiyorsunuz?") : tr("Hangi ilanı oluşturmak istiyorsunuz?"), {className: "pl-pick-lead"}));
+    const list = el("div", "", {className: "pl-pick-list"});
+    const opts = [
+      ["mate", "Eş arıyor", "Çiftleştirme için uygun bir eş bulun."],
+      ["lost", "Kayıp", "Kaybolan dostunuzu hızla duyurun."],
+      ["adopt", "Yuva arıyor", "Sahiplendirme için sevgi dolu bir yuva bulun."],
+    ];
+    for (const [id, label, hint] of opts) {
+      const k = KIND[id];
+      const b = el("button", "", {type: "button", className: "pl-pick-opt"});
+      b.dataset.kind = id; b.style.setProperty("--c", k.color);
+      const t = el("span", "", {className: "pl-pick-t"});
+      t.append(el("b", tr(label)), el("small", tr(hint)));
+      b.append(el("span", k.icon, {className: "pl-pick-i", "aria-hidden": "true"}), t, el("span", "›", {className: "pl-pick-go", "aria-hidden": "true"}));
+      b.addEventListener("click", () => { d.close(); openForm(null, {...preset, kind: id, choose: false}); });
+      list.append(b);
+    }
+    box.append(list);
+    d.showModal();
+    list.querySelector("button")?.focus();
+  }
+
   /** Yeni ilan / düzenleme. preset: {kind, patient:{id,name,species,breed,sex,birth,color}} */
   function openForm(item, preset) {
     const d = dialog();
@@ -322,6 +385,7 @@ export function mountListings(host, o) {
     f.append(head(d, tr(item ? "İlanı düzenle" : "Yeni ilan ver")));
     const val = item || {};
     const pet = preset.patient || null;
+    let curPet = pet;
     // İlan türü
     f.append(el("p", tr("İlan türü"), {className: "pl-sec"}));
     const kinds = el("div", "", {className: "pl-kinds", role: "radiogroup"});
@@ -340,6 +404,7 @@ export function mountListings(host, o) {
       w.append(el("span", tr("Hangi dostunuz için?")));
       petSel = el("select", "", {name: "patient"});
       petSel.append(new Option(tr("Sahipsiz / listede olmayan bir hayvan"), ""), ...pets.map(p => new Option(p.name + (p.species ? " · " + tr(p.species) : ""), p.id)));
+      if (pet?.id && pets.some(p => p.id === pet.id)) petSel.value = pet.id;
       w.append(petSel);
       f.append(w);
     }
@@ -373,14 +438,14 @@ export function mountListings(host, o) {
     const age = field("age", "Yaş", {max: 40, placeholder: "ör. 2 yaşında, 4 aylık", value: val.age ?? ageOf(pet?.birth, tr)});
     const color = field("color", "Renk / belirgin işaret", {max: 60, value: val.color ?? pet?.color ?? ""});
     const yn = v => v === true ? "1" : v === false ? "0" : "";
-    const neut = field("neutered", "Kısırlaştırma", {type: "select", options: [["", "Belirtilmedi"], ["1", "Kısır"], ["0", "Kısır değil"]], value: yn(val.neutered)});
-    const vacc = field("vaccinated", "Aşılar", {type: "select", options: [["", "Belirtilmedi"], ["1", "Aşıları tam"], ["0", "Aşıları eksik"]], value: yn(val.vaccinated)});
+    const neut = field("neutered", "Kısırlaştırma", {type: "select", options: [["", "Belirtilmedi"], ["1", "Kısır"], ["0", "Kısır değil"]], value: item ? yn(val.neutered) : neuteredOf(pet?.neutered)});
+    const vacc = field("vaccinated", "Aşılar", {type: "select", options: [["", "Belirtilmedi"], ["1", "Aşıları tam"], ["0", "Aşıları eksik"]], value: item ? yn(val.vaccinated) : yn(pet?.vaccinated)});
     const place = field("place", "Kaybolduğu / bulunduğu yer", {max: 160, wide: true, placeholder: "ör. Moda sahili, park girişi", value: val.place || ""});
     const event = field("eventDate", "Tarih", {type: "date", value: val.eventDate || ""});
     event.input.max = new Date().toISOString().slice(0, 10);
     const reward = field("reward", "Ödül (isteğe bağlı)", {max: 80, value: val.reward || ""});
     const title = field("title", "Başlık", {max: 120, wide: true, placeholder: "Boş bırakırsanız otomatik oluşturulur", value: val.title || ""});
-    const body = field("body", "Açıklama", {type: "textarea", wide: true, hint: "Karakteri, sağlık durumu, alışkanlıkları, aradığınız yuva veya eş… (en az 15 karakter)", value: val.body || ""});
+    const body = field("body", "Açıklama", {type: "textarea", wide: true, hint: "Karakteri, sağlık durumu, alışkanlıkları, aradığınız yuva veya eş… (en az 15 karakter)", value: val.body || draftBody(preset.kind || "adopt", pet, tr)});
     const city = field("city", "İl", {max: 60, value: val.city ?? o.defaults?.city ?? ""});
     const district = field("district", "İlçe", {max: 60, value: val.district ?? o.defaults?.district ?? ""});
     const cname = field("contactName", "İletişim kişisi", {max: 80, value: val.contactName ?? o.defaults?.contactName ?? ""});
@@ -397,6 +462,12 @@ export function mountListings(host, o) {
     // Fotoğraflar (en fazla 4; ilk fotoğraf kapak)
     f.append(el("p", tr("Fotoğraflar (en fazla 4)"), {className: "pl-sec"}));
     const photos = (val.photos || []).map(p => ({id: p.id, src: p.url}));
+    // Hasta fotoğrafı kapak olarak eklenir (çok küçükse sunucu reddedeceği için atlanır).
+    const setPetPhoto = p => {
+      const i = photos.findIndex(x => x.fromPet); if (i >= 0) photos.splice(i, 1);
+      drawPhotos();
+      return petCover(p).then(u => { if (u && p === curPet && photos.length < 4 && !photos.some(x => x.fromPet)) { photos.unshift({data: u, src: u, fromPet: true}); drawPhotos(); } });
+    };
     const ph = el("div", "", {className: "pl-photos"});
     const file = el("input", "", {type: "file", accept: "image/jpeg,image/png,image/webp", multiple: true, hidden: true});
     const drawPhotos = () => {
@@ -455,7 +526,13 @@ export function mountListings(host, o) {
       sex.w.querySelector("span").textContent = tr(kind === "mate" ? "Cinsiyet (zorunlu)" : "Cinsiyet");
       neut.w.hidden = kind === "lost" || kind === "found";
     };
-    f.addEventListener("change", e => { if (e.target.name === "kind" || e.target.name === "species") sync(); });
+    // Açıklama hâlâ otomatik taslaksa, tür değişince taslak da değişir (kullanıcı yazdıysa dokunulmaz).
+    let autoBody = item ? "" : body.input.value;
+    const redraft = () => {
+      if (item || body.input.value !== autoBody) return;
+      body.input.value = autoBody = draftBody(f.querySelector("input[name=kind]:checked")?.value, curPet, tr);
+    };
+    f.addEventListener("change", e => { if (e.target.name === "kind" || e.target.name === "species") sync(); if (e.target.name === "kind") redraft(); });
     petSel?.addEventListener("change", () => {
       const p = pets.find(x => x.id === petSel.value);
       if (!p) return;
@@ -464,9 +541,12 @@ export function mountListings(host, o) {
       if (sp === "other") note.input.value = p.species || "";
       name.input.value = p.name || ""; breed.input.value = p.breed || ""; sex.input.value = sexOf(p.sex);
       age.input.value = ageOf(p.birth, tr); if (p.color) color.input.value = p.color;
+      neut.input.value = neuteredOf(p.neutered); vacc.input.value = yn(p.vaccinated);
+      curPet = p; setPetPhoto(p); redraft();
       sync();
     });
     sync();
+    if (!item && pet) setPetPhoto(pet);
 
     f.addEventListener("submit", async e => {
       e.preventDefault();
@@ -502,6 +582,7 @@ export function mountListings(host, o) {
   }
 
   renderTabs();
-  load().then(() => { if (o.preset && st.data?.canCreate) openForm(null, o.preset); });
-  return {reload: load, create: preset => openForm(null, preset || {})};
+  const create = preset => { preset = preset || {}; return preset.choose ? pickKind(preset) : openForm(null, preset); };
+  load().then(() => { if (o.preset && st.data?.canCreate) create(o.preset); });
+  return {reload: load, create};
 }
