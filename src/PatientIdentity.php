@@ -92,7 +92,9 @@ final class PatientIdentity
     public static function message(string $collection, string $field, object $other): string
     {
         $who = trim((string)($other->name ?? '')) ?: 'başka bir kayıt';
-        if (trim((string)($other->protocol ?? '')) !== '') $who .= ' (' . trim((string)$other->protocol) . ')';
+        $protocol = trim((string)($other->protocol ?? ''));
+        // Kısa protokol numarası gösterilir; aktarımdan kalan uzun kimlik (HS-<uuid>) kullanıcıya anlamsızdır.
+        if ($protocol !== '' && mb_strlen($protocol) <= 20) $who .= ' (' . $protocol . ')';
         return str_replace('{0}', $who, self::UNIQUE[$collection][$field][1]);
     }
 
