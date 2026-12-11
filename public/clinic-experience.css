@@ -1892,3 +1892,14 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 .vz-sales-mini td{vertical-align:middle}
 .vz-sales-mini td:nth-child(5){white-space:nowrap}
 .vz-sales-mini td:nth-child(5) .button{margin-left:8px}
+/* Barkodlu satış */
+.vz-scan-tools{display:inline-flex;gap:6px;flex-wrap:wrap}@media (max-width:700px){.billing .sl-search .vz-scan-tools{grid-column:1/-1;display:flex}.vz-scan-tools .button{flex:1 1 0;justify-content:center}}
+.vz-scan-btn[aria-pressed="true"]{background:linear-gradient(135deg,#16a34a,#0ea5a4)!important;color:#fff!important;border-color:transparent!important}
+.sl-search.vz-scan-live #saleBarcode{outline:2px solid #16a34a;outline-offset:1px;background-image:repeating-linear-gradient(90deg,rgba(22,163,74,.08) 0 2px,transparent 2px 5px)}
+.vz-bc-miss{grid-column:1/-1;flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px;padding:8px 10px;border-radius:10px;background:rgba(245,158,11,.12);color:inherit}
+.vz-bc-miss input{min-width:min(260px,100%);flex:1}
+@media (pointer:coarse){.vz-cam-btn{order:-1;font-weight:700}}
+.vz-q-scan{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0 8px}
+.vz-q-scan input{flex:1;min-width:min(240px,100%)}
+.vz-q-scan small{flex-basis:100%;min-height:1em;color:var(--muted,#667)}
+.vz-bc-cam{margin-top:6px}

@@ -380,6 +380,7 @@ final class Livestock
             if (($pr->branch ?? '') !== $branch || ($pr->status ?? '') === 'Pasif') continue;
             $tracked = ($pr->category ?? '') !== 'Hizmet' && ($pr->track ?? '') !== 'Hayır';
             $out[] = ['id' => $pr->id, 'name' => (string)$pr->name, 'unit' => (string)($pr->unit ?? ''), 'category' => (string)($pr->category ?? ''),
+                'barcode' => (string)($pr->barcode ?? ''), 'sku' => (string)($pr->sku ?? ''),
                 'tracked' => $tracked, 'stock' => (int)($pr->stock ?? 0), 'lots' => $lots[$pr->id] ?? [], 'rules' => $rules[$pr->id] ?? []];
         }
         usort($out, static fn($x, $y) => strcmp($x['name'], $y['name']));

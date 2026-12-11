@@ -640,3 +640,6 @@ a.lv-kpi:hover,a.lv-kpi:focus-visible{transform:translateY(-3px);box-shadow:0 14
 @media (max-width:560px){.hz-groups{grid-template-columns:1fr 1fr;gap:6px}.hz-grp-btn{padding:9px 10px;gap:7px;min-height:52px}.hz-grp-btn b{font-size:.82rem;white-space:normal}.hz-grp:last-child{grid-column:1/-1}}
 @media (prefers-reduced-motion:reduce){.hz-menu,.hz-chev{animation:none!important;transition:none!important}}
 .hz-menu::before{content:"";position:absolute;left:0;right:0;top:-9px;height:9px}
+.lv-scan{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0 8px}
+.lv-scan input{flex:1;min-width:min(220px,100%)}
+.lv-scan small{flex-basis:100%;min-height:1em;opacity:.8}
