@@ -712,7 +712,7 @@ async function portal() {
   if (session.scopeId) {
     const host=panel("listings","İlanlar");
     host.append(el("p",uiLabel("Yükleniyor…"),{className:"op-loading"}));
-    listingsLoad=()=>import("./pet-listings.js?v=2").then(m=>m.mountListings(host,{mode:"owner",tr:uiLabel,pets:(data.pets||[]).map(listingPet),
+    listingsLoad=()=>import("./pet-listings.js?v=3").then(m=>m.mountListings(host,{mode:"owner",tr:uiLabel,pets:(data.pets||[]).map(listingPet),
       defaults:{contactName:data.name||"",contactPhone:data.contact?.phone||"",city:data.contact?.city||"",district:data.contact?.district||""},
       fetch:(url,init={})=>{const h=new Headers(init.headers);h.set("X-VeTNet-Scope",session.scopeId);return fetch(url,{credentials:"same-origin",...init,headers:h});},
       toast:msg=>{const t=el("div",msg,{className:"op-toast",role:"status"});document.body.append(t);setTimeout(()=>t.remove(),3200);}}))

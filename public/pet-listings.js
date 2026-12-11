@@ -75,16 +75,17 @@ function ensureCss() {
 async function shrink(file) {
   if (!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error("Fotoğraf JPG, PNG veya WEBP olmalı.");
   if (file.size > 25e6) throw new Error("Fotoğraf çok büyük; daha küçük bir fotoğraf seçin.");
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("Fotoğraf okunamadı.")); i.src = url; });
+  // blob: adresi uygulamanın güvenlik politikasında (img-src 'self' data:) engelli; dosya data: olarak okunur.
+  const url = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error("Fotoğraf okunamadı.")); r.readAsDataURL(file); });
+  {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("Fotoğraf okunamadı. JPG, PNG veya WEBP seçin.")); i.src = url; });
     const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
     if (img.naturalWidth < 160 || img.naturalHeight < 160) throw new Error("Fotoğraf geçersiz veya çok küçük.");
     const c = document.createElement("canvas");
     c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
     const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
     return c.toDataURL("image/jpeg", .86);
-  } finally { URL.revokeObjectURL(url); }
+  }
 }
 
 /**
