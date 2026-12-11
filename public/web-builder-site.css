@@ -303,3 +303,45 @@ footer>.site-platform-credit{justify-content:flex-end;margin-top:15px;padding-to
 @keyframes visitLocPulse{50%{box-shadow:0 0 0 9px rgba(255,122,24,.04)}}
 @media(prefers-reduced-motion:reduce){.visit-locate-box{animation:none}}
 @media(max-width:660px){.visit-locate-btn{justify-self:stretch;justify-content:center}}
+/* Hayvan ilanları (VetZimo'dan yayın izinli ilanlar): tür çerçeveleri, çiftleştirmede renk geçişli kalp (erkek mavi, dişi pembe). */
+.listing-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:20px;margin-top:16px}
+.listing-card{--k:var(--accent);border-radius:20px;padding:3px;background:linear-gradient(140deg,var(--k),color-mix(in srgb,var(--k) 40%,#fff));box-shadow:0 12px 28px -18px color-mix(in srgb,var(--k) 85%,transparent);min-width:0}
+.listing-card[data-kind=adopt]{--k:#0f9d6b}.listing-card[data-kind=lost]{--k:#e0342b}.listing-card[data-kind=found]{--k:#1f7ae0}
+.listing-card[data-kind=mate][data-sex=male]{--k:#2563eb;background:linear-gradient(140deg,#2563eb,#22d3ee)}
+.listing-card[data-kind=mate][data-sex=female]{--k:#ec4899;background:linear-gradient(140deg,#ec4899,#fb7185)}
+.listing-in{position:relative;height:100%;display:flex;flex-direction:column;border-radius:17px;overflow:hidden;background:var(--paper);color:var(--ink)}
+.listing-card[data-kind=lost] .listing-in{background:repeating-linear-gradient(-45deg,transparent 0 14px,rgba(224,52,43,.04) 14px 28px),var(--paper)}
+.listing-lost{display:block;text-align:center;padding:5px;background:#e0342b;color:#fff;font-weight:900;letter-spacing:.24em;font-size:.8rem}
+.listing-media{position:relative;aspect-ratio:4/3;background:var(--surface);display:grid;place-items:center}
+.listing-media img{width:100%;height:100%;object-fit:cover;display:block}
+.listing-noimg{font-size:3rem;opacity:.5}
+.listing-count{position:absolute;right:10px;bottom:10px;padding:3px 8px;border-radius:999px;background:rgba(10,8,30,.62);color:#fff;font-size:.72rem;font-weight:700}
+.listing-ribbon{position:absolute;left:10px;top:10px;padding:5px 11px;border-radius:999px;background:var(--k);color:#fff;font-size:.74rem;font-weight:800;box-shadow:0 6px 14px -6px rgba(0,0,0,.45)}
+.listing-card[data-kind=lost] .listing-ribbon{top:36px}
+.listing-mate{position:relative;padding:30px 0 6px;background:radial-gradient(120% 80% at 50% 0%,color-mix(in srgb,var(--k) 16%,transparent),transparent 70%)}
+.listing-heart{--m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 92'%3E%3Cpath d='M50 90C22 70 2 52 2 28 2 13 13 2 28 2c10 0 17 5 22 13C55 7 62 2 72 2c15 0 26 11 26 26 0 24-20 42-48 62z'/%3E%3C/svg%3E");
+  position:relative;width:min(72%,220px);aspect-ratio:1/.92;margin:0 auto;filter:drop-shadow(0 10px 18px color-mix(in srgb,var(--k) 55%,transparent))}
+.listing-heart::before{content:"";position:absolute;inset:0;background:linear-gradient(135deg,#2563eb,#22d3ee);-webkit-mask:var(--m) center/100% 100% no-repeat;mask:var(--m) center/100% 100% no-repeat;animation:listing-beat 2.8s ease-in-out infinite}
+.listing-heart[data-sex=female]::before{background:linear-gradient(135deg,#ec4899,#fb7185)}
+.listing-heart-photo{position:absolute;inset:7%;display:grid;place-items:center;background:var(--surface);-webkit-mask:var(--m) center/100% 100% no-repeat;mask:var(--m) center/100% 100% no-repeat}
+.listing-heart-photo img{width:100%;height:100%;object-fit:cover}
+.listing-sex{position:absolute;right:12px;top:10px;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:900;background:linear-gradient(135deg,#2563eb,#22d3ee)}
+.listing-sex[data-sex=female]{background:linear-gradient(135deg,#ec4899,#fb7185)}
+@keyframes listing-beat{0%,100%{transform:scale(1)}12%{transform:scale(1.045)}24%{transform:scale(1)}36%{transform:scale(1.03)}}
+@media (prefers-reduced-motion:reduce){.listing-heart::before{animation:none}}
+.listing-body{display:flex;flex-direction:column;gap:8px;padding:12px 14px 14px;flex:1}
+.listing-body h3{margin:0;font-size:1.02rem;line-height:1.3}
+.listing-tags{display:flex;flex-wrap:wrap;align-items:flex-start;gap:5px;margin:0}
+.listing-tags span{padding:3px 8px;border-radius:999px;background:var(--soft);color:var(--ink);font-size:.74rem;font-weight:600}
+.listing-body details summary{cursor:pointer;font-weight:700;color:var(--accent);font-size:.88rem}
+.listing-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px;margin:10px 0}
+.listing-facts div{padding:6px 8px;border-radius:10px;background:var(--surface)}
+.listing-facts dt{font-size:.68rem;opacity:.75;font-weight:700}.listing-facts dd{margin:0;font-size:.86rem;font-weight:600}
+.listing-text{margin:8px 0;font-size:.9rem}
+.listing-contact{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 0;font-size:.9rem}
+.listing-date{margin:auto 0 0;font-size:.74rem;opacity:.7}
+.listing-filters{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.listing-filters a{display:inline-flex;gap:6px;align-items:center;padding:7px 13px;border:1px solid var(--line);border-radius:999px;text-decoration:none;color:var(--ink);background:var(--paper);font-weight:600;font-size:.9rem}
+.listing-filters a[aria-current]{background:var(--accent);border-color:var(--accent);color:#fff}
+.listing-filters b{font-size:.74rem;opacity:.8}
+.listing-empty{padding:24px;border:1px dashed var(--line);border-radius:16px;text-align:center}

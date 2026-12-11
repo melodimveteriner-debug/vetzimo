@@ -155,6 +155,9 @@ final class PartnerIntake
                 'info' => [200, ['ok' => true] + $this->info($web, $booking, $visits, $site, $draft, $partner), []],
                 'slots' => [200, ['ok' => true] + $this->slots($booking, $site, $draft, $query), []],
                 'locations' => [200, ['ok' => true, 'items' => $this->locations($query)], []],
+                // Hayvan ilanları: bayinin tüm şubelerinden web yayın izni olan etkin ilanlar (dış site eşitler).
+                'listings' => [200, ['ok' => true] + (new PetListings($this->db, $this->config))->feed($partner, time(), (int)($query['page'] ?? 1)), []],
+                'listing-photo' => [200, ['ok' => true] + $this->listingPhoto($partner, (string)($query['id'] ?? '')), []],
                 default => throw new RuntimeException('Bulunamadı.', 404),
             };
         }
@@ -191,6 +194,14 @@ final class PartnerIntake
         if ($idemKey !== '') $this->db->prepare('UPDATE partner_intake_log SET status=200,response=? WHERE key_id=? AND idem=?')->execute([json_encode($result, JSON_UNESCAPED_UNICODE), $key, $idemKey]);
         if (random_int(1, 50) === 1) $this->db->prepare('DELETE FROM partner_intake_log WHERE created<?')->execute([time() - 14 * 86400]);
         return [200, $result, []];
+    }
+
+    /** Yayındaki ilan fotoğrafı (JPEG, ≤ ~360 KB) base64 olarak; yalnız bu bayinin etkin + yayın izinli ilanı. */
+    private function listingPhoto(string $partner, string $id): array
+    {
+        $found = (new PetListings($this->db, $this->config))->photo($id, null, time(), $partner);
+        if (!$found || !$found[1]) throw new RuntimeException('Fotoğraf bulunamadı.', 404);
+        return ['id' => $id, 'mime' => 'image/jpeg', 'sha256' => hash('sha256', $found[0]), 'data' => base64_encode($found[0])];
     }
 
     private static function pick(array $data, array $fields): array

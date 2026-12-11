@@ -30,6 +30,7 @@ fresh test_usage empty; run app-usage.php env VETNET_TEST_DSN='mysql:host=127.0.
 fresh test_reset empty; run password-reset.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_reset' php tests/password-reset.php
 fresh test_smail empty; run staff-mail.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_smail' php tests/staff-mail.php
 fresh test_family empty; run family-photos.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_family' php tests/family-photos.php
+fresh test_listings empty; run pet-listings.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_listings' VETNET_STORAGE="$(mktemp -d)" php tests/pet-listings.php
 fresh test_rtpl empty; run reminder-templates.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_rtpl' php tests/reminder-templates.php
 run agent-download.php php tests/agent-download.php
 fresh test_vc empty; run vaccine-continuation.php env VETNET_TEST_DSN='mysql:host=127.0.0.1;dbname=test_vc' php tests/vaccine-continuation.php

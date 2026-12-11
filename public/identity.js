@@ -528,12 +528,13 @@ const OWNER_ICONS={
   syringe:'<path d="M18 2l4 4M17 7l-9.5 9.5-3-3L14 4M15 5l4 4M7.5 16.5 3 21M10 11l2 2M12.5 8.5l2 2"/>',
   wallet:'<rect x="3" y="6" width="18" height="14" rx="2.5"/><path d="M3 10h18M16 15h2"/>',
   arrow:'<path d="M5 12h14M13 6l6 6-6 6"/>',
+  listings:'<path d="M12 20s-6.5-4-8.4-8A4.7 4.7 0 0 1 12 7.2 4.7 4.7 0 0 1 20.4 12C18.5 16 12 20 12 20z"/><path d="M3 4h4M17 4h4M12 2v2"/>',
 };
 const ownerIcon=(name,size=20)=>`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${OWNER_ICONS[name]||""}</svg>`;
 
 async function portal() {
   const [data,session]=await Promise.all([api("portal"),api("session")]);
-  if (!document.querySelector('link[href^="/owner-portal.css"]')) document.head.append(Object.assign(document.createElement("link"),{rel:"stylesheet",href:"/owner-portal.css?v=6"}));
+  if (!document.querySelector('link[href^="/owner-portal.css"]')) document.head.append(Object.assign(document.createElement("link"),{rel:"stylesheet",href:"/owner-portal.css?v=7"}));
   document.documentElement.classList.add("owner-portal-page");
   const hour=new Date().getHours();
   const firstName=String(data.name||"").trim().split(/\s+/)[0]||data.name;
@@ -584,7 +585,7 @@ async function portal() {
   document.addEventListener("keydown",event=>{if (event.key==="Escape"&&document.documentElement.classList.contains("op-drawer-open")) {setDrawer(false);menuButton.focus();}});
   view.append(hero,menuBar,toolbar,backdrop,content);
   const panels=new Map();
-  let visitFrame;
+  let visitFrame, listingsLoad=null;
   function panel(key,label) {
     if (panels.has(key)) return panels.get(key).body;
     const body=el("div","",{className:"owner-panel",id:"owner-"+key});
@@ -602,6 +603,7 @@ async function portal() {
   }
   function show(key) {
     if (key==="visit"&&visitFrame&&!visitFrame.hasAttribute("src")) visitFrame.src=visitFrame.dataset.src;
+    if (key==="listings"&&listingsLoad) { const go=listingsLoad; listingsLoad=null; go(); }
     for (const [id,{button,body}] of panels) {
       body.hidden=id!==key;
       if (id===key) { button.setAttribute("aria-current","page"); menuTitle.textContent=button.textContent; button.scrollIntoView?.({block:"nearest",inline:"center",behavior:"smooth"}); }
@@ -694,6 +696,16 @@ async function portal() {
         }
       }
     }).catch(()=>{});
+  }
+  // İlanlar: sahiplendirme, kayıp, bulundu, çiftleştirme; hasta sahipleri kendi aralarında ilan verir ve tüm ilanları görür.
+  if (session.scopeId) {
+    const host=panel("listings","İlanlar");
+    host.append(el("p",uiLabel("Yükleniyor…"),{className:"op-loading"}));
+    listingsLoad=()=>import("./pet-listings.js?v=1").then(m=>m.mountListings(host,{mode:"owner",tr:uiLabel,pets:data.pets||[],
+      defaults:{contactName:data.name||""},
+      fetch:(url,init={})=>{const h=new Headers(init.headers);h.set("X-VeTNet-Scope",session.scopeId);return fetch(url,{credentials:"same-origin",...init,headers:h});},
+      toast:msg=>{const t=el("div",msg,{className:"op-toast",role:"status"});document.body.append(t);setTimeout(()=>t.remove(),3200);}}))
+      .catch(()=>{host.textContent=uiLabel("İlanlar yüklenemedi.");});
   }
   if (session.scopeId) mountOwnerConsents({overview,panel,show,names,scope:session.scopeId,ownerName:data.name});
   if (session.scopeId) mountCareCoach({panel,scope:session.scopeId});
@@ -853,7 +865,7 @@ async function portal() {
   account.append(links);
   view.append(status);
   const result=new URLSearchParams(location.search).get("randevu");
-  const opened=params.get("bildirim");
+  const opened=params.get("bildirim")==="ilanlar"?"listings":params.get("bildirim");
   show(panels.has(opened)?opened:params.get("bolum")==="bildirimler"?"notifications":result&&panels.has("appointments")?"appointments":"overview");
   if (params.get("bolum")==="bildirimler") panels.get("notifications").button.click();
   if (opened) document.getElementById("owner-record-"+params.get("kayit"))?.scrollIntoView({block:"center"});

@@ -10,6 +10,59 @@ final class WebBuilderPublic
     public function __construct(private readonly WebBuilder $web,private readonly WebBooking $booking,private readonly array $config) {}
     /** Onaylı ve web sitesinde paylaşım izni olan aileler (FamilyPhotos::publicFamilies). */
     public array $families = [];
+    /** Web sitesinde yayın izni verilmiş etkin hayvan ilanları (PetListings::feed; bayinin tüm şubeleri). */
+    public array $listings = [];
+
+    private const LISTING_KINDS = ['adopt'=>['Yuva arıyor','🏡'],'lost'=>['Kayıp','🔎'],'found'=>['Bulundu','📍'],'mate'=>['Eş arıyor','💞']];
+    private const LISTING_ICONS = ['cat'=>'🐱','dog'=>'🐶','bird'=>'🐦','other'=>'🐾'];
+
+    /** İlan kartları: türe göre çerçeve; çiftleştirmede erkek mavi, dişi pembe renk geçişli kalp. */
+    private function listingCards(array $items,string $base): string
+    {
+        if (!$items) return '';
+        $html='<div class="listing-grid">';
+        foreach ($items as $it) {
+            [$label,$icon]=self::LISTING_KINDS[$it['kind']]??['İlan','🐾'];
+            $sex=in_array($it['sex'],['male','female'],true)?$it['sex']:'unknown';
+            $photo=$it['photos'][0]??null;
+            $img=$photo?'<img src="'.self::e($base.'/ilan-foto/'.$photo).'" alt="'.self::e($it['petName']?:$it['title']).'" loading="lazy" decoding="async">'
+                :'<span class="listing-noimg" aria-hidden="true">'.(self::LISTING_ICONS[$it['species']]??'🐾').'</span>';
+            $media=$it['kind']==='mate'
+                ?'<div class="listing-mate"><div class="listing-heart" data-sex="'.$sex.'"><div class="listing-heart-photo">'.$img.'</div></div><span class="listing-sex" data-sex="'.$sex.'">'.($sex==='male'?'♂':'♀').'</span></div>'
+                :'<div class="listing-media">'.$img.(count($it['photos'])>1?'<span class="listing-count">📷 '.count($it['photos']).'</span>':'').'</div>';
+            $tags=[(self::LISTING_ICONS[$it['species']]??'🐾').' '.$it['speciesLabel']];
+            if ($sex!=='unknown') $tags[]=($sex==='male'?'♂ Erkek':'♀ Dişi');
+            foreach (['breed','age'] as $k) if ($it[$k]!=='') $tags[]=$it[$k];
+            $where=trim($it['district'].($it['district']!==''&&$it['city']!==''?', ':'').$it['city']);
+            if ($where!=='') $tags[]='📍 '.$where;
+            if ($it['kind']==='lost' && $it['reward']!=='') $tags[]='🎁 '.$it['reward'];
+            $facts='';
+            foreach (['Adı'=>$it['petName'],'Renk / belirgin işaret'=>$it['color'],($it['kind']==='found'?'Bulunduğu yer':'Kaybolduğu yer')=>$it['place'],
+                'Tarih'=>$it['eventDate']?date('d.m.Y',strtotime($it['eventDate'].' 12:00:00')):'',
+                'Kısırlaştırma'=>$it['neutered']===null?'':($it['neutered']?'Kısır':'Kısır değil'),'Aşılar'=>$it['vaccinated']===null?'':($it['vaccinated']?'Aşıları tam':'Aşıları eksik'),
+                'Şube'=>$it['branchName']] as $k=>$v) if ($v!==null && $v!=='') $facts.='<div><dt>'.self::e($k).'</dt><dd>'.self::e($v).'</dd></div>';
+            $digits=preg_replace('/\D+/','',$it['contactPhone']);
+            $contact=$digits!==''
+                ?'<p class="listing-contact"><strong>'.self::e(trim($it['contactName'].' · '.$it['contactPhone'],' ·')).'</strong><a class="button" href="tel:'.self::e($digits).'">Ara</a></p>'
+                :'<p class="listing-contact">İletişim için kliniğimizi arayın.</p>';
+            $html.='<article class="listing-card" data-kind="'.self::e($it['kind']).'" data-sex="'.$sex.'" id="ilan-'.self::e(substr($it['id'],0,12)).'"><div class="listing-in">'.
+                ($it['kind']==='lost'?'<span class="listing-lost">KAYIP</span>':'').
+                $media.'<span class="listing-ribbon">'.$icon.' <span>'.self::e($label).'</span></span>'.
+                '<div class="listing-body"><h3>'.self::e($it['title']).'</h3><p class="listing-tags">'.implode('',array_map(static fn($t)=>'<span>'.self::e($t).'</span>',$tags)).'</p>'.
+                '<details><summary>Ayrıntılar ve iletişim</summary>'.($facts?'<dl class="listing-facts">'.$facts.'</dl>':'').
+                '<p class="listing-text">'.nl2br(self::e($it['body'])).'</p>'.$contact.'</details>'.
+                '<p class="listing-date">'.($it['byClinic']?'Klinik ilanı · ':'').date('d.m.Y',$it['createdAt']).'</p></div></div></article>';
+        }
+        return $html.'</div>';
+    }
+    private function listingFilters(string $base,string $kind): string
+    {
+        $counts=['adopt'=>0,'lost'=>0,'found'=>0,'mate'=>0];
+        foreach ($this->listings as $it) $counts[$it['kind']]=($counts[$it['kind']]??0)+1;
+        $html='<nav class="listing-filters" aria-label="İlan türü"><a href="'.self::href($base,'ilanlar').'"'.($kind===''?' aria-current="page"':'').'>Tümü <b>'.count($this->listings).'</b></a>';
+        foreach (self::LISTING_KINDS as $k=>[$label,$icon]) if ($counts[$k]) $html.='<a data-kind="'.$k.'" href="'.self::e($base.'/ilanlar?tur='.$k).'"'.($kind===$k?' aria-current="page"':'').'>'.$icon.' <span>'.self::e($label).'</span> <b>'.$counts[$k].'</b></a>';
+        return $html.'</nav>';
+    }
 
     /** Aile kartları: her aile 3'lü iskambil yelpazesi; kartın üstünde fotoğraftakilerin adları, altında "... Ailesi". */
     private function familyFans(array $families,string $base): string
@@ -238,6 +291,12 @@ final class WebBuilderPublic
             };
             if ($inner) $html.='<section class="block section-'.$section.'"><h2>'.self::e(WebBuilder::SECTIONS[$section]).'</h2>'.$inner.'</section>';
         }
+        if ($this->listings) {
+            $strip='<section class="block section-listings"><h2>Yuva, eş ve sahibini arayan dostlar</h2>'.$this->listingCards(array_slice($this->listings,0,4),$base).
+                '<p class="family-more"><a class="button" href="'.self::href($base,'ilanlar').'">Tüm ilanlar ('.count($this->listings).')</a></p></section>';
+            $pos=strpos($html,'<section class="block section-contact">');
+            $html=$pos===false?$html.$strip:substr($html,0,$pos).$strip.substr($html,$pos);
+        }
         if ($this->families) {
             $fans='<section class="block section-families"><h2>Mutlu ailelerimiz</h2>'.$this->familyFans(array_slice($this->families,0,4),$base).
                 (count($this->families)>4?'<p class="family-more"><a class="button" href="'.self::href($base,'ailemiz').'">Tüm ailelerimiz</a></p>':'').'</section>';
@@ -441,9 +500,11 @@ final class WebBuilderPublic
         $media=$base.'/medya/';
         $visitPage=$page==='evde-hizmet' && $visitCatalog;
         $toolsPage=$page==='araclar';
-        $notFound=(!$visitPage&&!$toolsPage&&!isset(WebBuilder::PAGES[$page])) || ($page!=='blog' && $post!=='');
+        $listingPage=$page==='ilanlar' && $post==='';
+        $notFound=(!$visitPage&&!$toolsPage&&!$listingPage&&!isset(WebBuilder::PAGES[$page])) || ($page!=='blog' && $post!=='');
         $record=$d['content'][$page]??[];
-        $title=$notFound?'Sayfa bulunamadı':($visitPage?'Evde Hizmet':($toolsPage?'Evcil Hayvan Araçları':self::label($d,$page)));
+        $title=$notFound?'Sayfa bulunamadı':($listingPage?'İlanlar':($visitPage?'Evde Hizmet':($toolsPage?'Evcil Hayvan Araçları':self::label($d,$page))));
+        if ($listingPage && !$notFound) $record=['summary'=>'Yuva arayan, kaybolan, bulunan ve eş arayan dostlar. İlanlar kliniğimiz ve hasta sahiplerimiz tarafından, yayın izniyle paylaşılır.'];
         if ($toolsPage && !$notFound) $record=['summary'=>'Evcil hayvanınızın insan yaşı karşılığını hesaplayın, kayıp ilanı afişi ve QR kimlik kartı hazırlayın. Bilgiler cihazınızda kalır, hiçbir yere gönderilmez.'];
         $description=$record['summary']??'';
         $article=[];
@@ -467,7 +528,12 @@ final class WebBuilderPublic
             if (!$article) $body.=self::image($record,$media,'page-image').
                 '<div class="prose">'.self::rich(($record['summary']??'')."\n".($record['body']??'')).'</div>';
             if (!empty($record['link'])) $body.='<p><a href="'.self::e($record['link']).'">Bağlantıyı aç</a></p>';
-            if ($visitPage) {
+            if ($listingPage) {
+                $kind=is_string($get['tur']??null)&&isset(self::LISTING_KINDS[$get['tur']])?$get['tur']:'';
+                $rows=$kind===''?$this->listings:array_values(array_filter($this->listings,static fn($it)=>$it['kind']===$kind));
+                $body.=$this->listings?$this->listingFilters($base,$kind).$this->listingCards($rows,$base)
+                    :'<p class="listing-empty">Şu an yayında ilan yok. Kayıp, bulunan veya yuva arayan bir dost için kliniğimizle iletişime geçin.</p>';
+            } elseif ($visitPage) {
                 $body.=$visitForm;
             } elseif ($toolsPage) {
                 $body.=self::toolsPage($d);
@@ -507,6 +573,7 @@ final class WebBuilderPublic
         $clinic=$d['identity']['name'];
         $nav='';
         foreach (WebBuilder::PAGES as $route=>$label) {
+            if ($route==='iletisim' && $this->listings) $nav.='<a href="'.self::href($base,'ilanlar').'"'.($listingPage?' aria-current="page"':'').'>İlanlar</a>';
             if ($route==='iletisim' && $visitCatalog) $nav.='<a href="'.self::href($base,'evde-hizmet').'"'.($visitPage?' aria-current="page"':'').'>Evde Hizmet</a>';
             $nav.='<a href="'.self::href($base,$route).'"'.($route===$page?' aria-current="page"':'').'>'.self::e(self::label($d,$route)).'</a>';
         }
@@ -535,7 +602,7 @@ final class WebBuilderPublic
         $strip=$phone!==''?'<div class="top-strip"><div><span>Acil durumda bizi arayın</span><a href="tel:'.self::e($phone).'" data-ui-preserve>'.self::e($phone).'</a></div></div>':'';
         $homeCareLink=$preview?'':' <a href="'.self::href($base,'evden-takip').'">Evden Takip</a>';
         $html='<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.
-            self::e($seoTitle).'</title>'.$head.'<link rel="stylesheet" href="/web-builder-site.css?v=59"><link rel="stylesheet" href="/web-builder-themes.css?v=3"><script src="/web-builder-site.js?v=39" defer></script><script src="/scroll-top.js?v=1" defer></script>'.
+            self::e($seoTitle).'</title>'.$head.'<link rel="stylesheet" href="/web-builder-site.css?v=60"><link rel="stylesheet" href="/web-builder-themes.css?v=3"><script src="/web-builder-site.js?v=39" defer></script><script src="/scroll-top.js?v=1" defer></script>'.
             ($toolsPage&&!$notFound?'<link rel="stylesheet" href="/web-tools.css?v=1"><script type="module" src="/web-tools.js?v=1"></script>':'').
             ($visitPage?'<script src="/visit-live-map.js?v=1" defer></script><script src="/home-visits.js?v=64" defer></script>':'').'</head>'.
             '<body class="theme-'.self::e($d['theme']).' palette-'.self::e($d['palette']).'"><a class="skip" href="#icerik">İçeriğe geç</a><header class="site-header">'.$strip.'<div class="header-inner">'.

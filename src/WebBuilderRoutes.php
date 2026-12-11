@@ -272,6 +272,14 @@ final class WebBuilderRoutes
             header('Content-Type: '.$found[0]);header('Cache-Control: public, max-age=86400');header('X-Content-Type-Options: nosniff');
             echo $found[1]; exit;
         }
+        // Hayvan ilanları: yalnız etkin ve web sitesinde yayınına izin verilmiş ilanlar ve fotoğrafları (bayinin tüm şubeleri).
+        if ($method==='GET' && preg_match('~\Ailan-foto/([a-f0-9]{32})\z~D',$route,$m)) {
+            $found=class_exists(PetListings::class)?(new PetListings($db,$config))->photo($m[1],null,time(),$row['partner_id']):null;
+            if (!$found || !$found[1]) self::missing();
+            header('Content-Type: image/jpeg');header('Cache-Control: public, max-age=3600');header('X-Content-Type-Options: nosniff');
+            echo $found[0]; exit;
+        }
+        if (class_exists(PetListings::class)) try { $public->listings=(new PetListings($db,$config))->feed($row['partner_id'],time(),1,50)['items']; } catch (\Throwable) {}
         if (class_exists(FamilyPhotos::class)) $public->families=(new FamilyPhotos($db))->publicFamilies($row['partner_id']);
         if ($method==='GET' && preg_match('~\Amedya/([a-f0-9]{32})\z~D',$route,$m)) {
             if (!$preview) {
