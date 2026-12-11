@@ -533,7 +533,7 @@ const ownerIcon=(name,size=20)=>`<svg aria-hidden="true" width="${size}" height=
 
 async function portal() {
   const [data,session]=await Promise.all([api("portal"),api("session")]);
-  if (!document.querySelector('link[href^="/owner-portal.css"]')) document.head.append(Object.assign(document.createElement("link"),{rel:"stylesheet",href:"/owner-portal.css?v=4"}));
+  if (!document.querySelector('link[href^="/owner-portal.css"]')) document.head.append(Object.assign(document.createElement("link"),{rel:"stylesheet",href:"/owner-portal.css?v=6"}));
   document.documentElement.classList.add("owner-portal-page");
   const hour=new Date().getHours();
   const firstName=String(data.name||"").trim().split(/\s+/)[0]||data.name;
@@ -555,7 +555,34 @@ async function portal() {
   const toolbar=el("nav","",{className:"owner-nav"});
   toolbar.setAttribute("aria-label",uiLabel("Hasta sahibi paneli"));
   const content=el("div","",{className:"owner-panels"});
-  view.append(hero,toolbar,content);
+  // Mobilde menü kaydırmalı şerit yerine 3 çizgili düğmeyle soldan açılan çekmecedir.
+  const menuBar=el("div","",{className:"op-menubar"});
+  const menuButton=el("button","",{type:"button",className:"op-burger"});
+  menuButton.innerHTML='<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+  menuButton.setAttribute("aria-label",uiLabel("Menü"));
+  menuButton.setAttribute("aria-expanded","false");
+  menuButton.setAttribute("aria-controls","owner-nav");
+  const menuTitle=el("strong","",{className:"op-menubar-title"});
+  menuBar.append(menuButton,menuTitle);
+  const backdrop=el("div","",{className:"op-nav-backdrop"});
+  toolbar.id="owner-nav";
+  const drawerHead=el("div","",{className:"op-drawer-head"});
+  const drawerTitle=el("strong","",{});drawerTitle.textContent=uiLabel("Hasta sahibi paneli");
+  const drawerClose=el("button","",{type:"button",className:"op-drawer-close"});
+  drawerClose.innerHTML='<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  drawerClose.setAttribute("aria-label",uiLabel("Kapat"));
+  drawerHead.append(drawerTitle,drawerClose);
+  toolbar.append(drawerHead);
+  const setDrawer=open=>{
+    document.documentElement.classList.toggle("op-drawer-open",open);
+    menuButton.setAttribute("aria-expanded",String(open));
+    if (open) toolbar.querySelector("button[aria-current]")?.focus({preventScroll:true});
+  };
+  menuButton.addEventListener("click",()=>setDrawer(true));
+  drawerClose.addEventListener("click",()=>{setDrawer(false);menuButton.focus();});
+  backdrop.addEventListener("click",()=>setDrawer(false));
+  document.addEventListener("keydown",event=>{if (event.key==="Escape"&&document.documentElement.classList.contains("op-drawer-open")) {setDrawer(false);menuButton.focus();}});
+  view.append(hero,menuBar,toolbar,backdrop,content);
   const panels=new Map();
   let visitFrame;
   function panel(key,label) {
@@ -567,7 +594,7 @@ async function portal() {
     button.querySelector("span").textContent=uiLabel(label);
     button.dataset.key=key;
     button.setAttribute("aria-controls",body.id);
-    button.addEventListener("click",()=>show(key));
+    button.addEventListener("click",()=>{show(key);setDrawer(false);});
     toolbar.append(button);
     content.append(body);
     panels.set(key,{button,body});
@@ -577,7 +604,7 @@ async function portal() {
     if (key==="visit"&&visitFrame&&!visitFrame.hasAttribute("src")) visitFrame.src=visitFrame.dataset.src;
     for (const [id,{button,body}] of panels) {
       body.hidden=id!==key;
-      if (id===key) { button.setAttribute("aria-current","page"); button.scrollIntoView?.({block:"nearest",inline:"center",behavior:"smooth"}); }
+      if (id===key) { button.setAttribute("aria-current","page"); menuTitle.textContent=button.textContent; button.scrollIntoView?.({block:"nearest",inline:"center",behavior:"smooth"}); }
       else button.removeAttribute("aria-current");
     }
   }
@@ -651,7 +678,7 @@ async function portal() {
   pets.append(data.pets.length?petGrid:el("p",uiLabel("Bağlı hasta kaydı yok.")));
   overview.append(pets);
   // Aile fotoğrafları: küçük şerit (en fazla 3), klinik onayından sonra yayınlanır; izin varsa web sitesinde de.
-  if (session.scopeId) import("./family-photos-owner.js?v=2").then(m=>m.mountFamilyOwner(overview,{scope:session.scopeId,tr:uiLabel})).catch(()=>{});
+  if (session.scopeId) import("./family-photos-owner.js?v=3").then(m=>m.mountFamilyOwner(overview,{scope:session.scopeId,tr:uiLabel})).catch(()=>{});
   // Doğum takip cetveli: dişi kedi/köpek için hasta sahibi çiftleşme tarihini girer, klinik kaydı da burada görünür.
   if (Array.isArray(data.pregnancies)) {
     const eligible=data.pets.filter(row=>["Kedi","Köpek"].includes(row.species)&&row.sex==="Dişi");

@@ -1,7 +1,7 @@
 // Hasta sahibi paneli: Aile Fotoğrafları (en fazla 3). Sayfa yapısını bozmayan küçük bir şerit + "Aile fotoğrafı ekle".
 // Fotoğraf cihazda küçültülür (en uzun kenar 1280 px, JPEG), kliniğin onayına gider; web sitesinde paylaşım izni sorulur.
 const CSS = `
-.fam-strip{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0 4px;padding:10px 12px;border:1px solid var(--line,#e6e0f5);border-radius:14px;background:var(--paper,#fff)}
+.fam-strip{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0 4px;padding:10px 12px;border:1px solid var(--op-line,var(--line,#e6e0f5));border-radius:14px;background:var(--op-paper,var(--paper,#fff));color:var(--op-ink,inherit)}
 .fam-strip h3{margin:0;font-size:.92rem;flex:1 1 140px}
 .fam-strip h3 small{display:block;font-weight:500;opacity:.7;font-size:.74rem}
 .fam-thumbs{display:flex;gap:8px}

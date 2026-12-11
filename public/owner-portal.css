@@ -1,5 +1,6 @@
 /* Hasta sahibi paneli: uygulama hissi veren, tema renklerine (Prizma, Orkide, Nebula ve otomatik) uyan profesyonel görünüm. */
-.owner-portal-page{--op-a:var(--theme-primary,#6a3df0);--op-b:var(--theme-secondary,#c4306e);--op-c:var(--theme-glow-c,#14c9b8);
+/* Değişkenler body üzerinde de tanımlanır: tema (data-identity-palette) body'de olduğu için koyu Nebula renkleri ancak burada çözülür. */
+.owner-portal-page,.owner-portal-page body{--op-a:var(--theme-primary,#6a3df0);--op-b:var(--theme-secondary,#c4306e);--op-c:var(--theme-glow-c,#14c9b8);
  --op-paper:var(--theme-paper,#fff);--op-ink:var(--theme-ink,#1b1640);--op-muted:var(--theme-muted,#5b5578);--op-line:var(--theme-line,#e6e1f7);
  --op-tint:var(--theme-tint,#f1ecff);--op-work:var(--theme-work,#f7f5fe);--op-radius:20px;--op-shadow:0 1px 2px rgba(20,12,60,.05),0 12px 32px rgba(40,20,110,.08)}
 .owner-portal-page main:has(.owner-dashboard){max-width:1180px;width:100%;padding-inline:max(14px,env(safe-area-inset-left)) max(14px,env(safe-area-inset-right));box-sizing:border-box}
@@ -132,3 +133,23 @@ button.op-stat{cursor:pointer}button.op-stat:hover{transform:translateY(-3px);bo
 .owner-portal-page .owner-app-settings h2:first-child{margin-top:0}
 .owner-portal-page .owner-app-settings fieldset{border-radius:14px;border-color:var(--op-line)}
 .owner-portal-page .owner-panel>.links{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+
+/* Dost kartında uzun aşı etiketi kart dışına taşmasın. */
+.op-pet>div{min-width:0}
+.op-pet .op-chip{white-space:normal}
+/* Mobil menü: 3 çizgi + soldan açılan çekmece. Masaüstünde gizli. */
+.op-menubar,.op-nav-backdrop,.owner-portal-page .owner-nav .op-drawer-head{display:none}
+@media(max-width:760px){
+ .op-menubar{position:sticky;top:env(safe-area-inset-top,0px);z-index:30;display:flex;align-items:center;gap:12px;margin:14px 0 12px;padding:6px 14px 6px 6px;border:1px solid var(--op-line);border-radius:16px;background:var(--op-paper);color:var(--op-ink);box-shadow:var(--op-shadow)}
+ .op-burger{display:grid;place-items:center;width:44px;height:44px;flex:none;padding:0;border:0;border-radius:12px;background:linear-gradient(120deg,var(--op-a),var(--op-b));color:#fff;cursor:pointer}
+ .op-menubar-title{font-size:1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .owner-portal-page .owner-nav{position:fixed;inset:0 auto 0 0;z-index:1001;width:min(300px,84vw);margin:0;padding:calc(12px + env(safe-area-inset-top,0px)) 12px calc(16px + env(safe-area-inset-bottom,0px)) calc(12px + env(safe-area-inset-left,0px));display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:4px;overflow-y:auto;border:0;border-right:1px solid var(--op-line);border-radius:0 22px 22px 0;background:var(--op-paper);box-shadow:0 20px 60px rgba(10,6,40,.35);transform:translateX(-105%);transition:transform .28s cubic-bezier(.2,.8,.2,1);visibility:hidden}
+ .op-drawer-open .owner-portal-page .owner-nav,.op-drawer-open.owner-portal-page .owner-nav{transform:none;visibility:visible}
+ .owner-portal-page .owner-nav .op-drawer-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 4px 12px 10px;margin-bottom:4px;border-bottom:1px solid var(--op-line);color:var(--op-ink)}
+ .op-drawer-close{display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;border-radius:12px;background:var(--op-tint);color:var(--op-a);cursor:pointer}
+ .owner-portal-page .owner-nav button.secondary{flex:none;justify-content:flex-start;width:100%;min-height:48px;padding:0 14px;font-size:.95rem}
+ .op-nav-backdrop{display:block;position:fixed;inset:0;z-index:1000;background:rgba(10,6,40,.45);opacity:0;pointer-events:none;transition:opacity .25s}
+ .op-drawer-open .op-nav-backdrop{opacity:1;pointer-events:auto}
+ html.op-drawer-open{overflow:hidden}
+}
+@media(prefers-reduced-motion:reduce){.owner-portal-page .owner-nav,.op-nav-backdrop{transition:none}}
