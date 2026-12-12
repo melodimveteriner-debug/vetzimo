@@ -82,7 +82,7 @@ $r=$gw->sync($device,(object)['version'=>'1.6.0'],$now+100,$inbox);
 ok($r['jobs']===[],'VetZimo SMS seçiliyken telefona SMS işi verildi');
 ok($sp->dispatch($now,10)===1,'Deneme SMS Netgsm\'e gönderilmedi');
 $sent=$state()['sent'];
-ok(count($sent)===1 && $sent[0]['to']==='+905551000237' && $sent[0]['text']==='Deneme' && $sent[0]['iys']==='NONE','Netgsm isteği yanlış: '.json_encode($sent));
+ok(count($sent)===1 && $sent[0]['to']==='905551000237' && $sent[0]['text']==='Deneme' && $sent[0]['iys']==='NONE','Netgsm isteği yanlış: '.json_encode($sent));
 $t=$db->query("SELECT * FROM phone_outbox WHERE source='test' ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
 ok($t['status']==='sent' && $t['via']==='netgsm' && $t['ext_id']==='J1' && (int)$t['units']===1,'Gönderim sonucu kaydedilmedi');
 
@@ -209,7 +209,7 @@ $db->exec("INSERT INTO clinic_lead(id,kind,clinic,name,phone,email,message,curre
 $demo=(new DemoAuto($db,str_repeat('s',32)))->start('11111111-2222-3333-4444-555555555555',$gw,$now);
 ok($demo['verify']===true,'Telefon hattı yokken Netgsm ile demo kodu gönderilmedi: '.json_encode($demo));
 $sp->dispatch($now,10);
-$c=array_values(array_filter($state()['sent'],fn($x)=>$x['to']==='+905551000261'));
+$c=array_values(array_filter($state()['sent'],fn($x)=>$x['to']==='905551000261'));
 ok(count($c)===1 && preg_match('/kodunuz: \d{6}/',$c[0]['text']),'Demo doğrulama kodu Netgsm\'den gitmedi');
 ok((int)$db->query("SELECT COUNT(*) FROM clinic_addon_ledger WHERE partner_id='".SmsProvider::CENTER_PARTNER."'")->fetchColumn()===0,'Merkez mesajından kredi düştü');
 

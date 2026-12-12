@@ -324,7 +324,7 @@ final class SmsProvider
     {
         $s = $this->settings();
         $plan = self::plan($text);
-        $body = ['sender' => $s['sender'], 'messages' => [['text' => $text, 'recipient' => $phone]], 'encoding' => $plan['encoding'], 'iysFilter' => $s['iys'], 'appName' => 'VetZimo'];
+        $body = ['sender' => $s['sender'], 'messages' => [['text' => $text, 'recipient' => self::msisdn($phone)]], 'encoding' => $plan['encoding'], 'iysFilter' => $s['iys'], 'appName' => 'VetZimo'];
         if ($reference !== '') $body['referenceId'] = mb_substr($reference, 0, 50);
         if ($s['partnerCode'] !== '') $body['partnerCode'] = $s['partnerCode'];
         try { [$code, $j, $err] = $this->api('POST', '/sms/v3/send', $body); }
@@ -461,6 +461,30 @@ final class SmsProvider
         return $sent;
     }
 
+    /** Netgsm alıcı biçimi: başında + olmadan 905XXXXXXXXX (operatör tarafında "geçersiz numara" sayılmasın). */
+    public static function msisdn(string $phone): string
+    {
+        $d = preg_replace('/\D/', '', $phone);
+        if (preg_match('/\A(?:0090|090|90|0)?(5\d{9})\z/', $d, $m)) return '90'.$m[1];
+        return $d;
+    }
+
+    /** Operatörün iletilmedi gerekçesini Türkçe açıklar; ham kod parantezde kalır. */
+    public static function failText(string $code): string
+    {
+        $c = strtoupper(trim($code));
+        $tr = match ($c) {
+            '' => 'operatör teslim edemedi',
+            'INVALID_NUMBER' => 'numara geçersiz ya da hiçbir operatörde kayıtlı değil (yanlış yazılmış, kapatılmış veya sabit hat olabilir)',
+            'EXPIRED', 'TIMEOUT' => 'telefon geçerlilik süresi boyunca kapalı/kapsama dışı kaldı',
+            'BLACKLIST', 'BLACKLISTED', 'BLOCKED' => 'alıcı numara ileti almayı engellemiş',
+            'REJECTED_IYS', 'IYS' => 'alıcının İYS ret kaydı var',
+            'OPERATOR_ERROR', 'SYSTEM_ERROR' => 'operatör tarafında geçici hata',
+            default => '',
+        };
+        return $tr === '' ? $code : $tr.($c !== '' ? ' ('.$c.')' : '');
+    }
+
     /** Netgsm iletim raporları (son 3 gün, iletilmedi/iletildi). Zamanlanmış görevden çağrılır. */
     public function reports(int $now): int
     {
@@ -479,7 +503,7 @@ final class SmsProvider
                 if (!in_array($st, ['PENDING', 'DELIVERED', 'NOT_DELIVERED'], true)) continue;
                 $u = $this->db->prepare("UPDATE phone_outbox SET dlr=?,error=IF(?='NOT_DELIVERED',?,error) WHERE via='netgsm' AND ext_id=?");
                 $job = (string)($r['jobId'] ?? '');
-                $u->execute([$st, $st, mb_substr('İletilmedi: '.(string)($r['failReason'] ?? 'operatör teslim edemedi'), 0, 300), $job]);
+                $u->execute([$st, $st, mb_substr('İletilmedi: '.self::failText((string)($r['failReason'] ?? '')), 0, 300), $job]);
                 $updated += $u->rowCount();
                 if ($st === 'NOT_DELIVERED' && $job !== '') {
                     // Operatör teslim edemedi: alıcıya ulaşmayan SMS'in kredisi bayiye iade edilir (bir kez).
