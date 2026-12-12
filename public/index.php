@@ -1236,7 +1236,7 @@ try {
             if ($action==='sms-provider') {
                 $result=(new VetNet\Cpanel\SmsProvider($db))->save($body);
                 $center->audit($actor['account_id'],'sms.provider.updated');
-                reply($result);
+                reply($result+['packages'=>array_values(array_filter((new VetNet\Cpanel\AddonPackages($db))->catalog(),static fn($r)=>($r['kind'] ?? '')===VetNet\Cpanel\AddonPackages::VSMS))]);
             }
             if ($action==='sms-provider-test') {
                 // Yönetim deneme gönderimi gerçek kuyruktan geçer (kayıt ve sonuç aynı ekranda görünür); merkez hesabından kredi düşmez.
@@ -1250,7 +1250,7 @@ try {
                 $provider->dispatch($now,5);
                 $row=$db->prepare('SELECT status,error,units,ext_id FROM phone_outbox WHERE id=?');$row->execute([$id]);
                 $center->audit($actor['account_id'],'sms.provider.test');
-                reply(['result'=>$row->fetch(PDO::FETCH_ASSOC)]+$provider->overview());
+                reply(['result'=>$row->fetch(PDO::FETCH_ASSOC)]+$provider->overview()+['packages'=>array_values(array_filter((new VetNet\Cpanel\AddonPackages($db))->catalog(),static fn($r)=>($r['kind'] ?? '')===VetNet\Cpanel\AddonPackages::VSMS))]);
             }
             if ($action==='center-contact-test') {
                 (new DealerLogin($db,$config['rateSecret']))->throttle('center-contact-test:'.$actor['account_id'],$now);

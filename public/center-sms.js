@@ -23,8 +23,12 @@ export async function mountCenterSms(root, {call}) {
   const say = (t, bad) => { msg.textContent = t; msg.classList.toggle("mk-error", !!bad); };
   const run = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (e) { say(e.message, true); } finally { btn.disabled = false; } };
 
+  let lastPackages = [];
   const draw = data => {
-    const s = data.settings, st = data.stats;
+    // Kaydet/deneme yanıtları paket listesini taşımaz: son bilinen liste korunur, eksik alanlar ekranı düşürmez.
+    if (Array.isArray(data.packages)) lastPackages = data.packages;
+    data = {...data, packages: lastPackages, log: Array.isArray(data.log) ? data.log : []};
+    const s = data.settings || {}, st = data.stats || {};
     const wrap = h("div", "mk");
     // ── durum
     const kpis = h("div", "mk-kpis");
@@ -50,8 +54,8 @@ export async function mountCenterSms(root, {call}) {
     const senderList = h("datalist", "", null, {id: "vz-sms-senders"}); sender.setAttribute("list", senderList.id);
     const senderBtn = h("button", "mk-btn", "Netgsm'deki başlıkları getir", {type: "button"});
     senderBtn.addEventListener("click", () => run(senderBtn, async () => {
-      const r = await call("sms-provider-senders"); senderList.replaceChildren(...r.senders.map(x => h("option", "", null, {value: x.name})));
-      say(r.senders.length ? "Başlıklar: " + r.senders.map(x => x.name + (x.usable ? "" : " (kullanılamaz: " + (x.reason || "onaysız") + ")")).join(", ") : "Netgsm'de kayıtlı başlık yok.");
+      const r = await call("sms-provider-senders"); senderList.replaceChildren(...(r.senders || []).map(x => h("option", "", null, {value: x.name})));
+      say((r.senders || []).length ? "Başlıklar: " + r.senders.map(x => x.name + (x.usable ? "" : " (kullanılamaz: " + (x.reason || "onaysız") + ")")).join(", ") : "Netgsm'de kayıtlı başlık yok.");
     }));
     const iys = h("select", "mk-input");
     for (const [v, t] of [["NONE", "Bilgilendirme (İYS kontrolü yok) · önerilen"], ["BRAND", "Ticari · marka İYS kontrolü"], ["RETAILER", "Ticari · bayi İYS kontrolü"], ["BRAND_AND_RETAILER", "Ticari · marka + bayi"]]) iys.append(new Option(t, v, false, s.iys === v));
