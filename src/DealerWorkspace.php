@@ -162,7 +162,7 @@ final class DealerWorkspace
         $collection = $input->collection ?? null;
         $id = $input->id ?? null;
         $revision = $input->revision ?? null;
-        if (!is_string($collection) || (!isset(ClinicAccess::DELETE_GRANTS[$collection]) && !in_array($collection,['tasks','followups'],true)) || !is_string($id) ||
+        if (!is_string($collection) || (!isset(ClinicAccess::DELETE_GRANTS[$collection]) && !in_array($collection,['tasks','followups','clinicNotes'],true)) || !is_string($id) ||
             !preg_match('/\A[A-Za-z0-9_-]{1,80}\z/D', $id) || !is_int($revision) || $revision < 1 ||
             ($input->confirm ?? null) !== true) {
             throw new RuntimeException('Silinecek kaydı ve silme onayını kontrol edin.',422);

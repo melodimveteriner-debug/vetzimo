@@ -68,7 +68,7 @@ final class ClinicAccess
     public const DELETE_GRANTS = [
         'patients'=>'deletePatients','clients'=>'deleteClients','appointments'=>'deleteAppointments',
         'products'=>'deleteProducts','sales'=>'deleteSales','collections'=>'deleteCollections','initialPayments'=>'deleteCollections',
-        'expenses'=>'deleteCash','payments'=>'deleteCash','clinicNotes'=>'deleteNotes',
+        'expenses'=>'deleteCash','payments'=>'deleteCash',
         'messages'=>'deleteMessages','templates'=>'deleteTemplates','stays'=>'deletePatients',
     ];
     public const ACTION_GRANTS = [
@@ -91,9 +91,9 @@ final class ClinicAccess
         if ($collection==='tasks') return in_array($actor['role'],['dealer','branch'],true) && self::allowed($actor,'tasks',true);
         // Aşı ve takip kaydı: modülde yazma + (bayi/şube yöneticisi ya da randevu silme yetkisi olan personel).
         if ($collection==='followups') return self::allowed($actor,'followups',true) && (in_array($actor['role'],['dealer','branch'],true) || self::action($actor,'deleteAppointments',true));
+        if ($collection==='clinicNotes') return in_array($actor['role'],['dealer','branch','staff'],true);
         $grant=self::DELETE_GRANTS[$collection]??'';
         if ($grant==='' || !self::action($actor,$grant,true)) return false;
-        if ($collection==='clinicNotes') return in_array($actor['role'],['dealer','branch','staff'],true);
         if ($collection==='initialPayments') return self::allowed($actor,'sales',true) && self::allowed($actor,'collections',true);
         return self::allowed($actor,$collection,true);
     }
@@ -141,7 +141,8 @@ final class ClinicAccess
     {
         if ($actor['role']==='dealer' && (!isset($actor['packageModules']) || self::module($collection)===null)) return !in_array($collection,['users','dealers'],true);
         if (!in_array($actor['role'],['dealer','branch','staff'],true)) return false;
-        if($collection==='clinicNotes') return !$write || $actor['role']==='branch';
+        // Notlar ve alınacaklar: kliniğin ortak listesi; tüm ekip (bayi, şube yöneticisi, personel) ekler, düzenler, siler.
+        if($collection==='clinicNotes') return true;
         // İş takibi panosu: klinik ekibinin ortak listesi; "İş takibi panosu" izni kapalıysa görülmez ve değiştirilemez.
         if($collection==='tasks') return self::feature($actor,'taskBoard',$write);
         // Ameliyat kayıtları hasta modülüne bağlıdır ama "Ameliyat modülü" izni kapalıysa erişilemez.
