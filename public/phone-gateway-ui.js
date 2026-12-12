@@ -180,7 +180,9 @@ export function mountPhoneGateway(root,api){
  function draw(){if(!data)return;introText();drawStrip();drawTabs();fill(body,...(tab==="kurulum"?setup():tab==="ayarlar"?settings():queue()))}
  // Anlık bağlantı kopmasında (fetch TypeError) ekrandaki bilgi korunur; küçük bir not gösterilip sonraki turda yeniden denenir.
  let offline=null;
- async function load(){try{data=await get();offline?.remove();offline=null;draw()}catch(e){
+ let sig="";
+ // Arka plan yoklaması ekranı yalnız veri gerçekten değiştiyse yeniden çizer (sayfa kendiliğinden yenilenmiş gibi görünmez).
+ async function load(){try{const d=await get(),s=JSON.stringify(d);offline?.remove();offline=null;if(data&&s===sig)return;data=d;sig=s;draw()}catch(e){
   const net=e instanceof TypeError||/fetch|network|load failed/i.test(e.message||"");
   const msg=net?tr("Sunucuya şu an ulaşılamadı; internet bağlantısı kontrol ediliyor ve 15 saniye içinde yeniden denenecek."):e.message;
   if(data&&net){if(!offline){offline=h("p",{class:"pgw-warnline",role:"status"});body.before(offline)}offline.textContent="⚠ "+msg;return}

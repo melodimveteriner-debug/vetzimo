@@ -1,7 +1,7 @@
 import {clinicFetch} from "./access.js?v=20261127-r66";
 import {mountClinicAccounts} from "./clinic-accounts-ui.js?v=r81";
 import {mountTemplates} from "./clinic-tools-ui.js?v=2";
-import {mountCreditShop} from "./center-shop.js?v=12";
+import {mountCreditShop} from "./center-shop.js?v=13";
 import {opsFetch} from "./center-ops.js";
 import {mountReleaseHistory} from "./release-history.js?v=2";
 

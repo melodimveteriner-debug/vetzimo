@@ -16,6 +16,8 @@ use RuntimeException;
  */
 final class PhoneGateway
 {
+    /** Ana sayfa uyarısı eşiği: kalan hak bu sayı ve altındaysa uyarılır. */
+    public const LOW_CREDIT = 200;
     // Varsayılanlar araştırmaya dayanır: Android 30 dakikada 30'dan fazla SMS'te kullanıcı onayı ister (SMS arası ≥ 60 sn);
     // WhatsApp için resmi sınır yoktur, sabit değil rastgele aralık ve saatte 30'un altı önerilir (120 sn ±%20 ≈ saatte 30).
     public const DEFAULTS = ['sms' => false, 'simSlot' => '', 'smsInterval' => 75, 'smsPerDay' => 150,
@@ -775,6 +777,36 @@ final class PhoneGateway
             'vetzimo' => ['available' => (new SmsProvider($this->db))->ready(), 'active' => $this->smsVia($partner, $s) === 'netgsm', 'credits' => max(0, (new AddonPackages($this->db))->balance($partner, AddonPackages::VSMS)),
                 'reserved' => $this->reservedSms($partner),
                 'shop' => (new AddonPackages($this->db))->eligible($partner)]];
+    }
+
+    /**
+     * Klinik ana sayfası uyarısı: kalan SMS / WhatsApp hakkı 200 ve altına indiyse ya da bittiyse kalemleri döner.
+     * VetZimo SMS'te kalan = süresiz ek kredi (kuyruktaki ayrılmışlar dahil); telefon hattında kalan = bu ayki paket hakkı + ek kredi.
+     * Sınırsız ya da kapalı kanal uyarı üretmez. Bayilik bitmişse krediler kullanılamaz.
+     */
+    public function creditAlert(array $actor, int $now): array
+    {
+        $partner = (string)($actor['partner_id'] ?? '');
+        if ($partner === '' || ($actor['role'] ?? '') === 'customer') return ['items' => []];
+        $addon = new AddonPackages($this->db);
+        $s = $this->settings($partner);
+        $items = [];
+        $push = function (string $kind, string $label, int $left, string $shop) use (&$items) {
+            if ($left > self::LOW_CREDIT) return;
+            $items[] = ['kind' => $kind, 'label' => $label, 'left' => max(0, $left), 'level' => $left <= 0 ? 'empty' : 'low', 'shop' => $shop];
+        };
+        $usage = null;
+        if ($this->smsVia($partner, $s) === 'netgsm') {
+            if ((new SmsProvider($this->db))->ready()) $push('vsms', 'VetZimo SMS', max(0, $addon->balance($partner, AddonPackages::VSMS)) + $this->reservedSms($partner), 'vetzimo-sms');
+        } else {
+            $usage = $this->monthlyUsage($partner, $now);
+            if ($usage['sms']['limit'] !== null) $push('sms', 'SMS', max(0, $usage['sms']['limit'] - $usage['sms']['used']) + max(0, $addon->balance($partner, 'sms')), 'telefon');
+        }
+        if (($s['whatsapp'] ?? 'off') !== 'off') {
+            $usage ??= $this->monthlyUsage($partner, $now);
+            if ($usage['whatsapp']['limit'] !== null) $push('whatsapp', 'WhatsApp', max(0, $usage['whatsapp']['limit'] - $usage['whatsapp']['used']) + max(0, $addon->balance($partner, 'whatsapp')), 'telefon');
+        }
+        return ['items' => $items, 'ended' => $addon->ended($partner), 'canBuy' => ($actor['role'] ?? '') === 'dealer' && $addon->eligible($partner), 'threshold' => self::LOW_CREDIT];
     }
 
     public function act(array $actor, object $input, int $now): array

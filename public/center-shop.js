@@ -347,5 +347,12 @@ export async function mountCreditShop(ui,{section=""}={}) {
       else { status.textContent=row.name+" paketinin fiyatı henüz tanımlanmadı. Paket için destek talebi oluşturabilirsiniz."; }
     }
   }
-  if (section==="odeme-tamam"&&data.orders.some(o=>o.method==="card"&&o.status==="pending")) setTimeout(()=>{view.isConnected&&location.hash.includes("odeme-tamam")&&mountCreditShop(ui,{section})},5000);
+  // Ödeme dönüşünde sonucu sayfayı yeniden çizmeden, en fazla 1 dakika arka planda yoklar; onaylanınca bir kez günceller.
+  if (section==="odeme-tamam"&&data.orders.some(o=>o.method==="card"&&o.status==="pending")) {
+    const pend=new Set(data.orders.filter(o=>o.method==="card"&&o.status==="pending").map(o=>o.id));let tries=0;
+    const check=async()=>{if(!view.isConnected||!location.hash.includes("odeme-tamam")||++tries>12)return;
+      try{const d=await opsFetch("/api/saas/store");if((d.orders||[]).some(o=>pend.has(o.id)&&o.status!=="pending")){mountCreditShop(ui,{section});return;}}catch{}
+      setTimeout(check,5000);};
+    setTimeout(check,5000);
+  }
 }

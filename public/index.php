@@ -1008,7 +1008,7 @@ try {
         $center=new Center($db,$config);
         // Departmanlar yalnız kendi işlemlerini yapar (sunucuda zorunlu); diğer her şey merkez sahibine aittir.
         $departmentActions=[
-            'dealer'=>['GET'=>['saas-orders','paytr','subscriptions','plans','addons','partners','partner','appearance'],'POST'=>['saas-orders','subscription','subscription-upgrade','subscription-upgrade-end','reauth']],
+            'dealer'=>['GET'=>['saas-orders','paytr','subscriptions','plans','addons','addon-partner','partners','partner','appearance'],'POST'=>['saas-orders','subscription','subscription-upgrade','subscription-upgrade-end','addon-load','addon-credit','reauth']],
             'support'=>['GET'=>['appearance','contact-messages','contact-message'],'POST'=>['reauth','contact-reply','contact-status','contact-delete']],
         ];
         $allowedDepartments=array_keys(array_filter($departmentActions,static fn(array $m): bool=>in_array($action,$m[$method] ?? [],true)));
@@ -1125,6 +1125,10 @@ try {
         if ($method==='GET' && in_array($action,['saas-orders','paytr'],true)) {
             $saas=new VetNet\Cpanel\SaasPayment($db,(string)($config['encryptionKey'] ?? ''),$config);
             reply($action==='paytr'?$saas->settings()+['callback'=>$origin.'/api/saas/paytr/callback']:['rows'=>$saas->adminOrders()]);
+        }
+        if ($method==='GET' && $action==='addon-partner') {
+            $id=(string)($_GET['id'] ?? ''); if (!preg_match('/\A[A-Za-z0-9_-]{1,80}\z/',$id)) throw new RuntimeException('Bayi seçin.',422);
+            reply((new VetNet\Cpanel\AddonPackages($db))->status($id));
         }
         if ($method==='GET' && $action==='addons') reply(['hidden'=>(new VetNet\Cpanel\AddonPackages($db))->hidden(),'packages'=>(new VetNet\Cpanel\AddonPackages($db))->catalog(),'kinds'=>array_map(static fn($k)=>$k[0],VetNet\Cpanel\AddonPackages::KINDS)]);
         if ($method==='GET' && $action==='plans') reply(['plans'=>array_values($commerce->catalog()),'termFields'=>VetNet\Cpanel\Commerce::TERMS,'featureFields'=>ClinicAccess::FEATURES]);
@@ -1307,6 +1311,15 @@ try {
                 $result=(new VetNet\Cpanel\AddonPackages($db))->saveCatalog($body);
                 $center->audit($actor['account_id'],'addons.updated');
                 reply(['packages'=>$result]);
+            }
+            if ($action==='addon-load') {
+                // Merkez: havale / elden ödeme sonrası katalogdaki ek paketi bayiye yükler (istek kimliğiyle tek sefer).
+                $partner=(string)($body->partnerId ?? ''); $count=$body->count ?? 1;
+                if (!preg_match('/\A[A-Za-z0-9_-]{1,80}\z/',$partner) || !is_int($count)) throw new RuntimeException('Bayi ve paket seçin.',422);
+                $note=(string)($body->note ?? ''); if (mb_strlen($note)>160) throw new RuntimeException('Not en çok 160 karakter olabilir.',422);
+                $r=(new VetNet\Cpanel\AddonPackages($db))->load($partner,(string)($body->packageId ?? ''),$count,$note,(string)($body->requestId ?? ''),$now,(string)($actor['name'] ?? 'Merkez'));
+                if (!$r['duplicate']) $center->audit($actor['account_id'],'addons.load',$partner);
+                reply(['ok'=>true]+$r);
             }
             if ($action==='addon-credit') {
                 // Yönetici: bayiye elle ek kredi tanımlama / düşme (ör. kampanya, iade).
@@ -1855,6 +1868,13 @@ try {
             if ($error->getCode()==='42S02') throw new RuntimeException('Onay formu tabloları henüz kurulmadı; güncellemeyi tamamlayın.',503);
             throw $error;
         }
+    }
+    if ($path==='/api/credit-alert' && $method==='GET') {
+        // Klinik ana sayfası: SMS / WhatsApp hakkı azaldı ya da bitti uyarısı (yalnız okuma, hafif).
+        $actor=$identity->actor($_COOKIE,$now);
+        if (!$actor || empty($actor['partner_id'])) throw new RuntimeException('Oturum gerekli.',401);
+        try { reply((new VetNet\Cpanel\PhoneGateway($db))->creditAlert($actor,$now)); }
+        catch (PDOException $error) { if ($error->getCode()==='42S02') reply(['items'=>[]]); throw $error; }
     }
     if ($path==='/api/phone' && in_array($method,['GET','POST'],true)) {
         // Klinik: Telefon Bağlantısı durumu, ayarlar, cihaz eşleştirme, gönderim kuyruğu.

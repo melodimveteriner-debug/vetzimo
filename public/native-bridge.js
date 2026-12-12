@@ -558,7 +558,7 @@ function androidApp() {
 
 async function init() {
   const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "/native-bridge.css?v=4"; document.head.append(css);
-  appNav(); contextMenu(); navKeys(); unsavedGuard(); findBar(); desktopUpdates(); pullToRefresh(); edgeSwipeBack(); androidApp();
+  appNav(); contextMenu(); navKeys(); unsavedGuard(); findBar(); desktopUpdates(); /* Sayfa hiçbir zaman kendiliğinden ya da aşağı çekince yenilenmez (yenileme yalnız menüdeki "Yenile" ile). */ edgeSwipeBack(); androidApp();
   if (!native && !desktop && "serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("/vetzimo-sw.js", {scope: "/", updateViaCache: "none"}).catch(() => {});
   offlineBanner();
   try { await load(); } catch (e) { return; } // giriş yapılmamış

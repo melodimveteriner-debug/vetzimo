@@ -252,7 +252,7 @@ final class AddonPackages
                 return (bool)$q->fetchColumn();
             });
             if ($exists) return true;
-            if ($this->balance($partner, $kind) < 1) return false;
+            if ($this->ended($partner) || $this->balance($partner, $kind) < 1) return false;
             $this->add($partner, $kind, -1, 'Mesaj gönderimi', 'use:'.$ref, $now);
             return true;
         } finally {
@@ -276,7 +276,7 @@ final class AddonPackages
                 return (bool)$q->fetchColumn();
             });
             if ($exists) return true;
-            if ($this->balance($partner, $kind) < $units) return false;
+            if ($this->ended($partner) || $this->balance($partner, $kind) < $units) return false;
             $this->add($partner, $kind, -$units, $reason, 'use:'.$ref, $now);
             return true;
         } finally {
@@ -308,6 +308,74 @@ final class AddonPackages
             $refs = $q->fetchAll(PDO::FETCH_COLUMN);
             if (in_array('use:'.$ref, $refs, true) && !in_array('refund:'.$ref, $refs, true)) $this->add($partner, $kind, 1, 'Gönderilemeyen mesajın kredisi iade edildi', 'refund:'.$ref, $now);
         } catch (\PDOException) { /* defter yoksa iade edilecek kredi de yoktur */ }
+    }
+
+    /** @var array<string,bool> */
+    private array $endedCache = [];
+
+    /**
+     * Ek krediler süresizdir: kullanılıp bitene ya da bayilik sona erene kadar geçerlidir.
+     * Bayilik bitti = hesap pasif ya da (abonelik kaydı varken) hiçbir dönemin bitişi bugüne ulaşmıyor.
+     */
+    public function ended(string $partner): bool
+    {
+        if (isset($this->endedCache[$partner])) return $this->endedCache[$partner];
+        $day = (new \DateTimeImmutable('now', new \DateTimeZone('Europe/Istanbul')))->format('Y-m-d');
+        try {
+            $q = $this->db->prepare('SELECT p.active,(SELECT MAX(s.ends_on) FROM clinic_subscription s WHERE s.partner_id=p.id) FROM partner_account p WHERE p.id=?');
+            $q->execute([$partner]);
+            $row = $q->fetch(PDO::FETCH_NUM);
+        } catch (\PDOException) { $row = false; }
+        // Bayi kaydı olmayan kapsam (ör. merkez) bu kurala girmez.
+        $ended = $row !== false && ((int)$row[0] !== 1 || ($row[1] !== null && (string)$row[1] < $day));
+        return $this->endedCache[$partner] = $ended;
+    }
+
+    /**
+     * Merkez: havale vb. ile ödenen ek paketi bayiye elle yükler. Aynı istek (requestId) iki kez yüklenmez.
+     * @return array{balances:array<string,int>,kind:string,quantity:int,duplicate:bool}
+     */
+    public function load(string $partner, string $packageId, int $count, string $note, string $requestId, int $now, string $actor): array
+    {
+        $pkg = null;
+        foreach ($this->catalog() as $r) if ($r['id'] === $packageId) $pkg = $r;
+        if (!$pkg || !isset(self::KINDS[$pkg['kind']])) throw new RuntimeException('Ek paket bulunamadı.', 404);
+        if ($count < 1 || $count > 100) throw new RuntimeException('Paket adedi 1 ile 100 arasında olmalı.', 422);
+        if (!preg_match('/\A[A-Za-z0-9-]{8,64}\z/', $requestId)) throw new RuntimeException('İstek kimliği geçersiz.', 422);
+        $q = $this->db->prepare('SELECT 1 FROM partner_account WHERE id=?');
+        $q->execute([$partner]);
+        if (!$q->fetchColumn()) throw new RuntimeException('Bayi bulunamadı.', 404);
+        if ($this->ended($partner)) throw new RuntimeException('Bu bayinin bayilik süresi bitmiş; ek paket yüklenemez. Önce aboneliği yenileyin.', 409);
+        $qty = (int)$pkg['quantity'] * $count;
+        $ref = 'manual:'.$requestId;
+        $lock = "CONCAT('vz-addon-',MD5(".$this->db->quote($partner.':'.$pkg['kind'])."))";
+        $this->db->query("SELECT GET_LOCK($lock,5)");
+        try {
+            $dup = (bool)$this->run(function () use ($partner, $ref) {
+                $q = $this->db->prepare('SELECT 1 FROM clinic_addon_ledger WHERE partner_id=? AND ref=?');
+                $q->execute([$partner, $ref]);
+                return $q->fetchColumn();
+            });
+            $note = trim(preg_replace('/\s+/u', ' ', $note));
+            if (!$dup) $this->add($partner, $pkg['kind'], $qty, 'Merkez yükledi: '.$pkg['name'].($count > 1 ? ' × '.$count : '').($note !== '' ? ' · '.$note : ''), $ref, $now, $actor);
+        } finally {
+            $this->db->query("SELECT RELEASE_LOCK($lock)");
+        }
+        return ['balances' => $this->balances($partner), 'kind' => $pkg['kind'], 'quantity' => $qty, 'duplicate' => $dup];
+    }
+
+    /** Merkez ekranı için bayinin ek kredi durumu. */
+    public function status(string $partner): array
+    {
+        $q = $this->db->prepare('SELECT id,code,name,phone,active FROM partner_account WHERE id=?');
+        $q->execute([$partner]);
+        $p = $q->fetch(PDO::FETCH_ASSOC);
+        if (!$p) throw new RuntimeException('Bayi bulunamadı.', 404);
+        $q = $this->db->prepare('SELECT plan_name,kind,ends_on FROM clinic_subscription WHERE partner_id=? ORDER BY ends_on DESC,id DESC LIMIT 1');
+        $q->execute([$partner]);
+        $sub = $q->fetch(PDO::FETCH_ASSOC) ?: null;
+        return ['partner' => $p + ['subscription' => $sub], 'ended' => $this->ended($partner), 'eligible' => $this->eligible($partner),
+            'balances' => $this->balances($partner), 'ledger' => $this->ledger($partner, 30)];
     }
 
     // ---------------- Satın alma teslimi ----------------
