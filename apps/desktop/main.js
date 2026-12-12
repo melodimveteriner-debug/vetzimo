@@ -177,5 +177,7 @@ app.whenReady().then(() => {
   ]));
 });
 app.on("activate", () => { if (win) win.show(); });
-app.on("before-quit", () => { app.isQuitting = true; if (updater.isReady() && process.platform === "win32") updater.install(false); });
+// Oturum çerezi diske hemen yazılır: uygulama kapatılıp açılınca yeniden giriş istenmez.
+app.on("browser-window-blur", () => session.defaultSession.cookies.flushStore().catch(() => {}));
+app.on("before-quit", () => { app.isQuitting = true; session.defaultSession.cookies.flushStore().catch(() => {}); if (updater.isReady() && process.platform === "win32") updater.install(false); });
 app.on("window-all-closed", () => { if (process.platform === "linux") app.quit(); });

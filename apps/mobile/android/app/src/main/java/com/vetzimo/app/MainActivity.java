@@ -36,11 +36,28 @@ public class MainActivity extends BridgeActivity {
 
     private WebView printing; // yazdırma bitene kadar çöp toplayıcıdan korunur
 
+    // WebView çerezleri diske gecikmeli yazar; uygulama arka plana atılıp kaydırılarak kapatılınca
+    // yeni/yenilenen oturum çerezi kaybolmasın diye her arka plana geçişte diske yazılır.
+    @Override
+    public void onPause() {
+        CookieManager.getInstance().flush();
+        super.onPause();
+    }
+
+    @Override
+    public void onStop() {
+        CookieManager.getInstance().flush();
+        super.onStop();
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         WebView web = getBridge().getWebView();
         web.addJavascriptInterface(new Native(), "VZAndroid");
+        // Oturum çerezi cihazda kalıcıdır: uygulama arka plandan temizlense de yeniden giriş istenmez.
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         web.setDownloadListener((url, userAgent, contentDisposition, mimeType, length) -> {
             String name = URLUtil.guessFileName(url, contentDisposition, mimeType);
             if (url.startsWith("blob:")) {

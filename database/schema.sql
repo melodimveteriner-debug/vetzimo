@@ -635,6 +635,7 @@ CREATE TABLE `identity_session` (
   `touched` bigint(20) NOT NULL,
   `expires` bigint(20) NOT NULL,
   `reauth_at` bigint(20) NOT NULL,
+  `app` tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (`token_hash`),
   KEY `identity_session_account` (`account_id`,`expires`),
   KEY `membership_id` (`membership_id`),

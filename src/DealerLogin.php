@@ -5,6 +5,7 @@ namespace VetNet\Cpanel;
 require_once __DIR__.'/AppUsage.php';
 
 require_once __DIR__.'/AppHub.php';
+require_once __DIR__.'/SessionRepository.php';
 use PDO;
 use RuntimeException;
 
@@ -86,17 +87,26 @@ final class DealerLogin
         $device = bin2hex(random_bytes(32));
         $insert = $this->database->prepare(
             "INSERT INTO identity_session
-             (token_hash,device_hash,account_id,account_version,membership_id,created,touched,expires,reauth_at)
-             SELECT ?,?,a.id,a.version,m.id,?,?,?,?
+             (token_hash,device_hash,account_id,account_version,membership_id,created,touched,expires,reauth_at,app)
+             SELECT ?,?,a.id,a.version,m.id,?,?,?,?,?
              FROM identity_account a JOIN identity_membership m ON m.account_id=a.id
              JOIN partner_account p ON p.id=m.partner_id
              WHERE a.id=? AND a.version=? AND a.blocked=0 AND m.id=?
                AND m.status='active' AND p.active=1"
         );
-        $insert->execute([
+        // Uygulamadan (telefon, tablet, masaüstü) yapılan giriş cihazda kalıcıdır; tarayıcıda 24 saat.
+        $age = SessionRepository::isAppClient() ? SessionRepository::APP_LIFETIME : self::SESSION_SECONDS;
+        $args = [
             self::hashToken($token), self::hashToken($device), $now, $now,
-            $now + self::SESSION_SECONDS, $now, $account['id'], $account['version'], $account['membership_id'],
-        ]);
+            $now + $age, $now, $age === self::SESSION_SECONDS ? 0 : 1, $account['id'], $account['version'], $account['membership_id'],
+        ];
+        try {
+            $insert->execute($args);
+        } catch (\PDOException $e) {
+            if (($e->errorInfo[1] ?? 0) !== 1054) throw $e;
+            SessionRepository::ensureAppColumn($this->database);
+            $insert->execute($args);
+        }
         if ($insert->rowCount() !== 1) {
             return null;
         }
@@ -104,7 +114,7 @@ final class DealerLogin
         (new AppHub($this->database))->securityLogin($account['id'],$account['membership_id'],$account['role'],(string)($_SERVER['HTTP_USER_AGENT'] ?? ''),$now);
         AppUsage::record($this->database,(string)$account['membership_id'],(string)($_SERVER['HTTP_USER_AGENT'] ?? ''),$now,true);
 
-        return ['token' => $token, 'device' => $device, 'age' => self::SESSION_SECONDS, 'partner_id'=>$account['partner_id'],
+        return ['token' => $token, 'device' => $device, 'age' => $age, 'partner_id'=>$account['partner_id'],
             'destination'=>$choose ? '/app?kurum=1' : ($account['role']==='customer'?'/hasta-sahibi':'/clinic')];
     }
 
