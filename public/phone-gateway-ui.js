@@ -17,8 +17,11 @@ export function mountPhoneGateway(root,api){
  let data=null,tab="kurulum",code=null,filter="all",timer=0;
  let paid=null,notice=null;import("./agent-access.js?v=1").then(m=>{notice=m.paidNotice;return m.agentAccess()}).then(a=>{paid=a.paid;if(data)draw()}).catch(()=>{});
  root.classList.add("pgw-root");
+ // Tanıtım metni veri yüklenince (draw) güncellenir; ilk çizimde veri henüz yoktur.
+ const intro=h("p",{class:"pgw-muted",text:tr("Hatırlatma, toplu mesaj ve sohbet yanıtları kliniğin kendi telefon numarasından gider. Ücretli SMS veya WhatsApp sağlayıcısı gerekmez.")});
+ const introText=()=>{if(data)intro.textContent=data.vetzimo&&data.vetzimo.available?tr("SMS'ler (onam, onay, şifre, davet, hatırlatma, toplu mesaj) VetZimo SMS ile kurumsal başlıkla gider. İsterseniz Ayarlar'dan SMS'leri kliniğin kendi telefonundan (Termux) gönderebilirsiniz; WhatsApp kliniğin kendi numarasından gider."):tr("Hatırlatma, toplu mesaj ve sohbet yanıtları kliniğin kendi telefon numarasından gider. Ücretli SMS veya WhatsApp sağlayıcısı gerekmez.")};
  const strip=h("div",{class:"pgw-strip"}),tabs=h("div",{class:"pgw-tabs",role:"tablist"}),body=h("div",{class:"pgw-body"});
- fill(root,h("header",{class:"pgw-head"},h("div",{},h("h2",{text:tr("Telefon Bağlantısı")}),h("p",{class:"pgw-muted",text:data.vetzimo&&data.vetzimo.available?tr("SMS'ler (onam, onay, şifre, davet, hatırlatma, toplu mesaj) VetZimo SMS ile kurumsal başlıkla gider. İsterseniz Ayarlar'dan SMS'leri kliniğin kendi telefonundan (Termux) gönderebilirsiniz; WhatsApp kliniğin kendi numarasından gider."):tr("Hatırlatma, toplu mesaj ve sohbet yanıtları kliniğin kendi telefon numarasından gider. Ücretli SMS veya WhatsApp sağlayıcısı gerekmez.")}))),strip,tabs,body);
+ fill(root,h("header",{class:"pgw-head"},h("div",{},h("h2",{text:tr("Telefon Bağlantısı")}),intro)),strip,tabs,body);
  const netMsg=e=>e instanceof TypeError||/failed to fetch|networkerror|load failed/i.test(e?.message||"")?tr("Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin."):e.message;
  const act=async(payload,ok)=>{try{data=await post(payload);ok&&toast(ok);draw()}catch(e){toast(netMsg(e))}};
 
@@ -174,7 +177,7 @@ export function mountPhoneGateway(root,api){
       o.status==="unknown"?h("button",{type:"button",class:"pgw-link",text:tr("Yeniden dene"),onclick:()=>{if(confirm(tr("Bu mesajın alıcıya ulaşıp ulaşmadığı bilinmiyor. Yeniden gönderilirse iki kez gidebilir. Devam edilsin mi?")))act({action:"retry",id:o.id,checked:!0})}}):null,
       o.link?h("a",{class:"pgw-link",href:o.link,target:"_blank",rel:"noopener",text:tr("Aç ve gönder"),onclick:()=>setTimeout(()=>act({action:"opened",id:o.id}),400)}):null)))))):h("p",{class:"pgw-muted pgw-empty",text:tr("Kayıt yok.")})];
  }
- function draw(){if(!data)return;drawStrip();drawTabs();fill(body,...(tab==="kurulum"?setup():tab==="ayarlar"?settings():queue()))}
+ function draw(){if(!data)return;introText();drawStrip();drawTabs();fill(body,...(tab==="kurulum"?setup():tab==="ayarlar"?settings():queue()))}
  // Anlık bağlantı kopmasında (fetch TypeError) ekrandaki bilgi korunur; küçük bir not gösterilip sonraki turda yeniden denenir.
  let offline=null;
  async function load(){try{data=await get();offline?.remove();offline=null;draw()}catch(e){
