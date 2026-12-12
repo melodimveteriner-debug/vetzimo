@@ -1871,6 +1871,19 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
   .top-menu .nav-item{padding:5px;font-size:12px}
   .top-menu .nav-item svg{display:none}
 }
+/* Üst menü: başlıklar üst çubuk gibi soldan sağa tüm genişliğe yayılır; yazı ve simge ekranla birlikte büyür */
+@media (min-width:1050px){
+  .top-menu #nav{justify-content:space-between}
+  .top-menu #nav .nav-section{flex:1 1 auto;min-width:0}
+  .top-menu #nav .nav-group{flex:1 1 auto;min-width:0}
+  .top-menu #nav .nav-group>.nav-row{display:flex;width:100%;min-width:0}
+  .top-menu #nav .nav-group>.nav-row>.nav-item{flex:1 1 auto;justify-content:center;min-width:0}
+}
+@media (min-width:1366px){
+  .top-menu #nav,.top-menu #nav .nav-section{gap:clamp(3px,.35vw,8px)}
+  .top-menu .nav-item{font-size:clamp(12.5px,.9vw,17px);min-height:clamp(32px,2.2vw,42px);padding:5px clamp(6px,.55vw,14px);gap:clamp(4px,.35vw,8px)}
+  .top-menu .nav-item svg{width:clamp(14px,1vw,19px);height:clamp(14px,1vw,19px)}
+}
 /* Telefonda üst arama: dokununca tam genişlikte açılır, 16px yazı (iOS yakınlaştırmasız), sonuçlar her şeyin üstünde */
 @media (max-width:760px){
  .topbar .clinic-search .global-search input{font-size:16px}
