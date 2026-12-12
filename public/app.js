@@ -1876,30 +1876,62 @@ const key=()=>"vzCreditAlert:"+(typeof S=="object"&&S?.scopeId||"x");
 const today=()=>new Date().toLocaleDateString("sv-SE");
 const sig=()=>(data?.items||[]).map(i=>i.kind+":"+i.level).sort().join("|");
 const closed=()=>{try{const v=JSON.parse(localStorage.getItem(key())||"null");return v&&v.day===today()&&v.sig===sig()}catch{return!1}};
-const css=`.vz-credit-alert{display:flex;gap:14px;align-items:flex-start;margin:0 0 14px;padding:14px 16px;border-radius:14px;border:1px solid color-mix(in srgb,#d97706 45%,transparent);background:color-mix(in srgb,#f59e0b 12%,var(--surface,#fff));color:inherit;position:relative}
-.vz-credit-alert.empty{border-color:color-mix(in srgb,#dc2626 50%,transparent);background:color-mix(in srgb,#ef4444 11%,var(--surface,#fff))}
-.vz-credit-alert .vca-ico{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff;background:#d97706}.vz-credit-alert.empty .vca-ico{background:#dc2626}
-.vz-credit-alert .vca-body{flex:1;min-width:0;display:grid;gap:6px}.vz-credit-alert h2{margin:0;font-size:16px;line-height:1.3}.vz-credit-alert p{margin:0;font-size:13.5px;opacity:.85}
-.vz-credit-alert ul{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px}.vz-credit-alert li{padding:3px 10px;border-radius:999px;font-size:13px;font-weight:600;background:color-mix(in srgb,currentColor 9%,transparent)}
-.vz-credit-alert li.empty{color:#b91c1c}.vz-credit-alert .vca-act{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.vz-credit-alert .vca-close{position:absolute;top:6px;right:6px;width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:inherit;font-size:20px;line-height:1;cursor:pointer;opacity:.7}.vz-credit-alert .vca-close:hover{opacity:1;background:color-mix(in srgb,currentColor 10%,transparent)}
-@media(max-width:560px){.vz-credit-alert{padding:12px 40px 12px 12px}.vz-credit-alert .vca-ico{display:none}}`;
+const css=`.vz-credit-alert{--va:#f59e0b;--vb:#f97316;--vt:#b45309;position:relative;isolation:isolate;margin:0 0 16px;padding:2px;border-radius:20px;text-align:left;background:linear-gradient(115deg,var(--va),var(--theme-primary,#7c3aed),var(--vb),var(--va));background-size:300% 300%;animation:vcaFlow 9s ease infinite,vcaIn .5s cubic-bezier(.2,.8,.2,1);box-shadow:0 18px 40px -24px var(--va)}
+.vz-credit-alert.empty{--va:#ef4444;--vb:#ec4899;--vt:#b91c1c}
+.vz-credit-alert .vca-in{position:relative;overflow:hidden;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:18px;align-items:center;padding:18px 20px;border-radius:18px;background:var(--theme-paper,var(--surface,#fff));color:var(--theme-ink,inherit)}
+.vz-credit-alert .vca-in::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(120% 140% at 0% 0%,color-mix(in srgb,var(--va) 16%,transparent),transparent 55%),radial-gradient(90% 120% at 100% 100%,color-mix(in srgb,var(--theme-primary,#7c3aed) 12%,transparent),transparent 60%)}
+.vz-credit-alert .vca-in::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,#fff 22%,transparent) 50%,transparent 70%);transform:translateX(-100%);animation:vcaShine 6s ease-in-out 1.2s infinite}
+.vz-credit-alert .vca-ico{position:relative;width:54px;height:54px;border-radius:16px;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,var(--va),var(--vb));box-shadow:0 10px 22px -10px var(--va)}
+.vz-credit-alert .vca-ico svg{width:28px;height:28px}
+.vz-credit-alert .vca-ico::after{content:"";position:absolute;inset:-6px;border-radius:20px;border:2px solid var(--va);opacity:0;animation:vcaPulse 2.4s ease-out infinite}
+.vz-credit-alert .vca-body{min-width:0;display:grid;gap:10px;text-align:left}
+.vz-credit-alert .vca-kick{margin:0;font-size:11.5px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--vt)}
+.vz-credit-alert h2{margin:0;font-size:19px;line-height:1.25;font-weight:800;text-align:left;color:inherit}
+.vz-credit-alert p.vca-note{margin:0;font-size:13.5px;line-height:1.5;text-align:left;color:var(--theme-muted,inherit);opacity:.95}
+.vz-credit-alert ul{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:10px}
+.vz-credit-alert li{display:grid;gap:6px;padding:10px 12px;border-radius:12px;border:1px solid color-mix(in srgb,var(--va) 30%,var(--theme-line,transparent));background:color-mix(in srgb,var(--va) 7%,transparent)}
+.vz-credit-alert li .vca-row{display:flex;justify-content:space-between;gap:8px;align-items:baseline;font-size:13px;font-weight:700}
+.vz-credit-alert li b{font-size:15px;font-variant-numeric:tabular-nums;color:var(--vt)}
+.vz-credit-alert li.empty b{color:#dc2626}
+.vz-credit-alert .vca-bar{height:6px;border-radius:99px;background:color-mix(in srgb,var(--va) 16%,transparent);overflow:hidden}
+.vz-credit-alert .vca-bar i{display:block;height:100%;width:var(--w);border-radius:inherit;background:linear-gradient(90deg,var(--vb),var(--va));transform-origin:left;animation:vcaGrow 1s cubic-bezier(.2,.8,.2,1) .2s both}
+.vz-credit-alert li.empty .vca-bar i{width:100%;background:repeating-linear-gradient(45deg,color-mix(in srgb,#ef4444 35%,transparent) 0 6px,transparent 6px 12px);animation:vcaStripe 1.2s linear infinite}
+.vz-credit-alert .vca-act{display:flex;flex-direction:column;gap:8px;align-items:stretch;justify-content:center}
+.vz-credit-alert .vca-buy{position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 20px;border-radius:12px;font-weight:800;font-size:14.5px;color:#fff;text-decoration:none;white-space:nowrap;background:linear-gradient(120deg,var(--theme-primary,#7c3aed),var(--vb),var(--va));background-size:200% 100%;box-shadow:0 12px 24px -12px var(--vb);transition:transform .2s,box-shadow .2s,background-position .6s}
+.vz-credit-alert .vca-buy:hover{transform:translateY(-2px);background-position:100% 0;box-shadow:0 16px 30px -12px var(--vb)}
+.vz-credit-alert .vca-buy:focus-visible{outline:3px solid var(--va);outline-offset:3px}
+.vz-credit-alert .vca-buy svg{width:18px;height:18px}
+.vz-credit-alert .vca-ask{margin:0;font-size:13px;max-width:220px;color:var(--theme-muted,inherit)}
+.vz-credit-alert .vca-close{position:absolute;top:10px;right:10px;width:34px;height:34px;border:0;border-radius:10px;background:transparent;color:var(--theme-ink,inherit);font-size:22px;line-height:1;cursor:pointer;opacity:.6;transition:opacity .2s,background .2s,transform .2s}
+.vz-credit-alert .vca-close:hover{opacity:1;transform:rotate(90deg);background:color-mix(in srgb,var(--va) 14%,transparent)}
+.vz-credit-alert .vca-close:focus-visible{opacity:1;outline:2px solid var(--va)}
+@keyframes vcaFlow{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
+@keyframes vcaIn{from{opacity:0;transform:translateY(-8px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes vcaShine{0%,70%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
+@keyframes vcaPulse{0%{opacity:.7;transform:scale(.92)}100%{opacity:0;transform:scale(1.18)}}
+@keyframes vcaGrow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes vcaStripe{to{background-position:24px 0}}
+@media(max-width:760px){.vz-credit-alert .vca-in{grid-template-columns:auto minmax(0,1fr);padding:16px 44px 16px 14px;gap:14px}.vz-credit-alert .vca-act{grid-column:1/-1}.vz-credit-alert .vca-ico{width:44px;height:44px;border-radius:13px}.vz-credit-alert .vca-ico svg{width:22px;height:22px}.vz-credit-alert h2{font-size:17px}}
+@media(prefers-reduced-motion:reduce){.vz-credit-alert,.vz-credit-alert *,.vz-credit-alert *::before,.vz-credit-alert *::after{animation:none!important;transition:none!important}}`;
 const mk=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 function card(){const main=document.getElementById("main");const old=document.querySelector(".vz-credit-alert");
  if(!main||!onHome()||!data?.items?.length||closed()){old?.remove();return}
  if(old&&old.dataset.sig===sig()&&main.contains(old))return;old?.remove();
  if(!document.getElementById("vz-credit-alert-css")){const st=mk("style");st.id="vz-credit-alert-css";st.textContent=css;document.head.append(st)}
  const empty=data.items.some(i=>i.level==="empty"),c=mk("section","vz-credit-alert"+(empty?" empty":""));c.dataset.sig=sig();c.setAttribute("role","status");
- const body=mk("div","vca-body");body.append(mk("h2","",tr(empty?"Mesaj hakkınız bitti":"Mesaj hakkınız azalıyor")));
- const ul=mk("ul");for(const i of data.items)ul.append(mk("li",i.level,i.label+": "+(i.level==="empty"?tr("bitti, gönderim durdu"):new Intl.NumberFormat("tr-TR").format(i.left)+" "+tr("kaldı"))));body.append(ul);
- body.append(mk("p","",tr(data.ended?"Bayilik süreniz bittiği için kalan krediler kullanılamaz. Aboneliğinizi yenileyin.":"Ek krediler süresizdir; kullanılıp bitene ya da bayilik süresi sona erene kadar geçerlidir. Bitince SMS / WhatsApp gönderimi durur.")));
+ const inner=mk("div","vca-in"),svg=p=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+p+"</svg>";
+ const ico=mk("span","vca-ico");ico.innerHTML=svg(empty?'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/><path d="M12 8v4"/><path d="M12 16h.01"/>':'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/><path d="M8 12h.01M12 12h.01M16 12h.01"/>');
+ const body=mk("div","vca-body");body.append(mk("p","vca-kick",tr(empty?"SMS / WhatsApp gönderimi durdu":"Kredi uyarısı")),mk("h2","",tr(empty?"Mesaj hakkınız bitti":"Mesaj hakkınız azalıyor")));
+ const nf=new Intl.NumberFormat("tr-TR"),ul=mk("ul");
+ for(const i of data.items){const li=mk("li",i.level),row=mk("div","vca-row");row.append(mk("span","",i.label),mk("b","",i.level==="empty"?tr("Bitti"):nf.format(i.left)+" "+tr("kaldı")));
+  const bar=mk("div","vca-bar"),fill=mk("i");fill.style.setProperty("--w",Math.max(4,Math.min(100,Math.round((+i.left||0)/2)))+"%");bar.append(fill);bar.setAttribute("aria-hidden","true");li.append(row,bar);ul.append(li)}
+ body.append(ul,mk("p","vca-note",tr(data.ended?"Bayilik süreniz bittiği için kalan krediler kullanılamaz. Aboneliğinizi yenileyin.":"Ek krediler süresizdir; kullanılıp bitene ya da bayilik süresi sona erene kadar geçerlidir. Bitince SMS / WhatsApp gönderimi durur.")));
  const act=mk("div","vca-act");
- if(data.canBuy){const a=mk("a","button primary",tr("Paket yükle"));a.href="#kredi-magazasi/"+(data.items.find(i=>i.level==="empty")||data.items[0]).shop;act.append(a)}
- else act.append(mk("p","",tr("Paket yüklemek için klinik yöneticinize haber verin.")));
- body.append(act);
+ if(data.canBuy){const a=mk("a","vca-buy");a.innerHTML=svg('<path d="M12 5v14M5 12h14"/>');a.append(tr("Paket yükle"));a.href="#kredi-magazasi/"+(data.items.find(i=>i.level==="empty")||data.items[0]).shop;act.append(a)}
+ else act.append(mk("p","vca-ask",tr("Paket yüklemek için klinik yöneticinize haber verin.")));
  const x=mk("button","vca-close","×");x.type="button";x.setAttribute("aria-label",tr("Uyarıyı kapat"));
- x.addEventListener("click",()=>{try{localStorage.setItem(key(),JSON.stringify({day:today(),sig:sig()}))}catch{}c.remove()});
- c.append(mk("span","vca-ico","!"),body,x);main.prepend(c)}
+ x.addEventListener("click",()=>{try{localStorage.setItem(key(),JSON.stringify({day:today(),sig:sig()}))}catch{}c.style.transition="opacity .25s,transform .25s";c.style.opacity="0";c.style.transform="translateY(-6px)";setTimeout(()=>c.remove(),260)});
+ inner.append(ico,body,act,x);c.append(inner);main.prepend(c)}
 async function load(){if(busy||document.hidden)return;if(data&&Date.now()-at<6e5){card();return}busy=!0;
  try{const r=await fetch("/api/credit-alert",{credentials:"same-origin"});if(r.ok){data=await r.json();at=Date.now()}}catch{}finally{busy=!1}card()}
 const start=()=>{const main=document.getElementById("main");if(!main||location.pathname!=="/clinic")return;

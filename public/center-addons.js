@@ -83,7 +83,10 @@ export async function mountAddonAdmin(content, {call, el, status}) {
   } else tbl.append(el("p", "Henüz ek paket siparişi yok.", {className: "muted"}));
 
   draw();
+  const jump = el("a", "", {className: "ax-jump", href: "/yonetim?tab=ek-paket-yukle"});
+  jump.append(el("strong", "Bayiye ek paket yükle"), el("span", "Havale / elden ödeme sonrası bayiyi arayıp SMS, WhatsApp ve diğer ek paketleri elle yükleyin →"));
   content.replaceChildren(
+    jump,
     el("h3", "Ek paketler"),
     hideLabel,
     el("p", "Ek paketler yalnız ücretli aktif aboneliği olan bayilerin Abonelik mağazasında görünür; deneme (demo) ve Ücretsiz paketteki bayilerde ve satış sitesinde görünmez. Bayiler aylık SMS / WhatsApp hakkı bittiğinde bu paketlerden alır; ek kredi süresizdir ve aylık hak bittikten sonra kullanılır. Kullanıcı, şube, hasta, hasta sahibi kaydı ve depolama paketleri bayinin paket sınırına eklenir. \"Diğer\" türüyle kurulum, eğitim gibi serbest ek hizmetler satabilirsiniz. Fiyatı boş bırakılan paket satışta görünmez.", {className: "muted"}),
@@ -94,8 +97,17 @@ export async function mountAddonAdmin(content, {call, el, status}) {
     tbl);
 }
 
+/** Ayrı sayfa: Bayiler › Bayiye Ek Paket Yükle (bayi ayrıntısından ?partner= ile bayi seçili açılır). */
+export async function mountAddonLoad(content, {call, el, partner = ""}) {
+  const {packages, kinds} = await call("addons");
+  const loader = mountLoader({call, el, kinds, packages: () => packages.filter(r => r.id), partner});
+  const intro = el("div", "", {className: "ax-intro"});
+  intro.append(el("h3", "Bayiye ek paket yükle"), el("p", "1) Bayiyi adı, kodu ya da telefonuyla arayın · 2) Paketi ve adedi seçin · 3) Havale referansını yazıp yükleyin. Aynı işlem iki kez kaydedilmez.", {className: "muted"}));
+  content.replaceChildren(intro, loader);
+}
+
 const fmt = n => new Intl.NumberFormat("tr-TR").format(n || 0);
-const CSS = `.ax-load{display:grid;gap:14px;max-width:1100px}
+const CSS = `.ax-load{display:grid;gap:14px;max-width:1100px}\n.ax-jump{display:grid;gap:4px;margin:0 0 18px;padding:16px 18px;border-radius:14px;color:#fff;text-decoration:none;background:linear-gradient(120deg,var(--primary,#6d28d9),#db2777,var(--primary,#6d28d9));background-size:220% 100%;animation:axFlow 8s ease infinite;box-shadow:0 10px 26px -14px var(--primary,#6d28d9)}.ax-jump strong{font-size:17px}.ax-jump span{opacity:.92;font-size:14px}.ax-jump:hover{filter:brightness(1.06)}.ax-jump:focus-visible{outline:3px solid currentColor;outline-offset:3px}\n@keyframes axFlow{0%,100%{background-position:0 50%}50%{background-position:100% 50%}}@media (prefers-reduced-motion:reduce){.ax-jump{animation:none}}\n.ax-intro h3{margin:0 0 4px}
 .ax-search{display:grid;gap:6px;position:relative}.ax-search input{width:100%;min-height:42px;font-size:15px}
 .ax-hits{display:grid;gap:4px;max-height:280px;overflow:auto;border:1px solid var(--line,#ddd);border-radius:10px;padding:4px;background:var(--surface,#fff)}
 .ax-hit{display:flex;justify-content:space-between;gap:10px;text-align:left;padding:9px 10px;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer;font:inherit}
@@ -118,7 +130,7 @@ const CSS = `.ax-load{display:grid;gap:14px;max-width:1100px}
 .ax-led td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.ax-led td.p{color:#067647}.ax-led td.m{color:#b42318}
 @media(max-width:640px){.ax-form{grid-template-columns:1fr}}`;
 
-function mountLoader({call, el, kinds, packages}) {
+function mountLoader({call, el, kinds, packages, partner = ""}) {
   if (!document.getElementById("ax-load-css")) { const st = document.createElement("style"); st.id = "ax-load-css"; st.textContent = CSS; document.head.append(st); }
   const root = el("div", "", {className: "ax-load"});
   const box = el("div", "", {className: "ax-search"});
@@ -150,6 +162,7 @@ function mountLoader({call, el, kinds, packages}) {
   q.addEventListener("focus", () => { if (!hits.childElementCount) search(); else hits.hidden = false; });
   q.addEventListener("keydown", e => { if (e.key === "Escape") hits.hidden = true; if (e.key === "ArrowDown") hits.querySelector("button")?.focus(); });
   document.addEventListener("click", e => { if (root.isConnected && !box.contains(e.target)) hits.hidden = true; });
+  if (partner) queueMicrotask(() => open(partner));
 
   async function open(id) {
     selected = id;

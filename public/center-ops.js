@@ -15,7 +15,7 @@ export async function mountCenterSuite(ui,session){
   ['genel','Genel Bakış',overview],['analiz','Gelişmiş Panel',analytics],['bayiler','Bayiler ve Yetkiler',list],
   ['muhasebe','Muhasebe',()=>finance('all')],['satislar','Satışlardan Alınan Ödemeler',()=>finance('sales')],
   ['tahsilatlar','Ek Tahsilatlar',()=>finance('collections')],['raporlar','Mali Raporlar',()=>finance('summary')],
-  ['basvurular','Demo İstek-Değerlendirme',crm],['paketler','Yazılım Paketleri',plans],['ek-paketler','Ek Paketler',addonPackages],
+  ['basvurular','Demo İstek-Değerlendirme',crm],['paketler','Yazılım Paketleri',plans],['ek-paketler','Ek Paketler',addonPackages],['ek-paket-yukle','Bayiye Ek Paket Yükle',addonLoad],
   ['abonelikler','Bayi Abonelikleri',subscriptions],['destek','Destek Talepleri',support],
   ['uygulamalar','Uygulama Yönetimi',nativeApps],['tema','Ayarlar ve Tema',theme],['bildirimler','Bildirim Merkezi',notifications],['guvenlik','Güvenlik',security],['kayitlar','İşlem Günlüğü',audit],['saglik','Sistem Sağlığı',health],
   ['odemeler','Ödeme Onayları',()=>manage('payments')],['odeme-kanallari','Ödeme Kanalları',paymentChannels],['magaza-banka','Mağaza Havale Ayarları',()=>manage('shop_bank')],['site','Satış Sitesi Stüdyosu',marketEditor],['yasal','Yasal Metinler',legalDocs],
@@ -27,7 +27,7 @@ export async function mountCenterSuite(ui,session){
  ];
  // Departman hesapları yalnız kendi bölümlerini görür (sunucu da aynı kuralı uygular).
  const department=session.department||'owner';
- const DEPARTMENT_TABS={support:['destek','iletisim'],dealer:['odeme-kanallari','abonelikler','ek-paketler','odemeler']};
+ const DEPARTMENT_TABS={support:['destek','iletisim'],dealer:['odeme-kanallari','abonelikler','ek-paket-yukle','ek-paketler','odemeler']};
  if(DEPARTMENT_TABS[department]){const keep=tabs.filter(([k])=>DEPARTMENT_TABS[department].includes(k));tabs.splice(0,tabs.length,...keep);}
  const localizedTabs={genel:'overview',muhasebe:'accounting',raporlar:'reports',paketler:'pricing',basvurular:'demo',tema:'settings'};
  for (const item of tabs) item[1]=localizedTabs[item[0]] ? uiText(localizedTabs[item[0]],item[1]) : uiLabel(item[1]);
@@ -92,7 +92,7 @@ export async function mountCenterSuite(ui,session){
  const groups=[
   // Başlıklar: günlük iş → bayiler → satış ve paketler → ödemeler → finans → iletişim → satış sitesi → uygulamalar → sistem.
   ['Panel',['genel','analiz']],
-  ['Bayiler',['bayiler','basvurular','abonelikler','destek']],
+  ['Bayiler',['bayiler','ek-paket-yukle','basvurular','abonelikler','destek']],
   ['Paketler ve satış',['paketler','ek-paketler','evde-hizmet']],
   ['Ödemeler',['odemeler','odeme-kanallari','magaza-banka']],
   ['Finans ve raporlar',['muhasebe','satislar','tahsilatlar','raporlar']],
@@ -106,7 +106,7 @@ export async function mountCenterSuite(ui,session){
  // Her sayfanın ne işe yaradığı başlığın altında görünür.
  const descriptions={genel:'Bugün müdahale etmeniz gerekenler, eksik kurulumlar ve temel göstergeler.',analiz:'Bayi, gelir ve kullanım eğilimleri.',
   bayiler:'Bayi hesapları, yetkiler, abonelik ve kullanım ayrıntıları.',basvurular:'Demo istekleri: değerlendirme, onay ve dönüşüm.',abonelikler:'Bayi paket dönemleri; atama, yenileme ve bitiş tarihleri.',destek:'Bayilerden gelen destek talepleri ve yanıtlar.',
-  paketler:'Pet, Büyükbaş ve Pet + Büyükbaş paketlerinin özellik, modül, sınır ve fiyatları.','ek-paketler':'SMS, WhatsApp ve diğer sınırlı haklar için ek paketler; gizleme ve elle kredi.','evde-hizmet':'Evde hizmet paket şablonları.',
+  paketler:'Pet, Büyükbaş ve Pet + Büyükbaş paketlerinin özellik, modül, sınır ve fiyatları.','ek-paket-yukle':'Havale / elden ödeme sonrası bayiyi arayıp SMS, WhatsApp ve diğer ek paketleri bayinin hesabına yükleyin.','ek-paketler':'SMS, WhatsApp ve diğer sınırlı haklar için ek paketler; gizleme ve elle kredi.','evde-hizmet':'Evde hizmet paket şablonları.',
   odemeler:'Bayi ödeme bildirimleri ve onaylar.','odeme-kanallari':'PayTR kart ödemesi ayarı; abonelik ve ek paket siparişleri, havale onayı.','magaza-banka':'Havale/EFT ile satış için IBAN ve alıcı bilgisi.',
   muhasebe:'Tüm bayilerin kasa hareketleri.',satislar:'Bayilerin satışlarda aldığı ödemeler.',tahsilatlar:'Bayilerin ek tahsilatları.',raporlar:'Dönemsel mali özet.',
   iletisim:'Satış sitesindeki iletişim formundan gelen mesajlar; buradan yazdığınız yanıt kişiye e-posta ile gider.',bildirimler:'E-posta (SMTP) ve bildirim kanalları.','merkez-iletisim':'Merkezin SMS/WhatsApp hattı ve yöneticiye giden uyarılar.','sms-whatsapp':'VetZimo SMS (Netgsm API), merkez WhatsApp Business, SMS paketleri ve gönderim kaydı.',duyurular:'Bayi panelinde görünen duyurular.',reklam:'Bayi panelindeki tanıtım alanları.',
@@ -262,7 +262,10 @@ export async function mountCenterSuite(ui,session){
   await m.mountAnalytics(content,{call,el,status,openPartner:id=>detail(id)});
  }
  async function addonPackages(){
-  const m=await import('./center-addons.js?v=4');await m.mountAddonAdmin(content,{call,el,status});
+  const m=await import('./center-addons.js?v=5');await m.mountAddonAdmin(content,{call,el,status});
+ }
+ async function addonLoad(){
+  const m=await import('./center-addons.js?v=5');await m.mountAddonLoad(content,{call,el,status,partner:params.get('partner')||''});
  }
  async function paymentChannels(){
   // Abonelik satışı: kart (PayTR iFrame) ve havale. Kart ödemesi PayTR bildirimiyle otomatik onaylanır.
@@ -707,7 +710,7 @@ export async function mountCenterSuite(ui,session){
   ]);
   const p=data.partner;
   const actions=el('div','',{className:'center-toolbar'});
-  actions.append(button('Bayi listesine dön',list),button('Paket ve abonelik',()=>subscription(id)));
+  actions.append(button('Bayi listesine dön',list),button('Paket ve abonelik',()=>subscription(id)),el('a','Ek paket yükle',{className:'button',href:url('ek-paket-yukle',{partner:id})}));
   const active=Boolean(Number(p.active));
   actions.append(button(active?'Bayiyi kapat':'Bayiyi etkinleştir',async()=>{
    if(active&&!confirm('Bu bayinin aktif oturumları kapatılacak. Devam edilsin mi?'))return;
