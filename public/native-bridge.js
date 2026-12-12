@@ -467,30 +467,53 @@ function desktopUpdates() {
   desktop.updateState?.().then(show).catch(() => {});
 }
 
-// ── Mobil / tablet uygulaması: yukarıdan çekerek yenileme
-const touchApp = appWindow && !desktop && matchMedia("(pointer: coarse)").matches;
-const blocked = el => !!el?.closest?.("canvas,input,textarea,select,[contenteditable=true],dialog[open],.leaflet-container,.maplibregl-map,[data-no-ptr],.vz-lock,.signature-pad,.sig-pad");
-const scrolledParent = el => { for (let n = el; n && n !== document.body; n = n.parentElement) { if (n.scrollTop > 0 && /(auto|scroll)/.test(getComputedStyle(n).overflowY)) return true; } return false; };
+// ── Mobil / tablet (uygulama ve tarayıcı): sayfanın en üstündeyken aşağı çekerek yenileme.
+// Yanlışlıkla yenilenmesin diye: yalnız tek parmakla, sayfa ve içindeki kaydırma alanları en üstteyken, belirgin dikey
+// çekişte (~150 px) ve bırakıldığında hâlâ en üstteyse; açık pencere/menü, harita, imza, çizim ve yazı alanlarında çalışmaz.
+// Kaydedilmemiş form varsa önce sorulur. Adres (#sayfa) korunur; ana sayfa önbellekten anında açılır.
+const touchApp = !desktop && matchMedia("(pointer: coarse)").matches && "ontouchstart" in window;
+const blocked = el => !!el?.closest?.("canvas,input,textarea,select,[contenteditable=true],[contenteditable=''],dialog,.leaflet-container,.maplibregl-map,[data-no-ptr],.vz-lock,.signature-pad,.sig-pad,.vz-find,video");
+const overlayOpen = () => [...document.querySelectorAll("dialog[open],[aria-modal=true],.vz-lock")].some(n => !n.hidden && n.getClientRects().length && getComputedStyle(n).visibility !== "hidden");
+const scrolledParent = el => { for (let n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) { if (n.scrollTop > 0 && /(auto|scroll)/.test(getComputedStyle(n).overflowY)) return true; } return false; };
+const atTop = el => (scrollY || document.documentElement.scrollTop || 0) <= 0 && !scrolledParent(el);
 function pullToRefresh() {
   if (!touchApp) return;
-  document.documentElement.style.overscrollBehaviorY = "contain";
-  let y0 = null, x0 = 0, dy = 0, ind = null;
-  const reset = () => { y0 = null; dy = 0; if (ind) { ind.style.transform = "translate(-50%,-60px)"; ind.style.opacity = "0"; } };
+  // Tarayıcının kendi çekerek yenilemesiyle çift yenileme olmasın.
+  document.documentElement.style.overscrollBehaviorY = "contain"; document.body.style.overscrollBehaviorY = "contain";
+  const LIMIT = 75; // gösterge mesafesi (parmak ≈ 150 px)
+  let y0 = null, x0 = 0, dy = 0, start = null, ind = null, busy = false;
+  const reset = () => { y0 = null; dy = 0; start = null; if (ind) { delete ind.dataset.top; ind.style.transform = "translate(-50%,-60px)"; ind.style.opacity = "0"; ind.classList.remove("ready"); } };
   addEventListener("touchstart", e => {
-    if (e.touches.length !== 1 || scrollY > 0 || blocked(e.target) || scrolledParent(e.target) || document.querySelector(".vz-lock")) { y0 = null; return; }
-    y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; dy = 0;
+    if (busy || e.touches.length !== 1 || blocked(e.target) || overlayOpen() || !atTop(e.target) || String(getSelection?.() || "")) { y0 = null; return; }
+    y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; dy = 0; start = e.target;
   }, {passive: true});
   addEventListener("touchmove", e => {
     if (y0 === null) return;
+    if (e.touches.length !== 1) { reset(); return; }
     dy = e.touches[0].clientY - y0;
-    if (dy < 0 || Math.abs(e.touches[0].clientX - x0) > dy) { if (dy < -10) reset(); return; }
-    if (!ind) { ind = document.createElement("div"); ind.className = "vz-ptr"; ind.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'; document.body.append(ind); }
-    const d = Math.min(dy * 0.5, 90);
-    ind.style.opacity = String(Math.min(1, d / 50)); ind.style.transform = `translate(-50%,${d - 50}px) rotate(${d * 4}deg)`;
-    ind.classList.toggle("ready", d >= 70);
+    const dx = Math.abs(e.touches[0].clientX - x0);
+    if (dy < 0 || (dy < 30 && dx > dy) || dx > 60) { if (dy < -10 || dx > 60) reset(); return; }
+    if (!atTop(start)) { reset(); return; }
+    if (!ind) {
+      ind = document.createElement("div"); ind.className = "vz-ptr"; ind.setAttribute("role", "status"); ind.setAttribute("aria-label", tr("Yenile"));
+      ind.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      document.body.append(ind);
+    }
+    if (!ind.dataset.top) { // gösterge üst çubuğun hemen altından iner
+      const bar = [...document.querySelectorAll("header,.topbar,.app-header,.clinic-topbar,[role=banner]")].map(n => n.getBoundingClientRect()).filter(r => r.top <= 1 && r.height < 160 && r.width > innerWidth / 2).reduce((m, r) => Math.max(m, r.bottom), 0);
+      ind.style.top = Math.max(0, bar) + 8 + "px"; ind.dataset.top = "1";
+    }
+    const d = Math.min(dy * 0.5, 95);
+    ind.style.opacity = String(Math.min(1, d / 45)); ind.style.transform = `translate(-50%,${d - 50}px) rotate(${d * 4}deg)`;
+    const ready = d >= LIMIT;
+    if (ready && !ind.classList.contains("ready")) navigator.vibrate?.(8);
+    ind.classList.toggle("ready", ready);
   }, {passive: true});
   addEventListener("touchend", () => {
-    if (y0 !== null && dy * 0.5 >= 70 && confirmLeave()) { ind?.classList.add("spin"); dirty.clear(); setTimeout(() => location.reload(), 120); return; }
+    if (y0 !== null && dy * 0.5 >= LIMIT && atTop(start) && !overlayOpen() && confirmLeave()) {
+      busy = true; ind?.classList.add("spin"); dirty.clear();
+      setTimeout(() => location.reload(), 150); return;
+    }
     reset();
   }, {passive: true});
   addEventListener("touchcancel", reset, {passive: true});
@@ -499,7 +522,7 @@ function pullToRefresh() {
 // ── Mobil / tablet: ekranın sol kenarından sağa kaydırınca geri (Android'de sistemin kendi geri hareketi kullanılır)
 function edgeSwipeBack() {
   const android = platform === "android" || /Android/i.test(navigator.userAgent);
-  if (!touchApp || android) return;
+  if (!touchApp || !appWindow || android) return;
   let x0 = null, y0 = 0, chip = null;
   addEventListener("touchstart", e => { const t = e.touches[0]; x0 = e.touches.length === 1 && t.clientX <= 22 && !blocked(e.target) ? t.clientX : null; y0 = t.clientY; }, {passive: true});
   addEventListener("touchmove", e => {
@@ -557,8 +580,8 @@ function androidApp() {
 }
 
 async function init() {
-  const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "/native-bridge.css?v=4"; document.head.append(css);
-  appNav(); contextMenu(); navKeys(); unsavedGuard(); findBar(); desktopUpdates(); /* Sayfa hiçbir zaman kendiliğinden ya da aşağı çekince yenilenmez (yenileme yalnız menüdeki "Yenile" ile). */ edgeSwipeBack(); androidApp();
+  const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "/native-bridge.css?v=5"; document.head.append(css);
+  appNav(); contextMenu(); navKeys(); unsavedGuard(); findBar(); desktopUpdates(); /* Sayfa kendiliğinden yenilenmez; mobil/tablette yalnız en üstte bilinçli aşağı çekişle ya da menüdeki "Yenile" ile. */ pullToRefresh(); edgeSwipeBack(); androidApp();
   if (!native && !desktop && "serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("/vetzimo-sw.js", {scope: "/", updateViaCache: "none"}).catch(() => {});
   offlineBanner();
   try { await load(); } catch (e) { return; } // giriş yapılmamış
