@@ -1137,8 +1137,9 @@ try {
             reply((new VetNet\Cpanel\AppDownloads($db,dirname(__DIR__),(string)$config['rateSecret']))->stats($days,$now)+['origin'=>$origin]);
         }
         if ($method==='GET' && $action==='chart-blur') reply((new VetNet\Cpanel\Appearance($db))->chartBlur());
-        if ($method==='GET' && in_array($action,['sms-provider','sms-provider-balance','sms-provider-senders'],true)) {
+        if ($method==='GET' && in_array($action,['sms-provider','sms-provider-balance','sms-provider-senders','sms-provider-report'],true)) {
             $smsProvider=new VetNet\Cpanel\SmsProvider($db);
+            if ($action==='sms-provider-report') reply($smsProvider->report(array_map(static fn($v)=>is_scalar($v)?(string)$v:'',array_intersect_key($_GET,array_flip(['from','to','partner','phone','state','channel','source','page']))),$now));
             if ($action==='sms-provider') reply($smsProvider->overview()+['packages'=>array_values(array_filter((new VetNet\Cpanel\AddonPackages($db))->catalog(),static fn($r)=>($r['kind'] ?? '')===VetNet\Cpanel\AddonPackages::VSMS))]);
             if ($action==='sms-provider-balance') reply(['balance'=>$smsProvider->balance()]);
             reply(['senders'=>$smsProvider->senders()]);

@@ -257,14 +257,15 @@ ok(count($hp['items'])===1 && $hp['items'][0]['body']==='Telefondan giden' && $h
 ok(count($hw['items'])===1 && $hw['items'][0]['channel']==='whatsapp' && !isset($hw['vetzimo']),'WhatsApp sekmesi yanlış');
 ok(count($ha['items'])===count($hv['items'])+1,'Tüm SMS geçmişi iki sekmenin toplamı değil');
 $sum=$hv['vetzimo'];
-$usedDb=(int)$db->query("SELECT COALESCE(SUM(units),0) FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND via='netgsm' AND status IN ('sent','unknown')")->fetchColumn();
+$usedDb=(int)$db->query("SELECT COALESCE(SUM(units),0) FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND via='netgsm' AND charge<>'' AND status IN ('sent','unknown') AND dlr<>'NOT_DELIVERED'")->fetchColumn();
 ok($sum['active'] && $sum['credits']===$credit() && $sum['credits']===0 && $sum['bought']===37 && $sum['used']===$usedDb && $sum['reserved']===0 && $sum['delivered']>0,'Kalan kredi özeti yanlış: '.json_encode($sum));
 $addon->add($partner,'vsms',5,'Test paketi 2','grant:t2',$now);
 $sum=$bulkH->history($actor,'sms','vetzimo',$now)['vetzimo'];
 ok($sum['credits']===5 && $sum['bought']===42,'Paket alınca kalan kredi güncellenmedi');
 $r1=$gw->enqueue($partner,'sms','05551000281','Ayrılan kredi','manual','note:res',0,$now+0);
 $sum=$bulkH->history($actor,'sms','vetzimo',$now)['vetzimo'];
-ok($sum['credits']===4 && $sum['reserved']===1,'Sıradaki mesaj kredisi ayrılmış görünmüyor: '.json_encode($sum));
+// Kalan kredi yalnız gönderilince düşer: sıradaki mesajın kredisi ayrılır ama kalanın içinde görünür.
+ok($sum['credits']===5 && $sum['usable']===4 && $sum['reserved']===1,'Sıradaki mesaj kredisi ayrılmış görünmüyor: '.json_encode($sum));
 try { $bulkH->history($actor,'whatsapp','vetzimo',$now); $accepted=true; } catch (RuntimeException) { $accepted=false; }
 ok(!$accepted,'WhatsApp için VetZimo yolu kabul edildi');
 $sp->dispatch($now,10);

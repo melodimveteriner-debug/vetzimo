@@ -478,10 +478,237 @@ final class SmsProvider
                 $st = (string)($r['status'] ?? '');
                 if (!in_array($st, ['PENDING', 'DELIVERED', 'NOT_DELIVERED'], true)) continue;
                 $u = $this->db->prepare("UPDATE phone_outbox SET dlr=?,error=IF(?='NOT_DELIVERED',?,error) WHERE via='netgsm' AND ext_id=?");
-                $u->execute([$st, $st, mb_substr('İletilmedi: '.(string)($r['failReason'] ?? 'operatör teslim edemedi'), 0, 300), (string)($r['jobId'] ?? '')]);
+                $job = (string)($r['jobId'] ?? '');
+                $u->execute([$st, $st, mb_substr('İletilmedi: '.(string)($r['failReason'] ?? 'operatör teslim edemedi'), 0, 300), $job]);
                 $updated += $u->rowCount();
+                if ($st === 'NOT_DELIVERED' && $job !== '') {
+                    // Operatör teslim edemedi: alıcıya ulaşmayan SMS'in kredisi bayiye iade edilir (bir kez).
+                    $c = $this->db->prepare("SELECT partner_id,charge FROM phone_outbox WHERE via='netgsm' AND ext_id=? AND charge<>'' AND dlr='NOT_DELIVERED'");
+                    $c->execute([$job]);
+                    foreach ($c->fetchAll(PDO::FETCH_ASSOC) as $row) (new AddonPackages($this->db))->refundUnits($row['partner_id'], AddonPackages::VSMS, $row['charge'], $now);
+                }
             }
         }
         return $updated;
+    }
+
+    // ───────────────────────────── detaylı inceleme ─────────────────────────────
+    /** Rapor durumları: kuyruk durumu + operatör iletim raporu tek bir duruma indirgenir. */
+    public const STATES = ['delivered', 'sent', 'not_delivered', 'pending', 'failed', 'expired', 'cancelled'];
+    private const STATE_SQL = "CASE WHEN o.status IN ('queued','claimed') THEN 'pending'
+        WHEN o.status IN ('sent','unknown') AND o.dlr='NOT_DELIVERED' THEN 'not_delivered'
+        WHEN o.status IN ('sent','unknown') AND o.dlr='DELIVERED' THEN 'delivered'
+        WHEN o.status IN ('sent','unknown') THEN 'sent' ELSE o.status END";
+    /** Krediden düşülmüş sayılan (gönderilmiş ya da gönderilmek üzere ayrılmış) kayıt. */
+    private const CHARGED_SQL = "o.charge<>'' AND o.status IN ('queued','claimed','sent','unknown') AND o.dlr<>'NOT_DELIVERED'";
+    private const TZ = 10800; // Türkiye saati (UTC+3, yaz saati uygulaması yok)
+
+    /**
+     * Merkezden giden (Netgsm / WhatsApp Business) mesajların detaylı incelemesi: tarih, bayi, numara, durum, kanal ve kaynağa
+     * göre süzülür; toplamlar, günlük ve aylık seri, bayi bazında kredi (yüklenen, gönderilen, bekleyen, iade, kalan) ve
+     * kredi defteri ile kuyruk kayıtlarının mutabakatı döner. Gönderilmeyen mesajın kredisi düşülmüş sayılmaz.
+     */
+    public function report(array $f, int $now): array
+    {
+        self::schema($this->db);
+        $this->reportIndex();
+        $day = static fn(int $t): string => gmdate('Y-m-d', $t + self::TZ);
+        $start = static function (string $d): ?int {
+            if (!preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/', $d, $m) || !checkdate((int)$m[2], (int)$m[3], (int)$m[1])) return null;
+            return gmmktime(0, 0, 0, (int)$m[2], (int)$m[3], (int)$m[1]) - self::TZ;
+        };
+        $today = $start($day($now));
+        $from = $start((string)($f['from'] ?? '')) ?? $start(substr($day($now), 0, 8).'01');
+        $to = $start((string)($f['to'] ?? '')) ?? $today;
+        if ($to < $from) [$from, $to] = [$to, $from];
+        if ($to - $from > 400 * 86400) $from = $to - 400 * 86400;
+        $until = $to + 86400;
+
+        $where = ["o.via IN ('netgsm','wacloud')"]; $args = [];
+        $partner = is_string($f['partner'] ?? null) ? mb_substr(trim($f['partner']), 0, 80) : '';
+        if ($partner === 'center') $partner = self::CENTER_PARTNER;
+        if ($partner !== '') { $where[] = 'o.partner_id=?'; $args[] = $partner; }
+        $digits = preg_replace('/\D/', '', (string)($f['phone'] ?? '')) ?? '';
+        if (strlen($digits) > 10) $digits = substr($digits, -10);
+        if (strlen($digits) >= 4) { $where[] = 'o.phone LIKE ?'; $args[] = '%'.$digits; } else $digits = '';
+        $channel = in_array($f['channel'] ?? '', ['sms', 'whatsapp'], true) ? $f['channel'] : '';
+        if ($channel !== '') { $where[] = 'o.channel=?'; $args[] = $channel; }
+        $source = in_array($f['source'] ?? '', ['reminder', 'bulk', 'inbox', 'test', 'manual', 'center'], true) ? $f['source'] : '';
+        if ($source !== '') { $where[] = 'o.source=?'; $args[] = $source; }
+        $base = implode(' AND ', $where);
+        $range = $base.' AND o.created_at>=? AND o.created_at<?';
+        $rangeArgs = [...$args, $from, $until];
+        $state = in_array($f['state'] ?? '', [...self::STATES, 'ok', 'bad'], true) ? $f['state'] : '';
+        $stateWhere = match ($state) {
+            '' => '', 'ok' => " AND (".self::STATE_SQL.") IN ('delivered','sent')",
+            'bad' => " AND (".self::STATE_SQL.") IN ('not_delivered','failed','expired','cancelled')",
+            default => ' AND ('.self::STATE_SQL.')='.$this->db->quote($state),
+        };
+        $run = function (string $sql, array $a): array { $q = $this->db->prepare($sql); $q->execute($a); return $q->fetchAll(PDO::FETCH_ASSOC); };
+        $blank = static fn(): array => array_fill_keys(self::STATES, 0);
+        $credit = "SUM(IF(".self::CHARGED_SQL." AND o.status IN ('sent','unknown'),o.units,0))";
+
+        // Toplamlar (süzgeçteki aralık): mesaj adedi, SMS parçası, kredi.
+        $totals = ['count' => $blank(), 'units' => $blank(), 'messages' => 0, 'parts' => 0, 'creditSpent' => 0, 'creditPending' => 0, 'creditRefunded' => 0];
+        foreach ($run('SELECT '.self::STATE_SQL." st,COUNT(*) n,COALESCE(SUM(o.units),0) u,COALESCE($credit,0) c,
+                COALESCE(SUM(IF(".self::CHARGED_SQL." AND o.status IN ('queued','claimed'),o.units,0)),0) p,
+                COALESCE(SUM(IF(o.charge<>'' AND NOT (".self::CHARGED_SQL."),o.units,0)),0) r
+                FROM phone_outbox o WHERE $range GROUP BY st", $rangeArgs) as $r) {
+            if (!isset($totals['count'][$r['st']])) continue;
+            $totals['count'][$r['st']] += (int)$r['n']; $totals['units'][$r['st']] += (int)$r['u'];
+            $totals['messages'] += (int)$r['n']; $totals['parts'] += (int)$r['u'];
+            $totals['creditSpent'] += (int)$r['c']; $totals['creditPending'] += (int)$r['p']; $totals['creditRefunded'] += (int)$r['r'];
+        }
+
+        // Günlük seri (aralıktaki her gün) ve son 12 ayın aylık serisi (aralığın son ayına kadar).
+        $series = function (string $fmt, int $a, int $b) use ($run, $base, $args, $blank, $credit): array {
+            $out = [];
+            foreach ($run("SELECT DATE_FORMAT(DATE_ADD('1970-01-01',INTERVAL o.created_at+".self::TZ." SECOND),'$fmt') k,".self::STATE_SQL." st,
+                    COUNT(*) n,COALESCE(SUM(o.units),0) u,COALESCE($credit,0) c FROM phone_outbox o WHERE $base AND o.created_at>=? AND o.created_at<? GROUP BY k,st", [...$args, $a, $b]) as $r) {
+                $out[$r['k']] ??= ['count' => $blank(), 'units' => 0, 'credit' => 0];
+                if (isset($out[$r['k']]['count'][$r['st']])) $out[$r['k']]['count'][$r['st']] += (int)$r['n'];
+                $out[$r['k']]['units'] += (int)$r['u']; $out[$r['k']]['credit'] += (int)$r['c'];
+            }
+            return $out;
+        };
+        $daily = [];
+        $got = $series('%Y-%m-%d', $from, $until);
+        for ($t = $to; $t >= $from; $t -= 86400) { $k = $day($t); $daily[] = ['day' => $k] + ($got[$k] ?? ['count' => $blank(), 'units' => 0, 'credit' => 0]); }
+        [$y, $m] = array_map('intval', explode('-', $day($to)));
+        $monthStart = static fn(int $y, int $m): int => gmmktime(0, 0, 0, $m, 1, $y) - self::TZ;
+        $got = $series('%Y-%m', $monthStart($y, $m - 11), $monthStart($y, $m + 1));
+        $monthly = [];
+        for ($i = 0; $i < 12; $i++) { $k = gmdate('Y-m', gmmktime(0, 0, 0, $m - $i, 1, $y)); $monthly[] = ['month' => $k] + ($got[$k] ?? ['count' => $blank(), 'units' => 0, 'credit' => 0]); }
+
+        // Bugün / bu ay / tüm zamanlar (tarih süzgecinden bağımsız; diğer süzgeçler geçerli).
+        $mNow = $monthStart((int)gmdate('Y', $now + self::TZ), (int)gmdate('n', $now + self::TZ));
+        $sent = "o.status IN ('sent','unknown') AND o.dlr<>'NOT_DELIVERED'";
+        $bad = "(o.status IN ('failed','expired','cancelled') OR o.dlr='NOT_DELIVERED')";
+        $p = $run("SELECT
+            COUNT(CASE WHEN o.created_at>=? AND $sent THEN 1 END) ds, COALESCE(SUM(CASE WHEN o.created_at>=? AND $sent THEN o.units END),0) du, COUNT(CASE WHEN o.created_at>=? AND $bad THEN 1 END) db,
+            COUNT(CASE WHEN o.created_at>=? AND $sent THEN 1 END) ms, COALESCE(SUM(CASE WHEN o.created_at>=? AND $sent THEN o.units END),0) mu, COUNT(CASE WHEN o.created_at>=? AND $bad THEN 1 END) mb,
+            COUNT(CASE WHEN $sent THEN 1 END) als, COALESCE(SUM(CASE WHEN $sent THEN o.units END),0) alu, COUNT(CASE WHEN $bad THEN 1 END) alb,
+            COUNT(CASE WHEN o.status IN ('queued','claimed') THEN 1 END) q
+            FROM phone_outbox o WHERE $base", [$today, $today, $today, $mNow, $mNow, $mNow, ...$args])[0];
+        $periods = ['today' => ['sent' => (int)$p['ds'], 'units' => (int)$p['du'], 'bad' => (int)$p['db']],
+            'month' => ['sent' => (int)$p['ms'], 'units' => (int)$p['mu'], 'bad' => (int)$p['mb']],
+            'all' => ['sent' => (int)$p['als'], 'units' => (int)$p['alu'], 'bad' => (int)$p['alb']], 'queued' => (int)$p['q']];
+
+        // Bayi bazında kredi (defter) ve aralıktaki gönderimler.
+        $partners = [];
+        $lw = $partner !== '' ? ' AND partner_id=?' : '';
+        try {
+            foreach ($run("SELECT partner_id,
+                    COALESCE(SUM(IF(delta>0 AND ref NOT LIKE 'refund:%',delta,0)),0) loaded,
+                    COALESCE(SUM(IF(delta<0 AND ref NOT LIKE 'use:%',-delta,0)),0) removed,
+                    COALESCE(SUM(IF(ref LIKE 'use:%',-delta,0)),0) used,
+                    COALESCE(SUM(IF(ref LIKE 'refund:%',delta,0)),0) refunded,
+                    COALESCE(SUM(delta),0) balance
+                    FROM clinic_addon_ledger WHERE kind='vsms'$lw GROUP BY partner_id", $partner !== '' ? [$partner] : []) as $r) {
+                $partners[$r['partner_id']] = array_map('intval', array_diff_key($r, ['partner_id' => 1]));
+            }
+        } catch (\PDOException $e) { if ($e->getCode() !== '42S02') throw $e; }
+        foreach ($run("SELECT o.partner_id,SUM(o.units) u FROM phone_outbox o WHERE o.via='netgsm' AND o.status IN ('queued','claimed') AND o.charge<>''".($partner !== '' ? ' AND o.partner_id=?' : '').' GROUP BY o.partner_id', $partner !== '' ? [$partner] : []) as $r) {
+            $partners[$r['partner_id']] ??= ['loaded' => 0, 'removed' => 0, 'used' => 0, 'refunded' => 0, 'balance' => 0];
+            $partners[$r['partner_id']]['pending'] = (int)$r['u'];
+        }
+        $inRange = [];
+        foreach ($run('SELECT o.partner_id,'.self::STATE_SQL." st,COUNT(*) n,COALESCE(SUM(o.units),0) u FROM phone_outbox o WHERE $range GROUP BY o.partner_id,st", $rangeArgs) as $r) {
+            $inRange[$r['partner_id']] ??= ['count' => $blank(), 'units' => 0];
+            if (isset($inRange[$r['partner_id']]['count'][$r['st']])) $inRange[$r['partner_id']]['count'][$r['st']] += (int)$r['n'];
+            $inRange[$r['partner_id']]['units'] += (int)$r['u'];
+        }
+
+        // Mutabakat: son 90 günde krediden düşülen her mesaj için defterdeki net düşüm (düşüm − iade), kuyruktaki
+        // gönderilmiş/bekleyen kayıtların parça toplamına eşit olmalı. Fark varsa bayi satırında gösterilir.
+        $since = $now - 90 * 86400;
+        $check = [];
+        try {
+            foreach ($run("SELECT u.partner_id,SUM(-u.delta)-COALESCE(SUM(r.delta),0) net FROM clinic_addon_ledger u
+                    LEFT JOIN clinic_addon_ledger r ON r.partner_id=u.partner_id AND r.ref=CONCAT('refund:',SUBSTRING(u.ref,5))
+                    WHERE u.kind='vsms' AND u.created_at>=? AND u.ref LIKE 'use:nsms:%'".($partner !== '' ? ' AND u.partner_id=?' : '').' GROUP BY u.partner_id',
+                    $partner !== '' ? [$since, $partner] : [$since]) as $r) $check[$r['partner_id']] = ['ledger' => (int)$r['net'], 'queue' => 0];
+            foreach ($run("SELECT o.partner_id,SUM(o.units) u FROM phone_outbox o JOIN clinic_addon_ledger u ON u.partner_id=(o.partner_id COLLATE utf8mb4_bin) AND u.ref=CONCAT('use:',o.charge)
+                    WHERE o.via='netgsm' AND ".self::CHARGED_SQL." AND o.created_at>=? AND u.created_at>=?".($partner !== '' ? ' AND o.partner_id=?' : '').' GROUP BY o.partner_id',
+                    $partner !== '' ? [$since - 90 * 86400, $since, $partner] : [$since - 90 * 86400, $since]) as $r) {
+                $check[$r['partner_id']] ??= ['ledger' => 0, 'queue' => 0];
+                $check[$r['partner_id']]['queue'] = (int)$r['u'];
+            }
+        } catch (\PDOException $e) { if ($e->getCode() !== '42S02') throw $e; }
+
+        $ids = array_values(array_unique([...array_keys($partners), ...array_keys($inRange)]));
+        $names = $this->partnerNames($ids);
+        $rows = [];
+        $sum = ['loaded' => 0, 'spent' => 0, 'pending' => 0, 'refunded' => 0, 'left' => 0, 'available' => 0];
+        foreach ($ids as $id) {
+            $l = ($partners[$id] ?? []) + ['loaded' => 0, 'removed' => 0, 'used' => 0, 'refunded' => 0, 'balance' => 0, 'pending' => 0];
+            $spent = $l['used'] - $l['refunded'] - $l['pending'];
+            $c = $check[$id] ?? ['ledger' => 0, 'queue' => 0];
+            $row = ['id' => $id, 'name' => $id === self::CENTER_PARTNER ? 'VetZimo merkez' : ($names[$id] ?? $id), 'center' => $id === self::CENTER_PARTNER,
+                'loaded' => $l['loaded'], 'removed' => $l['removed'], 'spent' => $spent, 'pending' => $l['pending'], 'refunded' => $l['refunded'],
+                'left' => $l['balance'] + $l['pending'], 'available' => $l['balance'],
+                'range' => $inRange[$id] ?? ['count' => $blank(), 'units' => 0], 'mismatch' => $c['ledger'] - $c['queue']];
+            $rows[] = $row;
+            foreach ($sum as $k => $_) $sum[$k] += $row[$k];
+        }
+        usort($rows, static fn($a, $b) => [$b['range']['units'], $b['spent'], $b['left']] <=> [$a['range']['units'], $a['spent'], $a['left']]);
+        $mismatch = array_values(array_filter($rows, static fn($r) => $r['mismatch'] !== 0));
+
+        // Mesaj listesi (sayfalı, en yeni üstte).
+        $size = 50;
+        $total = (int)$run("SELECT COUNT(*) n FROM phone_outbox o WHERE $range$stateWhere", $rangeArgs)[0]['n'];
+        $pages = max(1, (int)ceil($total / $size));
+        $page = max(1, min($pages, (int)($f['page'] ?? 1)));
+        $list = [];
+        $lr = $run('SELECT o.id,o.partner_id,o.channel,o.via,o.phone,LEFT(o.body,320) body,o.source,o.status,o.error,o.units,o.dlr,o.charge,o.created_at,o.done_at,'.self::STATE_SQL." st
+            FROM phone_outbox o WHERE $range$stateWhere ORDER BY o.id DESC LIMIT $size OFFSET ".(($page - 1) * $size), $rangeArgs);
+        $names += $this->partnerNames(array_diff(array_unique(array_column($lr, 'partner_id')), array_keys($names)));
+        foreach ($lr as $r) {
+            $d = preg_replace('/\D/', '', $r['phone']) ?? '';
+            $list[] = ['id' => (int)$r['id'], 'partnerId' => $r['partner_id'] === self::CENTER_PARTNER ? 'center' : $r['partner_id'], 'partner' => $r['partner_id'] === self::CENTER_PARTNER ? 'VetZimo merkez' : ($names[$r['partner_id']] ?? $r['partner_id']),
+                'channel' => $r['channel'], 'via' => $r['via'], 'phone' => strlen($d) === 12 ? '0'.substr($d, 2, 3).' '.substr($d, 5, 3).' '.substr($d, 8, 2).' '.substr($d, 10) : $r['phone'],
+                'body' => $r['body'], 'source' => $r['source'], 'status' => $r['status'], 'state' => $r['st'], 'dlr' => $r['dlr'], 'error' => $r['error'], 'units' => (int)$r['units'],
+                'charged' => $r['charge'] !== '', 'at' => (int)$r['created_at'], 'doneAt' => $r['done_at'] === null ? null : (int)$r['done_at']];
+        }
+
+        // Süzgeç için bayi seçenekleri: kredisi ya da merkezden gönderimi olan bayiler.
+        $opts = [];
+        try {
+            $ids2 = $this->db->query("SELECT DISTINCT partner_id FROM clinic_addon_ledger WHERE kind='vsms' LIMIT 2000")->fetchAll(PDO::FETCH_COLUMN);
+        } catch (\PDOException) { $ids2 = []; }
+        $q = $this->db->prepare("SELECT DISTINCT partner_id FROM phone_outbox WHERE via IN ('netgsm','wacloud') AND created_at>=? LIMIT 2000");
+        $q->execute([$now - 400 * 86400]);
+        $ids2 = array_values(array_unique([...$ids2, ...$q->fetchAll(PDO::FETCH_COLUMN)]));
+        $n2 = $this->partnerNames(array_diff($ids2, array_keys($names))) + $names;
+        foreach ($ids2 as $id) $opts[] = ['id' => $id === self::CENTER_PARTNER ? 'center' : $id, 'name' => $id === self::CENTER_PARTNER ? 'VetZimo merkez' : ($n2[$id] ?? $id)];
+        usort($opts, static fn($a, $b) => strcmp(mb_strtolower($a['name']), mb_strtolower($b['name'])));
+
+        return ['filter' => ['from' => $day($from), 'to' => $day($to), 'partner' => $partner === self::CENTER_PARTNER ? 'center' : $partner, 'phone' => $digits,
+                'state' => $state, 'channel' => $channel, 'source' => $source, 'page' => $page],
+            'totals' => $totals, 'periods' => $periods, 'daily' => $daily, 'monthly' => $monthly,
+            'partners' => array_slice($rows, 0, 300), 'partnerCount' => count($rows), 'credit' => $sum, 'mismatch' => $mismatch,
+            'list' => $list, 'total' => $total, 'pages' => $pages, 'pageSize' => $size, 'partnerOptions' => $opts, 'generatedAt' => $now];
+    }
+
+    /** @param list<string> $ids @return array<string,string> */
+    private function partnerNames(array $ids): array
+    {
+        $ids = array_values(array_filter($ids, static fn($i) => $i !== self::CENTER_PARTNER));
+        $out = [];
+        foreach (array_chunk($ids, 500) as $part) {
+            $q = $this->db->prepare('SELECT id,name FROM partner_account WHERE id IN ('.implode(',', array_fill(0, count($part), '?')).')');
+            $q->execute($part);
+            $out += $q->fetchAll(PDO::FETCH_KEY_PAIR);
+        }
+        return $out;
+    }
+
+    /** Tarih aralığı sorguları için (via, created_at) indeksi; canlıda geçiş dosyası uygulanmamışsa bir kez eklenir. */
+    private function reportIndex(): void
+    {
+        try {
+            $q = $this->db->query("SHOW INDEX FROM phone_outbox WHERE Key_name='via_time'");
+            if (!$q->fetch()) $this->db->exec('ALTER TABLE phone_outbox ADD KEY IF NOT EXISTS via_time (via,created_at)');
+        } catch (\PDOException $e) { error_log('VetZimo sms report index: '.$e->getCode()); }
     }
 }

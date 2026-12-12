@@ -340,9 +340,9 @@ final class PhoneGateway
     {
         $month = (new \DateTimeImmutable('@'.$now))->setTimezone(new \DateTimeZone('Europe/Istanbul'))->modify('first day of this month')->setTime(0, 0)->getTimestamp();
         $q = $this->db->prepare("SELECT
-              COALESCE(SUM(CASE WHEN status IN ('sent','unknown') THEN units END),0) AS used,
-              COALESCE(SUM(CASE WHEN status IN ('queued','claimed') THEN units END),0) AS reserved,
-              COALESCE(SUM(CASE WHEN status IN ('failed','expired','cancelled') THEN units END),0) AS refunded,
+              COALESCE(SUM(CASE WHEN charge<>'' AND status IN ('sent','unknown') AND dlr<>'NOT_DELIVERED' THEN units END),0) AS used,
+              COALESCE(SUM(CASE WHEN charge<>'' AND status IN ('queued','claimed') THEN units END),0) AS reserved,
+              COALESCE(SUM(CASE WHEN charge<>'' AND (status IN ('failed','expired','cancelled') OR dlr='NOT_DELIVERED') THEN units END),0) AS refunded,
               COUNT(CASE WHEN status IN ('sent','unknown') THEN 1 END) AS messages,
               COUNT(CASE WHEN dlr='DELIVERED' THEN 1 END) AS delivered,
               COUNT(CASE WHEN dlr<>'' AND dlr<>'DELIVERED' THEN 1 END) AS undelivered,
@@ -352,8 +352,17 @@ final class PhoneGateway
         $r = array_map('intval', $q->fetch(PDO::FETCH_ASSOC) ?: []);
         $addon = new AddonPackages($this->db);
         try { $credits = $addon->balance($partner, AddonPackages::VSMS); $bought = $this->boughtSms($partner); } catch (\PDOException) { $credits = 0; $bought = 0; }
+        // Kalan kredi yalnız gönderilen mesajla düşer: sırada bekleyenlere ayrılan kredi kalanın içinde gösterilir.
         return ['active' => $this->smsVia($partner) === 'netgsm', 'available' => (new SmsProvider($this->db))->ready(),
-            'credits' => $credits, 'bought' => $bought, 'monthFrom' => $month] + $r;
+            'credits' => max(0, $credits) + ($reserved = $this->reservedSms($partner)), 'usable' => max(0, $credits), 'reserved' => $reserved, 'bought' => $bought, 'monthFrom' => $month] + $r;
+    }
+
+    /** Sırada bekleyen VetZimo SMS'leri için ayrılan kredi (gönderilince düşmüş sayılır, gönderilemezse iade edilir). */
+    private function reservedSms(string $partner): int
+    {
+        $q = $this->db->prepare("SELECT COALESCE(SUM(units),0) FROM phone_outbox WHERE partner_id=? AND channel='sms' AND status IN ('queued','claimed') AND via='netgsm' AND charge<>''");
+        $q->execute([$partner]);
+        return (int)$q->fetchColumn();
     }
 
     private function boughtSms(string $partner): int
@@ -764,6 +773,7 @@ final class PhoneGateway
             'whatsappAgent' => ['state' => $waOnline ? $wa['wa_state'] : ($wa['wa_seen'] ? 'offline' : ''), 'lastSeen' => $wa['wa_seen'] === null ? null : (int)$wa['wa_seen'], 'error' => $wa['wa_error']],
             'counts' => $counts, 'outbox' => $outbox,
             'vetzimo' => ['available' => (new SmsProvider($this->db))->ready(), 'active' => $this->smsVia($partner, $s) === 'netgsm', 'credits' => max(0, (new AddonPackages($this->db))->balance($partner, AddonPackages::VSMS)),
+                'reserved' => $this->reservedSms($partner),
                 'shop' => (new AddonPackages($this->db))->eligible($partner)]];
     }
 

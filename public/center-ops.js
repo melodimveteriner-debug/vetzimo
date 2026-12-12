@@ -295,7 +295,7 @@ export async function mountCenterSuite(ui,session){
   const m=await import('./center-team.js?v=4');await m.mountCenterContact(content,{call,el});
  }
  async function smsWhatsApp(){
-  const m=await import('./center-sms.js?v=4');await m.mountCenterSms(content,{call,el});
+  const m=await import('./center-sms.js?v=7');await m.mountCenterSms(content,{call,el});
  }
  async function centerTeam(){
   const m=await import('./center-team.js?v=4');await m.mountCenterTeam(content,{call,el});

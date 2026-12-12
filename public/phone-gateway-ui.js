@@ -29,7 +29,7 @@ export function mountPhoneGateway(root,api){
   const s=data.settings,online=data.devices.filter(d=>d.online).length,wa=data.whatsappAgent;
   const pill=(cls,text)=>h("span",{class:"pgw-pill "+cls,text});
   fill(strip,
-   data.vetzimo&&data.vetzimo.active?pill(data.vetzimo.credits>0?"ok":"bad",tr("SMS: VetZimo'dan")+" · "+tr("kredi")+" "+data.vetzimo.credits):
+   data.vetzimo&&data.vetzimo.active?pill(data.vetzimo.credits>0?"ok":"bad",tr("SMS: VetZimo'dan")+" · "+tr("kredi")+" "+((data.vetzimo.credits||0)+(data.vetzimo.reserved||0))):
    s.sms?pill(online?"ok":data.devices.length?"warn":"bad",online?tr("SMS: telefon bağlı")+" ("+online+")":data.devices.length?tr("SMS: telefon çevrimdışı"):tr("SMS: telefon bağlanmadı")):pill("",tr("SMS: kapalı")),
    s.whatsapp==="off"?pill("",tr("WhatsApp: kapalı")):s.whatsapp==="assist"?pill("ok",tr("WhatsApp: yarı otomatik")):
     pill(wa.state==="ready"?"ok":"warn",tr("WhatsApp: otomatik")+" · "+tr({ready:"bilgisayar bağlı",qr:"QR bekleniyor",closed:"pencere kapalı",offline:"bilgisayar çevrimdışı",error:"hata","":"ajan bağlanmadı",off:"WhatsApp bağlanmadı"}[wa.state]??wa.state)),
@@ -88,7 +88,7 @@ export function mountPhoneGateway(root,api){
   f.via.addEventListener("change",sync);sync();queueMicrotask(sync);
   return h("div",{class:"pgw-card pgw-vz"},
    h("label",{class:"pgw-check"},f.via,h("span",{},h("b",{text:tr("SMS'leri VetZimo'dan gönder")}),h("small",{class:"pgw-muted",text:" · "+tr("telefon gerekmez, kurumsal başlıkla gider")+" · "+tr("işareti kaldırırsanız SMS'ler kliniğin telefonundan (Termux) gider")}))),
-   h("p",{},h("b",{text:tr("VetZimo SMS krediniz")+": "+(v.credits||0)}),v.credits?null:h("span",{class:"pgw-warnline",text:" ⚠ "+(data.devices.length&&data.settings.sms?tr("Kredi yok: kredi yüklenene kadar SMS'ler telefon hattından gider."):tr("Kredi yok: SMS'ler gönderilmez."))}),
+   h("p",{},h("b",{text:tr("VetZimo SMS krediniz")+": "+((v.credits||0)+(v.reserved||0))}),v.reserved?h("small",{class:"pgw-muted",text:" · "+v.reserved+" "+tr("kredi sırada bekleyen SMS'ler için ayrıldı; gönderilince düşer, gönderilemezse iade edilir")}):null,(v.credits||v.reserved)?null:h("span",{class:"pgw-warnline",text:" ⚠ "+(data.devices.length&&data.settings.sms?tr("Kredi yok: kredi yüklenene kadar SMS'ler telefon hattından gider."):tr("Kredi yok: SMS'ler gönderilmez."))}),
     v.shop?h("a",{class:"pgw-btn",href:"#kredi-magazasi/vetzimo-sms",style:"margin-inline-start:10px",text:tr("VetZimo SMS paketi al")}):null),
    !v.available?h("p",{class:"pgw-warnline",text:"⚠ "+tr("VetZimo SMS hizmeti şu an kapalı; SMS'ler telefon hattından gider.")}):null,note);
  }

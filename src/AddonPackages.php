@@ -287,12 +287,16 @@ final class AddonPackages
     /** consumeUnits ile düşülen birimlerin tamamı bir kez iade edilir. */
     public function refundUnits(string $partner, string $kind, string $ref, int $now): void
     {
+        // Düşümle aynı kilit: aynı mesajın iadesi eşzamanlı iki süreçten (iptal + iletim raporu gibi) iki kez yazılmaz.
+        $lock = "CONCAT('vz-addon-',MD5(".$this->db->quote($partner.':'.$kind)."))";
+        $this->db->query("SELECT GET_LOCK($lock,5)");
         try {
             $q = $this->db->prepare('SELECT ref,delta FROM clinic_addon_ledger WHERE partner_id=? AND ref IN (?,?)');
             $q->execute([$partner, 'use:'.$ref, 'refund:'.$ref]);
             $rows = $q->fetchAll(PDO::FETCH_KEY_PAIR);
             if (isset($rows['use:'.$ref]) && !isset($rows['refund:'.$ref])) $this->add($partner, $kind, -(int)$rows['use:'.$ref], 'Gönderilemeyen VetZimo SMS\'inin kredisi iade edildi', 'refund:'.$ref, $now);
         } catch (\PDOException) { /* defter yoksa iade edilecek kredi de yoktur */ }
+        finally { $this->db->query("SELECT RELEASE_LOCK($lock)"); }
     }
 
     /** Ek krediden düşülen mesaj gönderilemediyse kredi iade edilir (bir kez). */

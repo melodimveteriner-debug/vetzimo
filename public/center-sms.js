@@ -17,6 +17,154 @@ const STATUS = {queued: "Sırada", claimed: "Gönderiliyor", sent: "Gönderildi"
 const DLR = {DELIVERED: "İletildi", NOT_DELIVERED: "İletilmedi", PENDING: "Operatörde"};
 const SOURCE = {reminder: "Hatırlatma", bulk: "Toplu", inbox: "Sohbet", test: "Deneme", manual: "Bağlantı/onam", center: "Merkez"};
 
+// ── Detaylı SMS inceleme: tarih, bayi, numara, durum, kanal ve türe göre süzme; günlük/aylık toplam, bayi kredileri, mutabakat.
+const STATE = {delivered: "İletildi", sent: "Operatöre iletildi", not_delivered: "İletilmedi", pending: "Bekliyor", failed: "Hatalı", expired: "Süresi doldu", cancelled: "İptal"};
+const STATE_TONE = {delivered: "ok", sent: "ok", not_delivered: "bad", failed: "bad", expired: "bad", cancelled: "muted", pending: "wait"};
+const REVIEW_CSS = `.mk-sr-filter{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));align-items:end}
+.mk-sr-filter .mk-label{margin:0}.mk-sr-quick{display:flex;flex-wrap:wrap;gap:6px}
+.mk-sr-tag{display:inline-block;padding:2px 9px;border-radius:999px;font-size:.76rem;font-weight:700;white-space:nowrap;border:1px solid transparent}
+.mk-sr-tag.ok{color:var(--mk-ok);background:color-mix(in srgb,var(--mk-ok) 13%,transparent)}
+.mk-sr-tag.bad{color:#d9483b;background:color-mix(in srgb,#d9483b 13%,transparent)}
+.mk-sr-tag.wait{color:var(--mk-warn);background:color-mix(in srgb,var(--mk-warn) 14%,transparent)}
+.mk-sr-tag.muted{color:var(--mk-muted);border-color:var(--mk-line)}
+.mk-sr-kpis .mk-kpi strong{font-size:1.35rem}.mk-sr-kpis .mk-kpi.ok strong{color:var(--mk-ok)}.mk-sr-kpis .mk-kpi.bad strong{color:#d9483b}.mk-sr-kpis .mk-kpi.wait strong{color:var(--mk-warn)}
+.mk-sr-bar{display:flex;gap:2px;width:120px;height:8px}.mk-sr-bar i{display:block;height:100%;border-radius:4px}.mk-sr-bar .o{background:var(--mk-ok)}.mk-sr-bar .b{background:#d9483b}.mk-sr-bar .w{background:var(--mk-warn)}
+.mk-sr-note{padding:10px 12px;border-radius:12px;font-size:.86rem;border:1px solid var(--mk-line)}.mk-sr-note.ok{border-color:color-mix(in srgb,var(--mk-ok) 45%,transparent);background:color-mix(in srgb,var(--mk-ok) 8%,transparent)}
+.mk-sr-note.bad{border-color:color-mix(in srgb,#d9483b 45%,transparent);background:color-mix(in srgb,#d9483b 8%,transparent)}
+.mk-sr-pager{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.mk-sr-link{border:0;background:none;padding:0;font:inherit;color:var(--mk-accent);cursor:pointer;text-align:left;text-decoration:underline;text-underline-offset:2px}
+.mk-sr-wrap{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;min-width:160px;max-width:380px;overflow-wrap:anywhere;line-height:1.35}
+.mk-sr-sec{display:grid;gap:10px;grid-template-columns:minmax(0,1fr);min-width:0}.mk-sr-sec>*{min-width:0}.mk-sr-sec h4{font-size:.95rem}`;
+const nf = n => Number(n || 0).toLocaleString("tr-TR");
+const ymd = d => d.toLocaleDateString("sv-SE", {timeZone: "Europe/Istanbul"});
+const sum = (c, keys) => keys.reduce((a, k) => a + (c[k] || 0), 0);
+const OK = ["delivered", "sent"], BAD = ["not_delivered", "failed", "expired", "cancelled"];
+
+function mountReview(call) {
+  if (!document.getElementById("mk-sms-review-css")) document.head.append(Object.assign(document.createElement("style"), {id: "mk-sms-review-css", textContent: REVIEW_CSS}));
+  const sec = h("section", "mk-card mk-sr-sec");
+  const filter = {from: "", to: "", partner: "", phone: "", state: "", channel: "", source: "", page: 1};
+  const form = h("form", "mk-sr-filter", null, {noValidate: true});
+  const from = h("input", "mk-input", null, {type: "date"}), to = h("input", "mk-input", null, {type: "date"});
+  const partner = h("select", "mk-input"); partner.append(new Option("Tüm bayiler ve merkez", ""));
+  const phone = h("input", "mk-input", null, {type: "search", inputMode: "tel", placeholder: "05xx… (en az 4 hane)", autocomplete: "off", maxLength: 20});
+  const state = h("select", "mk-input");
+  for (const [v, t] of [["", "Tüm durumlar"], ["ok", "Gönderilenler (tümü)"], ["delivered", "İletildi"], ["sent", "Operatöre iletildi (rapor bekleniyor)"], ["bad", "Gönderilemeyenler (tümü)"],
+    ["not_delivered", "İletilmedi (operatör teslim edemedi)"], ["failed", "Hatalı"], ["expired", "Süresi doldu"], ["cancelled", "İptal"], ["pending", "Bekliyor (sırada)"]]) state.append(new Option(t, v));
+  const channel = h("select", "mk-input"); for (const [v, t] of [["", "SMS ve WhatsApp"], ["sms", "SMS (Netgsm)"], ["whatsapp", "WhatsApp Business"]]) channel.append(new Option(t, v));
+  const source = h("select", "mk-input"); source.append(new Option("Tüm türler", "")); for (const [v, t] of Object.entries(SOURCE)) source.append(new Option(t, v));
+  const go = h("button", "mk-btn primary", "Süz", {type: "submit"}), clear = h("button", "mk-btn", "Temizle", {type: "button"});
+  const btns = h("div", "mk-sr-quick"); btns.append(go, clear);
+  form.append(lab("Başlangıç", from), lab("Bitiş", to), lab("Bayi", partner), lab("Numara", phone), lab("Durum", state), lab("Kanal", channel), lab("Tür", source), btns);
+  const quick = h("div", "mk-sr-quick");
+  const now = () => new Date();
+  const ranges = [["Bugün", () => [now(), now()]], ["Son 7 gün", () => [new Date(Date.now() - 6 * 864e5), now()]], ["Bu ay", () => { const d = new Date(ymd(now()) + "T12:00:00"); d.setDate(1); return [d, now()]; }],
+    ["Geçen ay", () => { const d = new Date(ymd(now()) + "T12:00:00"); d.setDate(0); const s = new Date(d); s.setDate(1); return [s, d]; }], ["Son 12 ay", () => { const d = new Date(ymd(now()) + "T12:00:00"); d.setMonth(d.getMonth() - 11); d.setDate(1); return [d, now()]; }]];
+  for (const [t, fn] of ranges) { const b = h("button", "mk-btn small", t, {type: "button"}); b.addEventListener("click", () => { const [a, z] = fn(); from.value = ymd(a); to.value = ymd(z); submit(); }); quick.append(b); }
+  const out = h("div", "mk-sr-sec"), state$ = h("p", "mk-muted", "Yükleniyor…", {role: "status"});
+  sec.append(h("h3", "", "Detaylı SMS inceleme"),
+    h("p", "mk-muted", "Merkezden (Netgsm ve WhatsApp Business) giden tüm mesajlar. Kredi yalnız gönderilen mesajdan düşer: hatalı, süresi dolan, iptal edilen ve operatörün teslim edemediği (iletilmedi) mesajların kredisi bayiye otomatik iade edilir. Sırada bekleyen mesajın kredisi ayrılır ama kalan krediden düşmez."),
+    form, quick, state$, out);
+  const submit = () => { Object.assign(filter, {from: from.value, to: to.value, partner: partner.value, phone: phone.value.trim(), state: state.value, channel: channel.value, source: source.value, page: 1}); load(); };
+  form.addEventListener("submit", e => { e.preventDefault(); submit(); });
+  clear.addEventListener("click", () => { for (const i of [from, to, phone]) i.value = ""; for (const i of [partner, state, channel, source]) i.value = ""; submit(); });
+  const setAndLoad = patch => { Object.assign(filter, patch, {page: patch.page || 1}); if ("partner" in patch) partner.value = patch.partner; if ("phone" in patch) phone.value = patch.phone; if ("state" in patch) state.value = patch.state; load(); sec.scrollIntoView({block: "start", behavior: "smooth"}); };
+  let seq = 0, optsDone = false;
+  async function load() {
+    const my = ++seq; go.disabled = true; state$.textContent = "Yükleniyor…"; state$.classList.remove("mk-error");
+    try {
+      const q = new URLSearchParams(Object.entries(filter).filter(([, v]) => v !== "" && v != null).map(([k, v]) => [k, String(v)]));
+      const r = await call("sms-provider-report" + (q.toString() ? "?" + q : ""));
+      if (my !== seq) return;
+      if (!optsDone || partner.options.length < 2) { for (const o of r.partnerOptions || []) partner.append(new Option(o.name, o.id)); optsDone = true; }
+      from.value = r.filter.from; to.value = r.filter.to; partner.value = r.filter.partner || ""; filter.from = r.filter.from; filter.to = r.filter.to; filter.page = r.filter.page;
+      state$.textContent = "Aralık: " + r.filter.from.split("-").reverse().join(".") + " – " + r.filter.to.split("-").reverse().join(".") + " · güncellendi " + when(r.generatedAt);
+      out.replaceChildren(...render(r));
+    } catch (e) { if (my === seq) { state$.textContent = e.message; state$.classList.add("mk-error"); } }
+    finally { if (my === seq) go.disabled = false; }
+  }
+  const table = (head, rows, numeric = []) => {
+    const w = h("div", "mk-table"), t = h("table"), th = h("thead"), tr = h("tr");
+    head.forEach((x, i) => { const c = h("th", numeric.includes(i) ? "n" : "", x); c.scope = "col"; tr.append(c); }); th.append(tr);
+    const tb = h("tbody"); for (const r of rows) { const row = h("tr"); r.forEach((x, i) => { const c = h("td", numeric.includes(i) ? "n" : ""); if (x instanceof Node) c.append(x); else c.textContent = x; row.append(c); }); tb.append(row); }
+    t.append(th, tb); w.append(t); return w;
+  };
+  const tag = st => h("span", "mk-sr-tag " + (STATE_TONE[st] || "muted"), STATE[st] || st);
+  const bar = c => { const all = Math.max(1, sum(c, Object.keys(STATE))), b = h("div", "mk-sr-bar"); b.setAttribute("aria-hidden", "true");
+    for (const [cls, n] of [["o", sum(c, OK)], ["b", sum(c, BAD)], ["w", c.pending || 0]]) if (n) { const i = h("i", cls); i.style.width = Math.max(4, n / all * 100) + "%"; b.append(i); } return b; };
+  function render(r) {
+    const t = r.totals, c = t.count, pr = r.periods, cr = r.credit, parts = [];
+    // Dönem özetleri (tarih süzgecinden bağımsız)
+    const per = h("div", "mk-kpis mk-sr-kpis");
+    const kpi = (label, value, note, tone) => { const k = h("div", "mk-kpi" + (tone ? " " + tone : "")); k.append(h("span", "", label), h("strong", "", value), note ? h("small", "", note) : ""); return k; };
+    per.append(kpi("Bugün gönderilen", nf(pr.today.sent), nf(pr.today.units) + " SMS parçası · " + nf(pr.today.bad) + " gönderilemedi", "ok"),
+      kpi("Bu ay gönderilen", nf(pr.month.sent), nf(pr.month.units) + " SMS parçası · " + nf(pr.month.bad) + " gönderilemedi", "ok"),
+      kpi("Tüm zamanlar", nf(pr.all.sent), nf(pr.all.units) + " SMS parçası · " + nf(pr.all.bad) + " gönderilemedi"),
+      kpi("Şu an sırada", nf(pr.queued), "gönderilmeyi bekleyen mesaj", pr.queued ? "wait" : ""));
+    parts.push(h("h4", "", "Günlük · aylık · toplam"), per);
+    // Seçili aralık
+    const rk = h("div", "mk-kpis mk-sr-kpis");
+    rk.append(kpi("Toplam mesaj", nf(t.messages), nf(t.parts) + " SMS parçası"),
+      kpi("Gönderilen", nf(sum(c, OK)), nf(c.delivered) + " iletildi · " + nf(c.sent) + " rapor bekleniyor", "ok"),
+      kpi("Gönderilemeyen", nf(sum(c, BAD)), nf(c.not_delivered) + " iletilmedi · " + nf(c.failed) + " hatalı · " + nf(c.expired) + " süresi doldu · " + nf(c.cancelled) + " iptal", sum(c, BAD) ? "bad" : ""),
+      kpi("Bekliyor", nf(c.pending), nf(t.creditPending) + " kredi ayrıldı", c.pending ? "wait" : ""),
+      kpi("Harcanan kredi", nf(t.creditSpent), "gönderilen bayi SMS'leri"),
+      kpi("İade edilen kredi", nf(t.creditRefunded), "gönderilemeyen bayi SMS'leri"));
+    parts.push(h("h4", "", "Seçili aralık"), rk);
+    // Kredi durumu
+    const ck = h("div", "mk-kpis mk-sr-kpis");
+    ck.append(kpi("Yüklenen kredi", nf(cr.loaded), "satın alınan + tanımlanan"), kpi("Gönderilen (düşen)", nf(cr.spent), "yalnız gönderilen SMS'ler", "ok"),
+      kpi("Bekleyen (ayrılan)", nf(cr.pending), "gönderilemezse iade edilir", cr.pending ? "wait" : ""), kpi("İade edilen", nf(cr.refunded), "gönderilemeyen mesajlar"),
+      kpi("Kalan", nf(cr.left), "yüklenen − gönderilen"), kpi("Hemen kullanılabilir", nf(cr.available), "kalan − bekleyen"));
+    parts.push(h("h4", "", r.filter.partner ? "Kredi durumu (seçili bayi, tüm zamanlar)" : "Kredi durumu (tüm bayiler, tüm zamanlar)"), ck);
+    parts.push(r.mismatch.length
+      ? h("p", "mk-sr-note bad", "Mutabakat uyarısı (son 90 gün): " + r.mismatch.map(x => x.name + " · defter ile gönderim kayıtları arasında " + nf(Math.abs(x.mismatch)) + " kredi " + (x.mismatch > 0 ? "fazla düşüm" : "eksik düşüm")).join("; ") + ". Bayinin kredi defterini Ek paketler sekmesinden kontrol edin.")
+      : h("p", "mk-sr-note ok", "✓ Mutabakat tamam: son 90 günde bayilerden düşülen her kredi, gönderilmiş ya da sırada bekleyen bir mesaja karşılık geliyor; gönderilemeyenlerin tamamı iade edilmiş."));
+    // Bayiler
+    if (r.partners.length) {
+      parts.push(h("h4", "", "Bayiler" + (r.partnerCount > r.partners.length ? " (ilk " + r.partners.length + " / " + nf(r.partnerCount) + ")" : "")),
+        table(["Bayi", "Aralıkta mesaj", "Gönderilen", "Gönderilemeyen", "Yüklenen", "Gönderilen (düşen)", "Bekleyen", "İade", "Kalan", "Kullanılabilir", "Mutabakat"],
+          r.partners.map(p => { const b = h("button", "mk-sr-link", p.name, {type: "button", title: "Bu bayinin mesajlarını göster"}); b.addEventListener("click", () => setAndLoad({partner: p.center ? "center" : p.id}));
+            return [b, nf(sum(p.range.count, Object.keys(STATE))), nf(sum(p.range.count, OK)), nf(sum(p.range.count, BAD)), p.center ? "—" : nf(p.loaded), p.center ? "—" : nf(p.spent), p.center ? "—" : nf(p.pending),
+              p.center ? "—" : nf(p.refunded), p.center ? "Netgsm hesabı" : nf(p.left), p.center ? "—" : nf(p.available), p.mismatch ? h("span", "mk-sr-tag bad", (p.mismatch > 0 ? "+" : "") + p.mismatch) : h("span", "mk-sr-tag ok", "✓")]; }), [1, 2, 3, 4, 5, 6, 7, 8, 9]));
+    }
+    // Günlük ve aylık
+    const days = r.daily.filter(d => sum(d.count, Object.keys(STATE)));
+    const dayRow = (label, d) => [label, bar(d.count), nf(sum(d.count, Object.keys(STATE))), nf(sum(d.count, OK)), nf(d.count.delivered), nf(d.count.not_delivered), nf(d.count.failed + d.count.expired + d.count.cancelled), nf(d.count.pending), nf(d.units), nf(d.credit)];
+    const dHead = ["", "", "Toplam", "Gönderilen", "İletildi", "İletilmedi", "Hatalı/süre/iptal", "Bekliyor", "SMS parçası", "Kredi"];
+    const dayTable = list => table(["Gün", ...dHead.slice(1)], list.map(d => dayRow(new Date(d.day + "T12:00:00").toLocaleDateString("tr-TR", {day: "numeric", month: "short", year: "numeric", weekday: "short"}), d)), [2, 3, 4, 5, 6, 7, 8, 9]);
+    parts.push(h("h4", "", "Günlük" + (days.length > 31 ? " (son 31 gönderim günü)" : "")));
+    if (!days.length) parts.push(h("p", "mk-muted", "Bu aralıkta gönderim yok."));
+    else {
+      const holder = h("div"); holder.append(dayTable(days.slice(0, 31))); parts.push(holder);
+      if (days.length > 31) { const more = h("button", "mk-btn small", "Tüm günleri göster (" + days.length + ")", {type: "button"}); more.addEventListener("click", () => { holder.replaceChildren(dayTable(days)); more.remove(); }); parts.push(more); }
+    }
+    parts.push(h("h4", "", "Aylık (son 12 ay)"), table(["Ay", ...dHead.slice(1)], r.monthly.map(m => dayRow(new Date(m.month + "-15T12:00:00").toLocaleDateString("tr-TR", {month: "long", year: "numeric"}), m)), [2, 3, 4, 5, 6, 7, 8, 9]));
+    // Mesajlar
+    const pager = h("div", "mk-sr-pager");
+    const prev = h("button", "mk-btn small", "‹ Önceki", {type: "button", disabled: r.filter.page <= 1}), next = h("button", "mk-btn small", "Sonraki ›", {type: "button", disabled: r.filter.page >= r.pages});
+    prev.addEventListener("click", () => setAndLoad({page: r.filter.page - 1})); next.addEventListener("click", () => setAndLoad({page: r.filter.page + 1}));
+    const nav = h("div", "mk-sr-quick"); nav.append(prev, next);
+    pager.append(h("span", "mk-muted", nf(r.total) + " mesaj · sayfa " + r.filter.page + " / " + r.pages), nav);
+    parts.push(h("h4", "", "Mesajlar"));
+    if (!r.list.length) parts.push(h("p", "mk-muted", "Süzgece uyan mesaj yok."));
+    else {
+      parts.push(table(["Zaman", "Bayi", "Kanal", "Numara", "Tür", "Durum", "Parça", "Kredi", "Ayrıntı", "Mesaj"], r.list.map(x => {
+        const ph = h("button", "mk-sr-link", x.phone, {type: "button", title: "Bu numaraya giden tüm mesajlar"}); ph.addEventListener("click", () => setAndLoad({phone: x.phone.replace(/\D/g, "")}));
+        const pa = h("button", "mk-sr-link", x.partner, {type: "button", title: "Bu bayinin mesajları"}); pa.addEventListener("click", () => setAndLoad({partner: x.partnerId}));
+        const td = h("span", "mk-sr-wrap", x.body); td.title = x.body;
+        const info = h("span", "mk-sr-wrap", (x.error || "") + (x.doneAt && !x.error ? "işlem " + when(x.doneAt) : ""));
+        return [when(x.at), pa, x.via === "wacloud" ? "WhatsApp Business" : "SMS", ph, SOURCE[x.source] || x.source, tag(x.state), String(x.units || "—"),
+          !x.charged ? "—" : (OK.includes(x.state) ? "düştü" : x.state === "pending" ? "ayrıldı" : "iade"), info, td];
+      }), [6]));
+      parts.push(pager);
+    }
+    return parts;
+  }
+  load();
+  return sec;
+}
+
 export async function mountCenterSms(root, {call}) {
   css();
   const msg = h("p", "mk-status", "", {role: "status"});
@@ -24,6 +172,7 @@ export async function mountCenterSms(root, {call}) {
   const run = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (e) { say(e.message, true); } finally { btn.disabled = false; } };
 
   let lastPackages = [];
+  const review = mountReview(call);
   const draw = data => {
     // Kaydet/deneme yanıtları paket listesini taşımaz: son bilinen liste korunur, eksik alanlar ekranı düşürmez.
     if (Array.isArray(data.packages)) lastPackages = data.packages;
@@ -156,7 +305,7 @@ export async function mountCenterSms(root, {call}) {
     }
     const cols = h("div", "mk-cols"); cols.append(f, w);
     const cols2 = h("div", "mk-cols"); cols2.append(t, p);
-    wrap.append(status, msg, cols, cols2, log);
+    wrap.append(status, msg, review, cols, cols2, log);
     root.replaceChildren(wrap);
   };
   draw(await call("sms-provider"));
