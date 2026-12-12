@@ -25,7 +25,7 @@ final class SmsProvider
     private const ID = '00000000000000000000000000000009';
     private const BASE = 'https://ext-api.netgsm.com.tr';
     private const GRAPH = 'https://graph.facebook.com';
-    private const DEFAULTS = ['enabled' => false, 'sender' => '', 'iys' => 'NONE', 'centerSms' => 'phone', 'demoGift' => 0,
+    private const DEFAULTS = ['enabled' => false, 'sender' => '', 'iys' => 'NONE', 'centerSms' => 'netgsm', 'demoGift' => 0,
         'partnerCode' => '', 'waEnabled' => false, 'waVersion' => 'v21.0', 'waPhoneId' => '', 'waTemplate' => '', 'waLanguage' => 'tr', 'centerWa' => 'phone'];
 
     private static string $key = '';
@@ -90,7 +90,11 @@ final class SmsProvider
     public function settings(): array
     {
         $p = $this->raw();
-        return array_replace(self::DEFAULTS, array_intersect_key($p, self::DEFAULTS));
+        $s = array_replace(self::DEFAULTS, array_intersect_key($p, self::DEFAULTS));
+        // Merkez SMS'lerinin varsayılan yolu Netgsm'dir. Bu seçim eklenmeden önce kaydedilen 'phone' değeri eski varsayılandan
+        // geldiği için seçim sayılmaz; yönetici telefon hattını bu sürümde açıkça seçerse (centerSmsSet) o geçerli olur.
+        if (empty($p['centerSmsSet'])) $s['centerSms'] = 'netgsm';
+        return $s;
     }
 
     /** Netgsm gönderime hazır mı (açık, API anahtarı ve gönderici başlığı kayıtlı)? Şifre çözmez; yalnız kayıt varlığına bakar. */
@@ -169,7 +173,7 @@ final class SmsProvider
         $p['iys'] = $iys;
         $p['demoGift'] = $gift;
         $p['partnerCode'] = preg_replace('/[^A-Za-z0-9_-]/', '', $str($b->partnerCode ?? '', 40)) ?? '';
-        $p['centerSms'] = ($b->centerSms ?? '') === 'netgsm' ? 'netgsm' : 'phone';
+        if (isset($b->centerSms)) { $p['centerSms'] = $b->centerSms === 'netgsm' ? 'netgsm' : 'phone'; $p['centerSmsSet'] = true; }
         $key = $str($b->apiKey ?? '', 200);
         if ($key !== '') {
             if (!preg_match('/\A[A-Za-z0-9._~+\/=-]{16,200}\z/', $key)) throw new RuntimeException('Netgsm API anahtarı biçimi geçersiz. Netgsm panelinde Ayarlar › API Anahtarları bölümünden kopyalayın.', 422);

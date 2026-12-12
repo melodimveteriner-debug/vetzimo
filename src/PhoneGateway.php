@@ -19,7 +19,7 @@ final class PhoneGateway
     // Varsayılanlar araştırmaya dayanır: Android 30 dakikada 30'dan fazla SMS'te kullanıcı onayı ister (SMS arası ≥ 60 sn);
     // WhatsApp için resmi sınır yoktur, sabit değil rastgele aralık ve saatte 30'un altı önerilir (120 sn ±%20 ≈ saatte 30).
     public const DEFAULTS = ['sms' => false, 'simSlot' => '', 'smsInterval' => 75, 'smsPerDay' => 150,
-        'whatsapp' => 'off', 'waRiskAccepted' => false, 'waInterval' => 120, 'waPerDay' => 100, 'sendStart' => '10:00', 'sendHours' => 9, 'both' => false, 'smsAscii' => true, 'apps' => false, 'smsVia' => 'phone'];
+        'whatsapp' => 'off', 'waRiskAccepted' => false, 'waInterval' => 120, 'waPerDay' => 100, 'sendStart' => '10:00', 'sendHours' => 9, 'both' => false, 'smsAscii' => true, 'apps' => false, 'smsVia' => 'vetzimo', 'smsViaSet' => false];
     private const STALE = 900; // sonuç bildirilmeyen işler 15 dakika sonra "belirsiz" olur, tekrar gönderilmez
     /** Telefondaki uygulama bildirimlerinden okunan kanallar (Instagram, Facebook Messenger, Telegram, WhatsApp). */
     public const APP_KINDS = ['whatsapp', 'instagram', 'messenger', 'telegram'];
@@ -45,7 +45,18 @@ final class PhoneGateway
             $q->execute([$partner]);
             $saved = json_decode((string)$q->fetchColumn(), true);
         } catch (\PDOException) { $saved = null; }
-        return array_replace(self::DEFAULTS, is_array($saved) ? array_intersect_key($saved, self::DEFAULTS) : []);
+        $s = array_replace(self::DEFAULTS, is_array($saved) ? array_intersect_key($saved, self::DEFAULTS) : []);
+        // SMS'in varsayılan yolu VetZimo SMS'tir (Netgsm). Bu seçim eklenmeden kaydedilmiş 'phone' değeri eski varsayılandır;
+        // klinik Telefon Bağlantısı › Ayarlar'da telefon hattını açıkça seçip kaydederse (smsViaSet) o geçerli olur.
+        if (!$s['smsViaSet']) $s['smsVia'] = 'vetzimo';
+        return $s;
+    }
+
+    /** Telefon hattından SMS gönderimi kullanılabilir mi (SMS anahtarı açık ve eşleşmiş telefon var)? */
+    private function phoneSms(string $partner, ?array $s = null): bool
+    {
+        $s ??= $this->settings($partner);
+        return $s['sms'] && $this->hasDevice($partner);
     }
 
     private function hasDevice(string $partner): bool
@@ -60,7 +71,12 @@ final class PhoneGateway
     {
         try { $s = $this->settings($partner); } catch (\Throwable) { return false; }
         // "SMS'leri VetZimo'dan gönder" seçiliyse SMS Netgsm'den gider (telefon gerekmez); merkez Netgsm'i kapatırsa telefon hattına döner.
-        if ($channel === 'sms') return $this->smsVia($partner, $s) !== '' || ($s['sms'] && $this->hasDevice($partner));
+        // Varsayılan yoldaki (seçim yapmamış) klinikte kredi de telefon da yoksa otomatik işler (hatırlatma vb.) mesajı boşa
+        // "reddedildi" saymaz; kredi yüklenince ya da telefon bağlanınca gönderir.
+        if ($channel === 'sms') {
+            if ($this->smsVia($partner, $s) !== 'netgsm') return $this->phoneSms($partner, $s);
+            return $s['smsViaSet'] || (new AddonPackages($this->db))->balance($partner, AddonPackages::VSMS) > 0;
+        }
         if ($channel === 'whatsapp') return in_array($s['whatsapp'], ['auto', 'assist'], true) ? $s['whatsapp'] : false;
         if ($channel === 'app') return $s['apps'] && $this->hasDevice($partner);
         return false;
@@ -71,13 +87,24 @@ final class PhoneGateway
     {
         if ($partner === SmsProvider::CENTER_PARTNER) return 'netgsm';
         $s ??= $this->settings($partner);
-        return $s['smsVia'] === 'vetzimo' && (new SmsProvider($this->db))->ready() ? 'netgsm' : '';
+        if ($s['smsVia'] !== 'vetzimo' || !(new SmsProvider($this->db))->ready()) return '';
+        // Yolu henüz kendisi seçmemiş klinik: kredisi yoksa ve telefonu eşleşmişse SMS eskisi gibi telefon hattından gider
+        // (bugün telefonla çalışan klinikler bu güncellemeyle durmaz). "VetZimo'dan gönder"i açıkça seçen klinik krediyle çalışır.
+        if (!$s['smsViaSet'] && (new AddonPackages($this->db))->balance($partner, AddonPackages::VSMS) <= 0 && $this->phoneSms($partner, $s)) return '';
+        return 'netgsm';
     }
 
     /** @return array<string,array{sms:bool,whatsapp:string|bool}> telefonla gönderimi açık klinikler */
     public function routesAll(): array
     {
         try { $rows = $this->db->query('SELECT partner_id FROM phone_gateway')->fetchAll(PDO::FETCH_COLUMN); } catch (\PDOException) { return []; }
+        // Telefon Bağlantısı ayarını hiç açmamış ama VetZimo SMS kredisi olan klinikler de (varsayılan yol Netgsm) hatırlatma alır.
+        if ((new SmsProvider($this->db))->ready()) {
+            try {
+                $rows = array_values(array_unique(array_merge($rows, $this->db->query("SELECT partner_id FROM clinic_addon_ledger WHERE kind='".AddonPackages::VSMS."'
+                    GROUP BY partner_id HAVING SUM(delta)>0")->fetchAll(PDO::FETCH_COLUMN))));
+            } catch (\PDOException) {}
+        }
         $out = [];
         foreach ($rows as $partner) {
             $r = ['sms' => $this->route($partner, 'sms'), 'whatsapp' => $this->route($partner, 'whatsapp')];
@@ -111,9 +138,11 @@ final class PhoneGateway
         $s['smsAscii'] = !empty($input->smsAscii);
         $s['apps'] = !empty($input->apps);
         $prevVia = $this->smsVia($actor['partner_id']);
+        $chosen = isset($input->smsVia);
         $want = ($input->smsVia ?? $s['smsVia']) === 'vetzimo' ? 'vetzimo' : 'phone';
-        if ($want === 'vetzimo' && !(new SmsProvider($this->db))->ready()) throw new RuntimeException('VetZimo SMS hizmeti şu an açık değil. SMS\'leri telefon hattından göndermeye devam edin.', 422);
+        if ($chosen && $want === 'vetzimo' && !(new SmsProvider($this->db))->ready()) throw new RuntimeException('VetZimo SMS hizmeti şu an açık değil. SMS\'leri telefon hattından göndermeye devam edin.', 422);
         $s['smsVia'] = $want;
+        if ($chosen) $s['smsViaSet'] = true;
         $this->db->prepare('INSERT INTO phone_gateway (partner_id,settings,updated_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE settings=VALUES(settings),updated_at=VALUES(updated_at)')
             ->execute([$actor['partner_id'], json_encode($s, JSON_UNESCAPED_UNICODE), $now]);
         if ($s['sms'] || $want === 'vetzimo') $this->channel($actor['partner_id'], 'sms', $now);
@@ -214,7 +243,13 @@ final class PhoneGateway
             $units = SmsProvider::plan($this->settings($partner)['smsAscii'] ? self::gsm($body) : $body)['segments'];
             $charge = 'nsms:'.$source.':'.mb_substr($ref, 0, 150);
             $addon = new AddonPackages($this->db);
-            if (!$addon->consumeUnits($partner, AddonPackages::VSMS, $units, $charge, $now)) {
+            if ($addon->consumeUnits($partner, AddonPackages::VSMS, $units, $charge, $now)) {
+                // Kredi ayrıldı: mesaj Netgsm'den gider.
+            } elseif (!$this->settings($partner)['smsViaSet'] && $this->phoneSms($partner)) {
+                // Kredi bu mesaja yetmiyor ama telefon eşleşmiş: mesaj kliniğin telefon hattından gider.
+                $via = ''; $units = 0; $charge = '';
+                $this->checkMonthlyLimit($partner, $channel, $source, $ref, $now);
+            } else {
                 $left = max(0, $addon->balance($partner, AddonPackages::VSMS));
                 throw new RuntimeException('VetZimo SMS krediniz yetersiz: bu mesaj '.$units.' SMS kredisi gerektiriyor, kalan '.$left.'. Kredi mağazası › Ek paketler bölümünden SMS paketi alın ya da Telefon Bağlantısı › Ayarlar\'dan SMS\'leri telefon hattından gönderin.', 429);
             }

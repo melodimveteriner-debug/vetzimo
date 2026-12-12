@@ -18,7 +18,7 @@ export function mountPhoneGateway(root,api){
  let paid=null,notice=null;import("./agent-access.js?v=1").then(m=>{notice=m.paidNotice;return m.agentAccess()}).then(a=>{paid=a.paid;if(data)draw()}).catch(()=>{});
  root.classList.add("pgw-root");
  const strip=h("div",{class:"pgw-strip"}),tabs=h("div",{class:"pgw-tabs",role:"tablist"}),body=h("div",{class:"pgw-body"});
- fill(root,h("header",{class:"pgw-head"},h("div",{},h("h2",{text:tr("Telefon Bağlantısı")}),h("p",{class:"pgw-muted",text:tr("Hatırlatma, toplu mesaj ve sohbet yanıtları kliniğin kendi telefon numarasından gider. Ücretli SMS veya WhatsApp sağlayıcısı gerekmez.")}))),strip,tabs,body);
+ fill(root,h("header",{class:"pgw-head"},h("div",{},h("h2",{text:tr("Telefon Bağlantısı")}),h("p",{class:"pgw-muted",text:data.vetzimo&&data.vetzimo.available?tr("SMS'ler (onam, onay, şifre, davet, hatırlatma, toplu mesaj) VetZimo SMS ile kurumsal başlıkla gider. İsterseniz Ayarlar'dan SMS'leri kliniğin kendi telefonundan (Termux) gönderebilirsiniz; WhatsApp kliniğin kendi numarasından gider."):tr("Hatırlatma, toplu mesaj ve sohbet yanıtları kliniğin kendi telefon numarasından gider. Ücretli SMS veya WhatsApp sağlayıcısı gerekmez.")}))),strip,tabs,body);
  const netMsg=e=>e instanceof TypeError||/failed to fetch|networkerror|load failed/i.test(e?.message||"")?tr("Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin."):e.message;
  const act=async(payload,ok)=>{try{data=await post(payload);ok&&toast(ok);draw()}catch(e){toast(netMsg(e))}};
 
@@ -78,14 +78,14 @@ export function mountPhoneGateway(root,api){
  // VetZimo SMS (Netgsm): seçilirse SMS'ler kurumsal VetZimo hattından gider, telefon SMS göndermeyi bırakır; her SMS parçası SMS kredisinden düşer.
  function vzBox(f){
   const v=data.vetzimo||{};
-  if(!v.available&&data.settings.smsVia!=="vetzimo")return null;
+  if(!v.available&&!(data.settings.smsViaSet&&data.settings.smsVia==="vetzimo"))return null;
   const note=h("p",{class:"pgw-muted"});
   const sync=()=>{const on=f.via.checked,lab=f.sms.closest("label");if(lab)lab.style.opacity=on?".55":"";
    note.textContent=on?tr("Hatırlatma, toplu mesaj, onam ve onay bağlantıları, şifre ve davet mesajları aynı şablonlarla VetZimo'dan gider; telefon SMS göndermez (gelen SMS'ler Sohbet'e düşmeye devam eder). Her SMS parçası SMS kredinizden düşer; gönderilemeyen mesajın kredisi iade edilir. Sıradaki SMS'ler kaydettiğinizde VetZimo'ya taşınır."):tr("SMS'ler kliniğin telefonundan (SIM kartı) gider.")};
   f.via.addEventListener("change",sync);sync();queueMicrotask(sync);
   return h("div",{class:"pgw-card pgw-vz"},
-   h("label",{class:"pgw-check"},f.via,h("span",{},h("b",{text:tr("SMS'leri VetZimo'dan gönder")}),h("small",{class:"pgw-muted",text:" · "+tr("telefon gerekmez, kurumsal başlıkla gider")}))),
-   h("p",{},h("b",{text:tr("VetZimo SMS krediniz")+": "+(v.credits||0)}),v.credits?null:h("span",{class:"pgw-warnline",text:" ⚠ "+tr("Kredi yok: SMS'ler gönderilmez.")}),
+   h("label",{class:"pgw-check"},f.via,h("span",{},h("b",{text:tr("SMS'leri VetZimo'dan gönder")}),h("small",{class:"pgw-muted",text:" · "+tr("telefon gerekmez, kurumsal başlıkla gider")+" · "+tr("işareti kaldırırsanız SMS'ler kliniğin telefonundan (Termux) gider")}))),
+   h("p",{},h("b",{text:tr("VetZimo SMS krediniz")+": "+(v.credits||0)}),v.credits?null:h("span",{class:"pgw-warnline",text:" ⚠ "+(data.devices.length&&data.settings.sms?tr("Kredi yok: kredi yüklenene kadar SMS'ler telefon hattından gider."):tr("Kredi yok: SMS'ler gönderilmez."))}),
     v.shop?h("a",{class:"pgw-btn",href:"#kredi-magazasi/vetzimo-sms",style:"margin-inline-start:10px",text:tr("VetZimo SMS paketi al")}):null),
    !v.available?h("p",{class:"pgw-warnline",text:"⚠ "+tr("VetZimo SMS hizmeti şu an kapalı; SMS'ler telefon hattından gider.")}):null,note);
  }
