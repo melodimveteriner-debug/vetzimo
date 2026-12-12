@@ -1,5 +1,5 @@
 {
-    "generated": "2026-12-05T19:45:19+00:00",
+    "generated": "2026-12-12T17:54:48+00:00",
     "files": {
         "windows": {
             "file": "VetZimo-Kurulum-1.1.0.exe",
@@ -44,18 +44,18 @@
             "date": "2026-12-05"
         },
         "android": {
-            "file": "VetZimo-1.1.0.apk",
-            "version": "1.1.0",
-            "size": 9114277,
-            "sha256": "f49d0efa741b259ac157d60e78b5a7f746169c634c0ea27a30e5688f009a29a9",
-            "date": "2026-12-05"
+            "file": "VetZimo-1.1.1.apk",
+            "version": "1.1.1",
+            "size": 9114273,
+            "sha256": "d5d6133e5f4858d5aa1aceb71c28d6dcf7469d9177fdc38706b28c8d5c27960b",
+            "date": "2026-12-12"
         },
         "android-aab": {
-            "file": "VetZimo-1.1.0.aab",
-            "version": "1.1.0",
-            "size": 7966180,
-            "sha256": "2c69ce31ec7d584a62a807441671dec713b5314077882b0390e60312c21caeab",
-            "date": "2026-12-05"
+            "file": "VetZimo-1.1.1.aab",
+            "version": "1.1.1",
+            "size": 7966460,
+            "sha256": "ff32a2c125bf4730548ba0e4338f8ea9d82181acab75a1fa722f9eb551cf9d64",
+            "date": "2026-12-12"
         },
         "ios": {
             "file": "VetZimo-iOS.mobileconfig",

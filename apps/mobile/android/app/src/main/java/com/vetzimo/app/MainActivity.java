@@ -141,6 +141,12 @@ public class MainActivity extends BridgeActivity {
     }
 
     private class Native {
+        // Firebase (google-services.json) ile derlendiyse true. Değilse anlık bildirim kaydı uygulamayı kapatacağından yapılmaz.
+        @JavascriptInterface
+        public boolean pushReady() {
+            return getResources().getIdentifier("google_app_id", "string", getPackageName()) != 0;
+        }
+
         @JavascriptInterface
         public void saveBase64(String base64, String mime, String name) {
             if (base64 == null || base64.length() > 140_000_000) { toast("Dosya çok büyük."); return; }

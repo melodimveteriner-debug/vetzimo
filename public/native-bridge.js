@@ -68,9 +68,12 @@ export function permissionState() {
 const CHANNELS = [["appointments", "Randevular", 4], ["vaccines", "Aşı ve kontroller", 4], ["homeVisits", "Evde hizmet", 4], ["patients", "Hasta işlemleri", 4], ["labs", "Tetkik sonuçları", 4],
   ["payments", "Ödeme ve tahsilat", 4], ["stock", "Stok uyarıları", 4], ["messages", "Mesajlar", 4], ["homecare", "Evden takip", 4], ["support", "Destek", 4], ["announcements", "Duyurular", 4], ["security", "Güvenlik", 5], ["system", "Sistem", 4]];
 
+// Android: Firebase yapılandırması (google-services.json) olmadan derlenmiş uygulamada PushNotifications.register()
+// uygulamayı anında kapatır (FirebaseApp başlatılmamış). Uygulama Firebase'in hazır olduğunu bildirmiyorsa kayıt yapılmaz.
+export const pushSupported = () => native && (platform !== "android" || window.VZAndroid?.pushReady?.() === true);
 async function registerNative(ask) {
   const Push = P("PushNotifications");
-  if (!Push) return false;
+  if (!Push || !pushSupported()) return false;
   let perm = await Push.checkPermissions();
   if (perm.receive === "prompt" || perm.receive === "prompt-with-rationale") {
     if (!ask || !(await primer())) return false;
