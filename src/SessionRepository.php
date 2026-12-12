@@ -31,7 +31,9 @@ final class SessionRepository
     public static function isAppClient(?string $userAgent = null): bool
     {
         $ua = $userAgent ?? (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
-        return preg_match('~VetZimoApp/\d|Electron/\d~', $ua) === 1;
+        if (preg_match('~VetZimoApp/\d|Electron/\d~', $ua) === 1) return true;
+        // Ana ekrana eklenen kısayol / kurulu web uygulaması (iOS tam ekran kısayolu, Android PWA): native-bridge.js işaretler.
+        return $userAgent === null && ($_SERVER['HTTP_X_VETZIMO_APP'] ?? '') === 'web';
     }
 
     /** Eski kurulumlarda sütunlar yoksa bir kez eklenir (database/migrations/2026-12-12-002/003 ile aynı). */

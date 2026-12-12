@@ -297,15 +297,28 @@ function offlineBanner() {
 // (Preferences: iOS UserDefaults / Android SharedPreferences) tutulur; çerez yoksa şifre sorulmadan oturum yenilenir.
 // Çıkış yapınca anahtar silinir. Anahtar her kullanımda yenilenir; sunucuda çıkış/şifre değişikliği onu da geçersiz kılar.
 const RESTORE = "vz-restore";
+// iOS'ta ana ekrana eklenen tam ekran kısayol (navigator.standalone) ve Android/masaüstünde kurulan web uygulaması da
+// "uygulama" sayılır: oturum cihazda kalıcıdır, çerez kaybolursa anahtarla şifresiz geri yüklenir.
+const webApp = !native && !desktop && (navigator.standalone === true || matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches);
+const keeper = native || webApp;
 const prefs = {
   async get() { const Pr = P("Preferences"); try { return Pr ? (await Pr.get({key: RESTORE}))?.value || null : localStorage.getItem(RESTORE); } catch { return null; } },
   async set(v) { const Pr = P("Preferences"); try { Pr ? await Pr.set({key: RESTORE, value: v}) : localStorage.setItem(RESTORE, v); } catch {} },
   async drop() { const Pr = P("Preferences"); try { Pr ? await Pr.remove({key: RESTORE}) : localStorage.removeItem(RESTORE); } catch {} }
 };
 function keepSession() {
-  if (!native || window.__vzKeep) return; window.__vzKeep = true;
+  if (!keeper || window.__vzKeep) return; window.__vzKeep = true;
   const f = window.fetch.bind(window);
   window.fetch = async (input, init) => {
+    if (webApp) { // sunucu kısayolu tarayıcı kimliğinden ayıramaz: aynı sitedeki API isteklerine işaret eklenir
+      try {
+        const u = new URL(typeof input === "string" ? input : input.url, location.href);
+        if (u.origin === location.origin && u.pathname.startsWith("/api/")) {
+          const h = new Headers(init?.headers || (typeof input === "string" ? undefined : input.headers)); h.set("X-VetZimo-App", "web");
+          init = {...(init || {}), headers: h};
+        }
+      } catch {}
+    }
     const res = await f(input, init);
     try {
       const path = new URL(typeof input === "string" ? input : input.url, location.href).pathname;
@@ -317,7 +330,7 @@ function keepSession() {
   };
 }
 async function restoreSession() {
-  if (!native) return false;
+  if (!keeper) return false;
   const key = await prefs.get();
   try { if (!key || sessionStorage.getItem("vz-restore-tried")) return false; sessionStorage.setItem("vz-restore-tried", "1"); } catch { if (!key) return false; }
   const cover = document.createElement("div"); cover.className = "vz-lock vz-restoring";
@@ -338,7 +351,7 @@ async function restoreSession() {
   return false;
 }
 async function ensureRestoreKey() {
-  if (!native || await prefs.get()) return;
+  if (!keeper || await prefs.get()) return;
   try { await call("/api/identity/app/restore-token", {}); } catch {} // yanıtı fetch sarmalayıcısı saklar
 }
 

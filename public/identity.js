@@ -342,6 +342,17 @@ function workspacePicker(session,{onPicked,currentDisabled=false}={}) {
   return wrap;
 }
 
+// Oturum açıkken giriş adresi (/app: uygulama ve ana ekran kısayolunun açılış adresi) doğrudan panele geçer;
+// her açılışta giriş formu gösterilmez. Birden çok klinik varsa ve varsayılan yoksa seçim ekranı açılır.
+async function resumeSession() {
+  let session;
+  try { session=await api("session"); } catch { return false; }
+  if (session.kind==="center") { location.replace("/yonetim"); return true; }
+  if (session.active) { location.replace((session.active.role==="customer"?"/hasta-sahibi":"/clinic")+location.hash); return true; }
+  if (session.members?.length) { await workspaceChoice(); return true; }
+  return false;
+}
+
 async function workspaceChoice() {
   const session=await api("session");
   if (session.kind==="center") {location.replace("/yonetim");return;}
@@ -1103,7 +1114,7 @@ if (route==="/iletisim") {
     try { await centerManagement(); } catch(error) {if (error.status===401) login();else throw error;}
   } else if (params.has("kurum")) {
     try { await workspaceChoice(); } catch { login(); }
-  } else login();
+  } else if (!(await resumeSession())) login();
 } catch(error) {
   if (["/app","/yonetim","/hasta-sahibi","/merkez-giris"].includes(route) && !document.body.classList.contains("center-suite")) {
     accessHeading("VetZimo erişimi",error.message,"Hesap erişimi");
