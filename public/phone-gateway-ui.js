@@ -11,7 +11,7 @@ const when=ts=>new Date(ts*1000).toLocaleString("tr-TR",{day:"numeric",month:"sh
 
 export function mountPhoneGateway(root,api){
  const tr=api.tr||(s=>s),toast=api.toast||(()=>{});
- const css="/phone-gateway.css?v=6";if(!document.querySelector(`link[href="${css}"]`))document.head.append(h("link",{rel:"stylesheet",href:css}));
+ const css="/phone-gateway.css?v=7";if(!document.querySelector(`link[href="${css}"]`))document.head.append(h("link",{rel:"stylesheet",href:css}));
  const get=async()=>{const r=await api.fetch("/api/phone");const d=await r.json();if(!r.ok)throw Error(d.error||tr("İşlem tamamlanamadı."));return d};
  const post=async body=>{const r=await api.fetch("/api/phone",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error||tr("İşlem tamamlanamadı."));return d};
  let data=null,tab="kurulum",code=null,filter="all",timer=0;
@@ -78,68 +78,90 @@ export function mountPhoneGateway(root,api){
     h("p",{class:"pgw-muted",text:tr("Bilgisayar ajanı durumu")+": "+(data.whatsappAgent.lastSeen?tr({ready:"WhatsApp bağlı",qr:"QR kodu bekleniyor",closed:"WhatsApp penceresi kapalı",offline:"çevrimdışı",error:"hata",off:"WhatsApp bağlanmadı"}[data.whatsappAgent.state]??data.whatsappAgent.state)+" · "+ago(data.whatsappAgent.lastSeen,tr):tr("henüz bağlanmadı"))}))];
  }
 
- // VetZimo SMS (Netgsm): seçilirse SMS'ler kurumsal VetZimo hattından gider, telefon SMS göndermeyi bırakır; her SMS parçası SMS kredisinden düşer.
- function vzBox(f){
-  const v=data.vetzimo||{};
-  if(!v.available&&!(data.settings.smsViaSet&&data.settings.smsVia==="vetzimo"))return null;
-  const note=h("p",{class:"pgw-muted"});
-  const sync=()=>{const on=f.via.checked,lab=f.sms.closest("label");if(lab)lab.style.opacity=on?".55":"";
-   note.textContent=on?tr("Hatırlatma, toplu mesaj, onam ve onay bağlantıları, şifre ve davet mesajları aynı şablonlarla VetZimo'dan gider; telefon SMS göndermez (gelen SMS'ler Sohbet'e düşmeye devam eder). Her SMS parçası SMS kredinizden düşer; gönderilemeyen mesajın kredisi iade edilir. Sıradaki SMS'ler kaydettiğinizde VetZimo'ya taşınır."):tr("SMS'ler kliniğin telefonundan (SIM kartı) gider.")};
-  f.via.addEventListener("change",sync);sync();queueMicrotask(sync);
-  return h("div",{class:"pgw-card pgw-vz"},
-   h("label",{class:"pgw-check"},f.via,h("span",{},h("b",{text:tr("SMS'leri VetZimo'dan gönder")}),h("small",{class:"pgw-muted",text:" · "+tr("telefon gerekmez, kurumsal başlıkla gider")+" · "+tr("işareti kaldırırsanız SMS'ler kliniğin telefonundan (Termux) gider")}))),
-   h("p",{},h("b",{text:tr("VetZimo SMS krediniz")+": "+((v.credits||0)+(v.reserved||0))}),v.reserved?h("small",{class:"pgw-muted",text:" · "+v.reserved+" "+tr("kredi sırada bekleyen SMS'ler için ayrıldı; gönderilince düşer, gönderilemezse iade edilir")}):null,(v.credits||v.reserved)?null:h("span",{class:"pgw-warnline",text:" ⚠ "+(data.devices.length&&data.settings.sms?tr("Kredi yok: kredi yüklenene kadar SMS'ler telefon hattından gider."):tr("Kredi yok: SMS'ler gönderilmez."))}),
-    v.shop?h("a",{class:"pgw-btn",href:"#kredi-magazasi/vetzimo-sms",style:"margin-inline-start:10px",text:tr("VetZimo SMS paketi al")}):null),
-   !v.available?h("p",{class:"pgw-warnline",text:"⚠ "+tr("VetZimo SMS hizmeti şu an kapalı; SMS'ler telefon hattından gider.")}):null,note);
+ // SMS parça tahmini (sunucudaki SmsProvider::plan ile aynı kurallar): sadeleştirme açıksa önce Türkçe karakterler düzleştirilir.
+ const TR_MAP={"ç":"c","Ç":"C","ğ":"g","Ğ":"G","ı":"i","İ":"I","ö":"o","Ö":"O","ş":"s","Ş":"S","ü":"u","Ü":"U","â":"a","î":"i","û":"u"};
+ const GSM="@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà",GSM_EXT="^{}\\[~]|",TR_SHIFT="ŞşĞğıİç€";
+ function smsParts(text,ascii){
+  if(ascii)text=text.replace(/[çÇğĞıİöÖşŞüÜâîû]/g,c=>TR_MAP[c]);
+  let len=0,mode="DEFAULT";
+  for(const c of text){if(GSM.includes(c))len++;else if(GSM_EXT.includes(c))len+=2;else if(TR_SHIFT.includes(c)){len+=2;if(mode!=="UNICODE")mode="TURKISH"}else mode="UNICODE"}
+  if(mode==="UNICODE"){const u=text.length;return{len:u,parts:u<=70?1:Math.ceil(u/67),mode}}
+  const[one,multi]=mode==="TURKISH"?[155,150]:[160,153];
+  return{len,parts:len<=one?1:Math.ceil(len/multi),mode};
  }
+ const section=(icon,title,sub,...kids)=>h("section",{class:"pgw-sec"},h("header",{class:"pgw-sec-head"},h("span",{class:"pgw-sec-ico","aria-hidden":"true",text:icon}),h("div",{},h("h3",{text:tr(title)}),sub?h("p",{class:"pgw-muted",text:tr(sub)}):null)),...kids);
  function settings(){
-  const s=data.settings,dis=!data.canManage;
-  const num=(v,min,max)=>h("input",{type:"number",min:String(min),max:String(max),value:String(v),disabled:dis});
+  const s=data.settings,dis=!data.canManage,v=data.vetzimo||{};
+  const vzOk=!!(v.available||(s.smsViaSet&&s.smsVia==="vetzimo"));
+  const num=(val,min,max)=>h("input",{type:"number",min:String(min),max:String(max),value:String(val),disabled:dis,inputmode:"numeric"});
   const f={sms:h("input",{type:"checkbox",checked:s.sms,disabled:dis}),simSlot:h("select",{disabled:dis},...[["","Varsayılan SIM"],["0","SIM 1"],["1","SIM 2"]].map(([v,l])=>h("option",{value:v,selected:s.simSlot===v,text:tr(l)}))),
-   smsInterval:num(s.smsInterval,60,3600),smsPerDay:num(s.smsPerDay,1,1000),waInterval:num(s.waInterval,30,3600),waPerDay:num(s.waPerDay,1,400),
-   sendStart:h("input",{type:"time",value:s.sendStart,disabled:dis}),sendHours:num(s.sendHours,1,16),both:h("input",{type:"checkbox",checked:s.both,disabled:dis}),ascii:h("input",{type:"checkbox",checked:s.smsAscii!==false,disabled:dis}),via:h("input",{type:"checkbox",checked:s.smsVia==="vetzimo",disabled:dis||!(data.vetzimo&&(data.vetzimo.available||s.smsVia==="vetzimo"))}),risk:h("input",{type:"checkbox",checked:s.waRiskAccepted,disabled:dis}),apps:h("input",{type:"checkbox",checked:!!s.apps,disabled:dis})};
-  let mode=s.whatsapp;
-  const plan=h("div",{class:"pgw-plan"});
+   smsInterval:num(s.smsInterval,60,3600),smsPerDay:num(s.smsPerDay,1,50000),waInterval:num(s.waInterval,30,3600),waPerDay:num(s.waPerDay,1,400),
+   sendStart:h("input",{type:"time",value:s.sendStart,disabled:dis}),sendHours:num(s.sendHours,1,16),both:h("input",{type:"checkbox",checked:s.both,disabled:dis}),ascii:h("input",{type:"checkbox",checked:s.smsAscii!==false,disabled:dis}),risk:h("input",{type:"checkbox",checked:s.waRiskAccepted,disabled:dis}),apps:h("input",{type:"checkbox",checked:!!s.apps,disabled:dis})};
+  let via=vzOk&&s.smsVia==="vetzimo"?"vetzimo":"phone",mode=s.whatsapp;
+  const field=(label,input,hint,cls)=>h("label",{class:"pgw-field"+(cls?" "+cls:"")},h("span",{text:tr(label)}),input,hint?h("small",{class:"pgw-muted",text:tr(hint)}):null);
+  const plan=h("div",{class:"pgw-plan","aria-live":"polite"});
+  const perDayHint=h("small",{class:"pgw-muted"});
   const calc=()=>{
    const hours=Math.max(1,+f.sendHours.value||1),start=f.sendStart.value||"10:00",[hh,mm]=start.split(":").map(Number),endMin=(hh*60+mm+hours*60)%1440;
    const end=String(Math.floor(endMin/60)).padStart(2,"0")+":"+String(endMin%60).padStart(2,"0");
    const cap=(iv,day,sms)=>Math.min(day,Math.floor(hours*3600/Math.max(1,iv)),sms?hours*58:Infinity);
-   const smsCap=cap(+f.smsInterval.value,+f.smsPerDay.value,!0),waCap=cap(+f.waInterval.value,+f.waPerDay.value,!1);
+   const perDay=+f.smsPerDay.value||0,smsCap=via==="vetzimo"?perDay:cap(+f.smsInterval.value,Math.min(perDay,1000),!0),waCap=cap(+f.waInterval.value,+f.waPerDay.value,!1);
+   perDayHint.textContent=via==="vetzimo"?tr("VetZimo SMS: 1–50.000. Her SMS parçası kredinizden düşer."):tr("Telefon hattı: en çok 1.000; Android sınırı ve bekleme süresi ayrıca uygulanır.");
    const warn=[];
-   if(+f.smsInterval.value<60)warn.push(tr("SMS arası 60 saniyeden kısa olamaz: Android 30 dakikada 30'dan fazla SMS'te gönderimi durdurup onay ister."));
+   if(via==="phone"&&+f.smsInterval.value<60)warn.push(tr("SMS arası 60 saniyeden kısa olamaz: Android 30 dakikada 30'dan fazla SMS'te gönderimi durdurup onay ister."));
+   if(via==="phone"&&perDay>1000)warn.push(tr("Telefon hattında günde en fazla 1.000 SMS gönderilir."));
    if(hh<8||hh*60+mm+hours*60>21*60)warn.push(tr("Önerilen gönderim aralığı 08:00–21:00'dır; gece mesajları şikâyet ve engellenme riskini artırır."));
    if(mode==="auto"&&+f.waInterval.value<90)warn.push(tr("WhatsApp için 90 saniyenin altı önerilmez; yeni numaralarda ilk hafta günde 20-50 mesajla başlayın."));
    fill(plan,h("b",{text:tr("Her gün")+" "+start+"–"+end+" "+tr("arası gönderilir.")}),
-    h("span",{text:"SMS: "+tr("ortalama")+" "+f.smsInterval.value+" "+tr("sn arayla (±%20 rastgele), günde en çok")+" "+smsCap}),
+    h("span",{text:"SMS: "+(via==="vetzimo"?tr("VetZimo hattından, beklemeden; günde en çok")+" "+smsCap.toLocaleString("tr-TR"):tr("telefondan, ortalama")+" "+f.smsInterval.value+" "+tr("sn arayla (±%20 rastgele), günde en çok")+" "+smsCap)}),
     mode!=="off"?h("span",{text:"WhatsApp: "+(mode==="auto"?tr("ortalama")+" "+f.waInterval.value+" "+tr("sn arayla (±%20 rastgele), günde en çok")+" "+waCap:tr("yarı otomatik, personel gönderir"))}):null,
+    h("span",{class:"pgw-muted",text:tr("Deneme, onam/onay bağlantısı, şifre ve sohbet yanıtları bu saatleri ve günlük sınırı beklemeden gider.")}),
     ...warn.map(w=>h("span",{class:"pgw-warnline",text:"⚠ "+w})));
   };
+  // SMS yolu: iki seçenekli kart (VetZimo / kliniğin telefonu); seçime göre ilgili ayarlar görünür.
+  const vzPanel=h("div",{class:"pgw-sub"},
+   h("div",{class:"pgw-credit"},h("span",{class:"pgw-credit-num",text:((v.credits||0)+(v.reserved||0)).toLocaleString("tr-TR")}),h("span",{},h("b",{text:tr("VetZimo SMS krediniz")}),v.reserved?h("small",{class:"pgw-muted",text:v.reserved+" "+tr("kredi sıradaki SMS'ler için ayrıldı")}):null),
+    v.shop?h("a",{class:"pgw-btn",href:"#kredi-magazasi/vetzimo-sms",text:tr("VetZimo SMS paketi al")}):null),
+   (v.credits||v.reserved)?null:h("p",{class:"pgw-warnline",text:"⚠ "+(data.devices.length&&s.sms?tr("Kredi yok: kredi yüklenene kadar SMS'ler telefon hattından gider."):tr("Kredi yok: SMS'ler gönderilmez."))}),
+   !v.available?h("p",{class:"pgw-warnline",text:"⚠ "+tr("VetZimo SMS hizmeti şu an kapalı; SMS'ler telefon hattından gider.")}):null,
+   h("p",{class:"pgw-muted",text:tr("Hatırlatma, toplu mesaj, onam ve onay bağlantıları, şifre, davet ve deneme mesajları kurumsal VetZimo başlığıyla gider. Her SMS parçası kredinizden düşer; gönderilemeyen mesajın kredisi iade edilir. Gelen SMS'ler telefon bağlıysa Sohbet'e düşmeye devam eder.")}),
+   h("label",{class:"pgw-check"},f.sms,h("span",{text:tr("Kredi biterse SMS'leri kliniğin telefonundan göndermeye devam et")})));
+  const phonePanel=h("div",{class:"pgw-sub"},
+   h("div",{class:"pgw-grid pgw-grid-2"},field("SIM kartı",f.simSlot),field("İki SMS arası bekleme (sn, en az 60)",f.smsInterval,"Önerilen 75 sn: Android'in 30 dakikada 30 SMS sınırının altında kalır.")),
+   h("p",{class:"pgw-muted",text:tr("SMS'ler kliniğin telefonundaki SIM karttan (Termux) gider; operatör tarifenize göre ücretlendirilir, VetZimo kredisi düşmez.")}));
+  const choice=(val,icon,title,desc,disabled)=>h("label",{class:"pgw-choice"},h("input",{type:"radio",name:"pgw-via",value:val,checked:via===val,disabled:dis||disabled,onchange:()=>{via=val;sync()}}),
+   h("span",{class:"pgw-choice-ico","aria-hidden":"true",text:icon}),h("span",{},h("b",{text:tr(title)}),h("small",{text:tr(desc)})));
+  const sync=()=>{vzPanel.hidden=via!=="vetzimo";phonePanel.hidden=via!=="phone";calc()};
   Object.values(f).forEach(i=>i.addEventListener("input",calc));
   const riskBox=h("div",{class:"pgw-risk",hidden:mode!=="auto"},h("p",{},h("b",{text:"⚠ "+tr("Otomatik WhatsApp hakkında")}),h("br"),
     tr("WhatsApp, resmi olmayan otomatik gönderimi kullanım koşullarında yasaklar ve çok mesaj gönderen numaraları geçici ya da kalıcı olarak kısıtlayabilir. Riski azaltmak için mesajlar yalnızca izni olan müşterilere, günlük sınırla ve ayarladığınız aralıkla rastgele beklemelerle gönderilir. Kampanya ve toplu tanıtım için kullanmayın.")),
    h("label",{class:"pgw-check"},f.risk,h("span",{text:tr("Okudum; numaramın kısıtlanma riskini kabul ediyorum.")})));
+  const waGrid=h("div",{class:"pgw-grid pgw-grid-2",hidden:mode!=="auto"},field("İki mesaj arası bekleme (sn, en az 30)",f.waInterval,"Önerilen 120 sn (saatte yaklaşık 30 mesaj)."),field("Günde en fazla WhatsApp",f.waPerDay,"Yeni numarada ilk hafta 20-50 ile başlayın."));
   const modes=h("div",{class:"pgw-modes"},...[["off","Kapalı","Hatırlatmalar WhatsApp'tan gönderilmez."],["assist","Yarı otomatik","Personel tek dokunuşla gönderir. Önerilen."],["auto","Otomatik","Bilgisayardaki ajan gönderir. Risk onayı gerekir."]]
-   .map(([v,l,d])=>h("label",{class:"pgw-mode"},h("input",{type:"radio",name:"pgwa",value:v,checked:mode===v,disabled:dis,onchange:()=>{mode=v;riskBox.hidden=v!=="auto";calc()}}),h("span",{},h("b",{text:tr(l)}),h("small",{text:tr(d)})))));
-  const field=(label,input,hint)=>h("label",{class:"pgw-field"},h("span",{text:tr(label)}),input,hint?h("small",{class:"pgw-muted",text:tr(hint)}):null);
-  calc();
-  return [h("form",{class:"pgw-card pgw-settings",onsubmit:e=>{e.preventDefault();act({action:"settings",sms:f.sms.checked,simSlot:f.simSlot.value,smsInterval:+f.smsInterval.value,smsPerDay:+f.smsPerDay.value,
-    whatsapp:mode,waRiskAccepted:f.risk.checked,waInterval:+f.waInterval.value,waPerDay:+f.waPerDay.value,sendStart:f.sendStart.value,sendHours:+f.sendHours.value,both:f.both.checked,smsAscii:f.ascii.checked,apps:f.apps.checked,smsVia:f.via.checked?"vetzimo":"phone"},tr("Ayarlar kaydedildi."))}},
+   .map(([val,l,d])=>h("label",{class:"pgw-mode"},h("input",{type:"radio",name:"pgwa",value:val,checked:mode===val,disabled:dis,onchange:()=>{mode=val;riskBox.hidden=val!=="auto";waGrid.hidden=val!=="auto";calc()}}),h("span",{},h("b",{text:tr(l)}),h("small",{text:tr(d)})))));
+  sync();
+  return [h("form",{class:"pgw-card pgw-settings",onsubmit:e=>{e.preventDefault();
+    const perDay=+f.smsPerDay.value;
+    if(!(perDay>=1&&perDay<=50000)){toast(tr("Günde en fazla SMS 1 ile 50.000 arasında olmalı."));f.smsPerDay.focus();return}
+    act({action:"settings",sms:via==="phone"?true:f.sms.checked,simSlot:f.simSlot.value,smsInterval:+f.smsInterval.value,smsPerDay:perDay,
+    whatsapp:mode,waRiskAccepted:f.risk.checked,waInterval:+f.waInterval.value,waPerDay:+f.waPerDay.value,sendStart:f.sendStart.value,sendHours:+f.sendHours.value,both:f.both.checked,smsAscii:f.ascii.checked,apps:f.apps.checked,smsVia:via},tr("Ayarlar kaydedildi."))}},
    h("p",{class:"pgw-link"},h("span",{text:tr("Hangi mesajların (aşı, randevu, kontrol, doğum günü, borç) otomatik gideceğini ve kaç saat önce gideceğini seçmek için:")})," ",h("a",{class:"pgw-btn",href:"#hatirlaticilar",text:tr("Otomatik SMS ve WhatsApp")})),
-   h("h3",{text:tr("Gönderim zamanı")}),
-   h("div",{class:"pgw-grid"},field("Her gün başlangıç saati",f.sendStart),field("Kaç saat boyunca gönderilsin",f.sendHours,"Bitmeyen mesajlar ertesi gün aynı saatte devam eder.")),
-   h("p",{class:"pgw-muted",text:tr("Hatırlatma ve toplu mesajlar sıraya alınır ve bu pencerede tek tek, aralıklı gönderilir. Sohbetten yazılan yanıtlar ve onay formu bağlantıları beklemeden gider. Randevu saati geçen hatırlatma gönderilmez.")}),
-   h("h3",{text:"SMS"}),vzBox(f),h("label",{class:"pgw-check"},f.sms,h("span",{text:tr("SMS'leri kliniğin telefonundan gönder (Netgsm gerekmez)")})),h("label",{class:"pgw-check"},f.ascii,h("span",{text:tr("Türkçe karakterleri sadeleştir (ş→s, ğ→g, ı→i): mesaj 160 karakterlik tek SMS'e sığar; Türkçe karakterli SMS 70 karakterde bölünür.")})),
-   h("div",{class:"pgw-grid"},field("SIM kartı",f.simSlot),field("Kaç saniyede bir (en az 60)",f.smsInterval,"Önerilen 75 sn: Android'in 30 dakikada 30 SMS sınırının altında kalır."),field("Günde en fazla",f.smsPerDay)),
-   h("h3",{text:"WhatsApp"}),modes,riskBox,
-   h("div",{class:"pgw-grid"},field("Kaç saniyede bir (otomatik, en az 30)",f.waInterval,"Önerilen 120 sn (saatte yaklaşık 30 mesaj)."),field("Günde en fazla (otomatik)",f.waPerDay,"Yeni numarada ilk hafta 20-50 ile başlayın.")),
-   h("label",{class:"pgw-check"},f.both,h("span",{text:tr("Hatırlatmaları SMS ve WhatsApp'tan aynı anda gönder (müşterinin iki kanalda da izni varsa)")})),
-   h("h3",{text:tr("Instagram, Facebook, Telegram ve WhatsApp mesajları")}),
-   h("label",{class:"pgw-check"},f.apps,h("span",{text:tr("Uygulama mesajlarını Sohbet'e aktar (API ve ücret gerekmez)")})),
-   h("ol",{class:"pgw-steps"},...["Bu telefonda klinik hesaplarınızla Instagram, Facebook Messenger, Telegram ve WhatsApp (Business) uygulamaları açık olsun.","Telefonda Ayarlar › Bildirimler › Bildirim erişimi bölümünden Termux:API'ye izin verin.","Gelen mesajlar bildirimden okunur ve Sohbet'e düşer. Yanıtınız telefonda \"Kopyala ve aç\" bildirimi olarak çıkar: dokunun, sohbete yapıştırıp gönderin. WhatsApp'ta numara biliniyorsa yanıt yukarıdaki WhatsApp ayarıyla gider."].map(x=>h("li",{text:tr(x)}))),
-   h("p",{class:"pgw-muted",text:tr("Yalnızca bildirimi gelen yazılı mesajlar aktarılır; fotoğraf, sesli mesaj ve uygulama açıkken okunan mesajlar aktarılmaz.")}),
+   section("⏰","Gönderim saatleri ve günlük sınır","Hatırlatma ve toplu mesajlar yalnız bu saatlerde gider; sınır VetZimo SMS'leri ve telefon hattı için ortaktır.",
+    h("div",{class:"pgw-grid pgw-grid-3"},field("Her gün başlangıç saati",f.sendStart),field("Kaç saat boyunca gönderilsin",f.sendHours,"Bitmeyen mesajlar ertesi gün aynı saatte devam eder."),h("label",{class:"pgw-field"},h("span",{text:tr("Günde en fazla SMS")}),f.smsPerDay,perDayHint))),
+   section("✉️","SMS gönderim yolu","SMS'lerin hangi hattan gideceğini seçin.",
+    h("div",{class:"pgw-choices"},choice("vetzimo","🏢","VetZimo SMS","Kurumsal başlık, telefon gerekmez, krediyle çalışır.",!vzOk),choice("phone","📱","Kliniğin telefonu","SIM karttan gider, VetZimo kredisi düşmez.")),
+    vzPanel,phonePanel,
+    h("label",{class:"pgw-check pgw-check-box"},f.ascii,h("span",{},h("b",{text:tr("Türkçe karakterleri sadeleştir")}),h("small",{class:"pgw-muted",text:" (ş→s, ğ→g, ı→i) · "+tr("mesaj 160 karakterlik tek SMS'e sığar; Türkçe karakterli SMS 70 karakterde bölünür ve daha çok kredi harcar.")})))),
+   section("💬","WhatsApp","Hatırlatmaların WhatsApp'tan nasıl gideceğini seçin.",modes,riskBox,waGrid,
+    h("label",{class:"pgw-check"},f.both,h("span",{text:tr("Hatırlatmaları SMS ve WhatsApp'tan aynı anda gönder (müşterinin iki kanalda da izni varsa)")}))),
+   section("📥","Instagram, Facebook, Telegram ve WhatsApp mesajları","Telefona gelen uygulama mesajları Sohbet'e aktarılır.",
+    h("label",{class:"pgw-check"},f.apps,h("span",{text:tr("Uygulama mesajlarını Sohbet'e aktar (API ve ücret gerekmez)")})),
+    h("details",{class:"pgw-more"},h("summary",{text:tr("Nasıl çalışır?")}),
+     h("ol",{class:"pgw-steps"},...["Bu telefonda klinik hesaplarınızla Instagram, Facebook Messenger, Telegram ve WhatsApp (Business) uygulamaları açık olsun.","Telefonda Ayarlar › Bildirimler › Bildirim erişimi bölümünden Termux:API'ye izin verin.","Gelen mesajlar bildirimden okunur ve Sohbet'e düşer. Yanıtınız telefonda \"Kopyala ve aç\" bildirimi olarak çıkar: dokunun, sohbete yapıştırıp gönderin. WhatsApp'ta numara biliniyorsa yanıt yukarıdaki WhatsApp ayarıyla gider."].map(x=>h("li",{text:tr(x)}))),
+     h("p",{class:"pgw-muted",text:tr("Yalnızca bildirimi gelen yazılı mesajlar aktarılır; fotoğraf, sesli mesaj ve uygulama açıkken okunan mesajlar aktarılmaz.")}))),
    plan,
    h("p",{class:"pgw-muted",text:tr("Not: Bilgilendirme amaçlı hatırlatmalar için izin gerekmez; kampanya ve tanıtım iletileri için müşterinin onayı (İYS) gerekir. Sistem yalnızca SMS/WhatsApp izni \"Var\" olan müşterilere gönderir.")}),
-   data.canManage?h("div",{class:"pgw-actions"},h("button",{class:"pgw-btn dark",text:tr("Kaydet")})):h("p",{class:"pgw-muted",text:tr("Ayarları yalnızca klinik yöneticisi değiştirebilir.")})),
+   data.canManage?h("div",{class:"pgw-actions pgw-save"},h("button",{class:"pgw-btn dark",text:tr("Ayarları kaydet")})):h("p",{class:"pgw-muted",text:tr("Ayarları yalnızca klinik yöneticisi değiştirebilir.")})),
    testForm()];
  }
  function testForm(){
@@ -149,13 +171,20 @@ export function mountPhoneGateway(root,api){
    phone.value=d?("0"+d).replace(/^(\d{4})(\d{0,3})(\d{0,2})(\d{0,2}).*$/,(m,a,b,c,e)=>[a,b,c,e].filter(Boolean).join(" ")):""});
   const paired=data.devices.length>0,s=data.settings;
   const vz=data.vetzimo&&data.vetzimo.active;
-  const hint=vz?(data.vetzimo.credits?"":tr("VetZimo SMS krediniz yok: SMS paketi alın.")):!paired?tr("Henüz telefon bağlanmadı: önce Kurulum sekmesinden telefonu eşleştirin."):!s.sms?tr("SMS gönderimi kapalı: yukarıda “SMS'leri kliniğin telefonundan gönder” kutusunu işaretleyip Kaydet'e basın."):"";
-  return h("form",{class:"pgw-card",onsubmit:e=>{e.preventDefault();
+  const hint=vz?(data.vetzimo.credits?"":tr("VetZimo SMS krediniz yok: SMS paketi alın.")):!paired?tr("Henüz telefon bağlanmadı: önce Kurulum sekmesinden telefonu eşleştirin."):!s.sms?tr("SMS gönderimi kapalı: yukarıda “Kliniğin telefonu” seçeneğini seçip Ayarları kaydet'e basın."):"";
+  const cost=h("p",{class:"pgw-cost"});
+  const upd=()=>{const isSms=ch.value==="sms",p=smsParts(text.value,s.smsAscii!==false);
+   fill(cost,isSms?h("span",{text:p.len+" "+tr("karakter")+" · "+p.parts+" "+tr("SMS parçası")}):h("span",{text:tr("WhatsApp mesajı SMS kredisinden düşmez.")}),
+    isSms&&vz?h("b",{text:" · "+tr("VetZimo kredinizden")+" "+p.parts+" "+tr("kredi düşer")}):isSms?h("span",{class:"pgw-muted",text:" · "+tr("telefon hattından gider, VetZimo kredisi düşmez")}):null)};
+  ch.addEventListener("change",upd);text.addEventListener("input",upd);upd();
+  return h("form",{class:"pgw-card pgw-test",onsubmit:e=>{e.preventDefault();
     const d=phone.value.replace(/\D/g,"").replace(/^(0090|090|90|0)(?=5\d{9}$)/,"");
     if(!/^5\d{9}$/.test(d)){toast(tr("Telefon numarası 05XX XXX XX XX biçiminde, 0 ile birlikte 11 hane olmalı."));phone.focus();return}
     act({action:"test",channel:ch.value,phone:phone.value,text:text.value},tr("Deneme mesajı kuyruğa eklendi."))}},
-   h("h3",{text:tr("Deneme mesajı")}),hint?h("p",{class:"pgw-warnline",text:"⚠ "+hint}):null,h("div",{class:"pgw-grid"},h("label",{class:"pgw-field"},h("span",{text:tr("Kanal")}),ch),h("label",{class:"pgw-field"},h("span",{text:tr("Telefon")}),phone),h("label",{class:"pgw-field wide"},h("span",{text:tr("Metin")}),text)),
-   h("div",{class:"pgw-actions"},h("button",{class:"pgw-btn",text:tr("Gönder")})));
+   h("header",{class:"pgw-sec-head"},h("span",{class:"pgw-sec-ico","aria-hidden":"true",text:"🧪"}),h("div",{},h("h3",{text:tr("Deneme mesajı")}),h("p",{class:"pgw-muted",text:tr("Ayarların çalıştığını görmek için kendinize bir mesaj gönderin. Deneme SMS'i de VetZimo kredinizden düşer.")}))),
+   hint?h("p",{class:"pgw-warnline",text:"⚠ "+hint}):null,
+   h("div",{class:"pgw-test-row"},h("label",{class:"pgw-field"},h("span",{text:tr("Kanal")}),ch),h("label",{class:"pgw-field"},h("span",{text:tr("Telefon")}),phone),h("label",{class:"pgw-field"},h("span",{text:tr("Metin")}),text),
+    h("button",{class:"pgw-btn dark",text:tr("Gönder")})),cost);
  }
  function queue(){
   const label={queued:"Bekliyor",claimed:"Gönderiliyor",sent:"Gönderildi",failed:"Gönderilemedi",unknown:"Belirsiz",cancelled:"İptal",expired:"Süresi geçti"};

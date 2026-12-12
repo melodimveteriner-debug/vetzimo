@@ -426,19 +426,52 @@ final class SmsProvider
         $sent = 0;
         try {
             $gw = new PhoneGateway($this->db);
-            $settings = [];
-            $q = $this->db->prepare("SELECT * FROM phone_outbox WHERE via IN ('netgsm','wacloud') AND status='queued' AND not_before<=? ORDER BY priority,id LIMIT ".max(1, min(1000, $limit * 3)));
-            $q->execute([$now]);
-            foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $settings = []; $today = [];
+            $cap = max(1, min(1000, $limit * 3));
+            // Öncelikli işler (ve merkez mesajları) önce; ardından her bayinin hatırlatma/toplu mesajları bayi bazında seçilir.
+            // Böylece penceresi kapalı ya da günlük sınırı dolmuş bir bayinin binlerce bekleyen mesajı diğer bayileri sıradan atmaz.
+            $q = $this->db->prepare("SELECT * FROM phone_outbox WHERE via IN ('netgsm','wacloud') AND status='queued' AND not_before<=? AND (priority=0 OR partner_id=?) ORDER BY priority,id LIMIT ".$cap);
+            $q->execute([$now, self::CENTER_PARTNER]);
+            $rows = $q->fetchAll(PDO::FETCH_ASSOC);
+            $pp = $this->db->prepare("SELECT DISTINCT partner_id FROM phone_outbox WHERE via IN ('netgsm','wacloud') AND status='queued' AND priority>0 AND not_before<=? AND partner_id<>? LIMIT 5000");
+            $pp->execute([$now, self::CENTER_PARTNER]);
+            $partners = $pp->fetchAll(PDO::FETCH_COLUMN);
+            shuffle($partners);
+            foreach ($partners as $p) {
+                if (count($rows) >= $cap) break;
+                $settings[$p] ??= $gw->settings($p);
+                if (PhoneGateway::untilWindow($settings[$p], $now) > 0) continue;
+                $d = $this->db->prepare("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=? AND via='netgsm' AND priority>0 AND status IN ('claimed','sent','unknown') AND claimed_at>=?");
+                $d->execute([$p, PhoneGateway::dayStart($now)]);
+                $today[$p] = (int)$d->fetchColumn();
+                $room = min($cap - count($rows), (int)$settings[$p]['smsPerDay'] - $today[$p]);
+                if ($room <= 0) continue;
+                $b = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND via IN ('netgsm','wacloud') AND status='queued' AND priority>0 AND not_before<=? ORDER BY priority,id LIMIT ".(int)$room);
+                $b->execute([$p, $now]);
+                array_push($rows, ...$b->fetchAll(PDO::FETCH_ASSOC));
+            }
+            foreach ($rows as $row) {
                 if ($sent >= $limit) break;
                 if ($row['expires_at'] !== null && (int)$row['expires_at'] <= $now) { $gw->complete($row, 'expired', 'Zamanında gönderilemedi.', $now); continue; }
                 if ((int)$row['priority'] > 0 && $row['partner_id'] !== self::CENTER_PARTNER) {
-                    $settings[$row['partner_id']] ??= $gw->settings($row['partner_id']);
-                    if (PhoneGateway::untilWindow($settings[$row['partner_id']], $now) > 0) continue;
+                    // Hatırlatma ve toplu mesajlar telefon hattıyla aynı kurallara uyar: günlük gönderim penceresi ve günde en fazla SMS.
+                    // Öncelikli işler (deneme, onam/onay, şifre, sohbet yanıtı) beklemeden gider ve sınıra takılmaz.
+                    $p = $row['partner_id'];
+                    $settings[$p] ??= $gw->settings($p);
+                    if (PhoneGateway::untilWindow($settings[$p], $now) > 0) continue;
+                    if ($row['via'] === 'netgsm') {
+                        if (!isset($today[$p])) {
+                            $d = $this->db->prepare("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=? AND via='netgsm' AND priority>0 AND status IN ('claimed','sent','unknown') AND claimed_at>=?");
+                            $d->execute([$p, PhoneGateway::dayStart($now)]);
+                            $today[$p] = (int)$d->fetchColumn();
+                        }
+                        if ($today[$p] >= (int)$settings[$p]['smsPerDay']) continue;
+                    }
                 }
                 $u = $this->db->prepare("UPDATE phone_outbox SET status='claimed',device_id=?,claimed_at=? WHERE id=? AND status='queued'");
                 $u->execute([$row['via'], $now, $row['id']]);
                 if ($u->rowCount() !== 1) continue;
+                if ((int)$row['priority'] > 0 && $row['via'] === 'netgsm' && isset($today[$row['partner_id']])) $today[$row['partner_id']]++;
                 $text = $row['body'];
                 if ($row['via'] === 'netgsm' && $row['partner_id'] !== self::CENTER_PARTNER) {
                     $settings[$row['partner_id']] ??= $gw->settings($row['partner_id']);

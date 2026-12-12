@@ -295,6 +295,41 @@ $saved=$addon->saveCatalog((object)['packages'=>[(object)['id'=>'sms-x','kind'=>
 $cat=$addon->catalog(true);
 ok(count(array_filter($cat,fn($r)=>$r['kind']==='vsms'))===0 && count($cat)===1,'Kaydedilmiş katalogda yönetici silse de VetZimo SMS yeniden eklendi');
 
+// ── VetZimo SMS günlük sınırı ve gönderim saatleri telefon ayarlarıyla ortak; öncelikli işler (deneme) sınırı beklemez
+$addon->add($partner,'vsms',40,'Sınır testi','grant:limit',$now);
+$sp->dispatch($now,1000);
+$sentToday=fn()=>(int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND via='netgsm' AND priority>0 AND status IN ('claimed','sent','unknown') AND claimed_at>=".PhoneGateway::dayStart($now))->fetchColumn();
+$base=$sentToday();
+$gw->saveSettings($actor,$settings(['smsVia'=>'vetzimo','smsPerDay'=>$base+3]),$now);
+for($i=0;$i<6;$i++) $gw->enqueue($partner,'sms','0532700'.sprintf('%04d',$i*10+1),'Hatirlatma '.$i,'reminder','lim:'.$i,1,$now);
+$sp->dispatch($now,100);
+$lim=fn(string $st)=>(int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND source_ref LIKE 'lim:%' AND status='".$st."'")->fetchColumn();
+ok($lim('sent')===3 && $lim('queued')===3,'VetZimo SMS günlük sınırı uygulanmadı: '.$lim('sent').' gönderildi');
+$before=$credit();
+$gw->act($actor,(object)['action'=>'test','channel'=>'sms','phone'=>'05327009991','text'=>'Deneme sinir'],$now);
+ok($credit()===$before-1,'Deneme mesajı krediden düşmedi');
+$sp->dispatch($now,100);
+ok((int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND source='test' AND body='Deneme sinir' AND status='sent'")->fetchColumn()===1,'Deneme mesajı günlük sınıra takıldı');
+// Gönderim saatleri dışında hatırlatma bekler
+$gw->saveSettings($actor,$settings(['smsVia'=>'vetzimo','smsPerDay'=>$base+20]+$closed),$now);
+$sp->dispatch($now,100);
+ok($lim('queued')===3,'Gönderim saatleri dışında VetZimo SMS gönderildi');
+$gw->saveSettings($actor,$settings(['smsVia'=>'vetzimo','smsPerDay'=>$base+20]),$now);
+// Bayiler arası adalet: sınırı dolmuş başka bir bayinin yüzlerce bekleyen mesajı bu bayiyi sıradan atmaz
+$other='p-fair-'.bin2hex(random_bytes(3));
+$db->prepare('INSERT INTO phone_gateway (partner_id,settings,updated_at) VALUES (?,?,?)')->execute([$other,json_encode(array_merge(PhoneGateway::DEFAULTS,$open,['smsVia'=>'vetzimo','smsViaSet'=>true,'smsPerDay'=>1])),$now]);
+$ins=$db->prepare("INSERT INTO phone_outbox (partner_id,channel,phone,body,source,source_ref,priority,created_at,via,units,charge) VALUES (?,'sms','+905327100001',?,'reminder',?,1,?,'netgsm',1,'')");
+for($i=0;$i<120;$i++) $ins->execute([$other,'Diger '.$i,'fair:'.$other.':'.$i,$now-100]);
+$sp->dispatch($now,100);
+ok($lim('queued')===0,'Pencere açılınca bekleyen hatırlatmalar gitmedi');
+$db->exec("UPDATE phone_outbox SET status='queued' WHERE partner_id=".$db->quote($other)); // diğer bayinin 120 mesajı önde (küçük id) bekliyor
+for($i=0;$i<3;$i++) $gw->enqueue($partner,'sms','0532800'.sprintf('%04d',$i*10+1),'Sonra '.$i,'reminder','lim2:'.$i,1,$now);
+$sp->dispatch($now,10);
+$l2=(int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND source_ref LIKE 'lim2:%' AND status='sent'")->fetchColumn();
+ok($l2===3,'Başka bayinin bekleyen mesajları bu bayiyi sıradan attı: '.$l2.'/3');
+ok((int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=".$db->quote($other)." AND status='sent'")->fetchColumn()===1,'Diğer bayinin günlük sınırı uygulanmadı');
+$db->prepare("DELETE FROM phone_outbox WHERE partner_id=?")->execute([$other]);$db->prepare("DELETE FROM phone_gateway WHERE partner_id=?")->execute([$other]);
+
 // ── Netgsm kapatılınca bayi telefon hattına döner (telefon bağlıysa)
 $sp->save((object)['enabled'=>false,'sender'=>'VETZIMO']);
 ok($gw->smsVia($partner)==='' && $gw->route($partner,'sms')===true,'Netgsm kapanınca telefon hattına dönülmedi');

@@ -22,6 +22,8 @@ final class PhoneGateway
     // WhatsApp için resmi sınır yoktur, sabit değil rastgele aralık ve saatte 30'un altı önerilir (120 sn ±%20 ≈ saatte 30).
     public const DEFAULTS = ['sms' => false, 'simSlot' => '', 'smsInterval' => 75, 'smsPerDay' => 150,
         'whatsapp' => 'off', 'waRiskAccepted' => false, 'waInterval' => 120, 'waPerDay' => 100, 'sendStart' => '10:00', 'sendHours' => 9, 'both' => false, 'smsAscii' => true, 'apps' => false, 'smsVia' => 'vetzimo', 'smsViaSet' => false];
+    /** Günlük SMS sınırının üst değeri (VetZimo SMS); telefon hattında ayrıca Android sınırı ve aralık uygulanır. */
+    public const MAX_PER_DAY = 50000;
     private const STALE = 900; // sonuç bildirilmeyen işler 15 dakika sonra "belirsiz" olur, tekrar gönderilmez
     /** Telefondaki uygulama bildirimlerinden okunan kanallar (Instagram, Facebook Messenger, Telegram, WhatsApp). */
     public const APP_KINDS = ['whatsapp', 'instagram', 'messenger', 'telegram'];
@@ -124,7 +126,7 @@ final class PhoneGateway
         $s['sms'] = !empty($input->sms);
         $s['simSlot'] = in_array($input->simSlot ?? '', ['', '0', '1'], true) ? ($input->simSlot ?? '') : '';
         $s['smsInterval'] = $int($input->smsInterval ?? $s['smsInterval'], 60, 3600, 'SMS arası bekleme (saniye)');
-        $s['smsPerDay'] = $int($input->smsPerDay ?? $s['smsPerDay'], 1, 1000, 'Günlük SMS sınırı');
+        $s['smsPerDay'] = $int($input->smsPerDay ?? $s['smsPerDay'], 1, self::MAX_PER_DAY, 'Günlük SMS sınırı');
         $mode = $input->whatsapp ?? 'off';
         if (!in_array($mode, ['off', 'assist', 'auto'], true)) throw new RuntimeException('WhatsApp modu geçersiz.', 422);
         $s['waRiskAccepted'] = !empty($input->waRiskAccepted);
@@ -172,8 +174,8 @@ final class PhoneGateway
             }
             $units = SmsProvider::plan($ascii ? self::gsm($row['body']) : $row['body'])['segments'];
             $charge = 'nsms:m'.$row['id'].':'.$now;
-            if ($row['source'] === 'test' || $addon->consumeUnits($partner, AddonPackages::VSMS, $units, $charge, $now)) {
-                $this->db->prepare("UPDATE phone_outbox SET via='netgsm',charge=?,units=? WHERE id=? AND status='queued'")->execute([$row['source'] === 'test' ? '' : $charge, $units, $row['id']]);
+            if ($addon->consumeUnits($partner, AddonPackages::VSMS, $units, $charge, $now)) {
+                $this->db->prepare("UPDATE phone_outbox SET via='netgsm',charge=?,units=? WHERE id=? AND status='queued'")->execute([$charge, $units, $row['id']]);
             } else {
                 $this->finish($row, 'cancelled', 'VetZimo SMS\'e geçildi; SMS krediniz yetmediği için gönderilmedi.', $now);
             }
@@ -427,7 +429,7 @@ final class PhoneGateway
         return (int)$q->fetchColumn();
     }
 
-    private static function dayStart(int $now): int
+    public static function dayStart(int $now): int
     {
         return (new \DateTimeImmutable('@'.$now))->setTimezone(new \DateTimeZone('Europe/Istanbul'))->setTime(0, 0)->getTimestamp();
     }
@@ -771,7 +773,7 @@ final class PhoneGateway
         $s = $this->settings($partner);
         $own = DealerLogin::normalizePhone((string)($actor['identifier'] ?? ''));
         return ['ownPhone' => $own === '' ? '' : '0'.substr($own, 3, 3).' '.substr($own, 6, 3).' '.substr($own, 9, 2).' '.substr($own, 11, 2), 'settings' => $s, 'devices' => $devices, 'canManage' => ($actor['role'] ?? '') === 'dealer', 'quietNow' => self::quiet($s, $now),
-            'capacity' => ['sms' => self::capacity($s, 'sms'), 'whatsapp' => self::capacity($s, 'whatsapp')],
+            'capacity' => ['sms' => $this->smsVia($partner, $s) === 'netgsm' ? (int)$s['smsPerDay'] : self::capacity($s, 'sms'), 'whatsapp' => self::capacity($s, 'whatsapp')],
             'whatsappAgent' => ['state' => $waOnline ? $wa['wa_state'] : ($wa['wa_seen'] ? 'offline' : ''), 'lastSeen' => $wa['wa_seen'] === null ? null : (int)$wa['wa_seen'], 'error' => $wa['wa_error']],
             'counts' => $counts, 'outbox' => $outbox,
             'vetzimo' => ['available' => (new SmsProvider($this->db))->ready(), 'active' => $this->smsVia($partner, $s) === 'netgsm', 'credits' => max(0, (new AddonPackages($this->db))->balance($partner, AddonPackages::VSMS)),
@@ -853,7 +855,7 @@ final class PhoneGateway
                 throw new RuntimeException($row['status'] === 'unknown' ? 'Önce alıcıya ulaşıp ulaşmadığını kontrol edip onaylayın.' : 'Bu mesaj yeniden denenemez.', 409);
             }
             $charge = '';
-            if ($row['via'] === 'netgsm' && $row['source'] !== 'test' && $row['charge'] !== '') {
+            if ($row['via'] === 'netgsm' && $row['partner_id'] !== SmsProvider::CENTER_PARTNER) {
                 // Gönderilemeyen mesajın kredisi iade edilmişti; yeniden denemede tekrar ayrılır.
                 $charge = 'nsms:r'.$row['id'].':'.$now;
                 if (!(new AddonPackages($this->db))->consumeUnits($partner, AddonPackages::VSMS, max(1, (int)$row['units']), $charge, $now)) throw new RuntimeException('VetZimo SMS krediniz yetersiz. SMS paketi alın veya telefon hattına dönün.', 429);
