@@ -117,22 +117,29 @@ final class BulkClinicMessages
                     (!empty($target->patient) && (!$patient || $patient->owner!==$client->id || PatientIdentity::inactive($patient))) ||
                     (!empty($target->vaccine) && (!$vaccine || $vaccine->patient!==($patient->id??'') || ($vaccine->kind??'')!=='Aşı' ||
                     ($vaccine->status??'')==='İptal')) || isset($phones[$phone])) {
-                    $results[]= $result+['reason'=>'Kayıt, kanal izni veya benzersiz telefon doğrulanamadı.'];continue;
+                    $results[]= $result+['reason'=>!$client?'Müşteri kaydı bulunamadı.':($phone===''?'Geçerli cep telefonu yok.':(($client->$channel??'')!=='Var'?($channel==='sms'?'SMS':'WhatsApp').' izni yok.':
+                        (($viaPhone && $iys!=='0' && ($client->marketingConsent??'')!=='Var')?'Ticari ileti onayı yok.':(isset($phones[$phone])?'Bu numaraya listede zaten bir mesaj var.':'Seçilen hasta veya aşı bu müşteriye ait değil.'))))];continue;
                 }
                 $date=($vaccine->done??'')?:($vaccine->date??'');
                 $values=['sahip'=>$client->name,'hasta'=>$patient->name??'','asi'=>$vaccine->title??'',
                     'asi_tarihi'=>preg_match('/\A\d{4}-\d{2}-\d{2}\z/D',$date)?implode('.',array_reverse(explode('-',$date))):'',
                     'klinik'=>$clinic->name,'klinik_telefon'=>($clinic->phone??'')?:($state->preferences->phone??''),
                     'bakiye'=>($debts[$client->id]??0)>0?number_format(($debts[$client->id])/100,2,',','.'):''];
-                $variables=[];$missing=false;
+                $variables=[];$missing=[];
                 $filled=preg_replace_callback('/\{([a-z_]+)\}/',static function($m) use ($values,&$variables,&$missing) {
                     $value=trim($values[$m[1]]??'');
-                    if ($value==='') $missing=true;
+                    if ($value==='') $missing[$m[1]]=true;
                     $variables[]=$value;
                     return $value;
                 },$body);
                 if ($missing || preg_match('/[{}]/',$filled) || strlen($filled)>3800) {
-                    $results[]=$result+['reason'=>'Şablondaki alanlar tamamlanamadı.'];continue;
+                    // Hangi alanın neden boş kaldığı açıkça yazılır; kullanıcı alıcıyı düzeltir ya da listeden çıkarır.
+                    $why=['sahip'=>'müşteri adı boş','hasta'=>'bu alıcı için hasta seçilmedi','asi'=>'bu alıcı için aşı seçilmedi',
+                        'asi_tarihi'=>'seçilen aşının tarihi yok','klinik'=>'klinik adı ayarlı değil',
+                        'klinik_telefon'=>'klinik telefonu Ayarlar › Klinik bilgilerinde girilmemiş','bakiye'=>'müşterinin açık borcu yok'];
+                    $reason=$missing?'Doldurulamayan alan: '.implode('; ',array_map(static fn($k)=>'{'.$k.'} — '.($why[$k]??'bu alan desteklenmiyor'),array_keys($missing))).'.'
+                        :(strlen($filled)>3800?'Mesaj çok uzun.':'Metinde tanınmayan { } işareti var.');
+                    $results[]=$result+['reason'=>$reason,'missing'=>array_keys($missing)];continue;
                 }
                 $phones[$phone]=true;
                 $characters=preg_match_all('/./us',$filled)+preg_match_all('/[\x{10000}-\x{10FFFF}]/u',$filled);
