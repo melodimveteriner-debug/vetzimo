@@ -1903,3 +1903,59 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 .vz-q-scan input{flex:1;min-width:min(240px,100%)}
 .vz-q-scan small{flex-basis:100%;min-height:1em;color:var(--muted,#667)}
 .vz-bc-cam{margin-top:6px}
+/* Toplu SMS ve WhatsApp: adım kartları + canlı özet */
+.bulk-panel{--bk-line:var(--line,#e5e7eb);--bk-paper:var(--paper,#fff);--bk-ink:var(--ink,#111827);--bk-muted:var(--muted,#6b7280);--bk-accent:var(--accent,#7c3aed);display:grid;gap:16px;min-width:0}
+.bulk-panel .bulk-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px 24px;margin:0}
+.bulk-panel .bulk-head h1{margin:2px 0 6px}.bulk-panel .bulk-head p{margin:0;max-width:68ch;color:var(--bk-muted);line-height:1.5}
+.bulk-eyebrow{font-size:.74rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--bk-accent)}
+.bulk-steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.bulk-steps li{display:flex;align-items:center;gap:10px;padding:10px 14px;border:1px solid var(--bk-line);border-radius:12px;background:var(--bk-paper);color:var(--bk-muted);font-weight:700;min-width:0}
+.bulk-steps li b{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:color-mix(in srgb,var(--bk-ink) 8%,var(--bk-paper));font-size:.82rem}
+.bulk-steps li.is-on{color:var(--bk-ink);border-color:color-mix(in srgb,var(--bk-accent) 45%,var(--bk-line))}
+.bulk-steps li.is-on b{background:var(--bk-accent);color:#fff}
+.bulk-steps li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bulk-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+.bulk-main{display:grid;gap:16px;min-width:0}
+.bulk-card{display:grid;gap:12px;padding:18px;border:1px solid var(--bk-line);border-radius:16px;background:var(--bk-paper);min-width:0}
+.bulk-card-head{display:flex;gap:12px;align-items:flex-start}
+.bulk-card-head>b{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:color-mix(in srgb,var(--bk-accent) 14%,var(--bk-paper));color:var(--bk-accent);font-size:1rem}
+.bulk-card-head h2{margin:0;font-size:1.08rem}.bulk-card-head p{margin:2px 0 0;color:var(--bk-muted);font-size:.9rem}
+.bulk-panel .bulk-config{margin:0;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px}
+.bulk-panel .form-field>span,.bulk-compose label span{font-weight:700;font-size:.88rem}
+.bulk-compose{display:grid;gap:6px}
+.bulk-compose textarea{min-height:110px;resize:vertical;line-height:1.5}
+.bulk-compose-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 14px}
+.bulk-tokens{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.bulk-tokens small{color:var(--bk-muted);font-weight:700}
+.bulk-token{padding:4px 9px;border:1px dashed color-mix(in srgb,var(--bk-accent) 55%,var(--bk-line));border-radius:8px;background:color-mix(in srgb,var(--bk-accent) 6%,var(--bk-paper));color:inherit;font:600 .8rem ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer}
+.bulk-token:hover{border-style:solid;background:color-mix(in srgb,var(--bk-accent) 14%,var(--bk-paper))}
+.bulk-counter{padding:4px 10px;border-radius:99px;background:color-mix(in srgb,var(--bk-ink) 6%,var(--bk-paper));font-size:.82rem;font-weight:700;white-space:nowrap}
+.bulk-counter.is-warn{background:color-mix(in srgb,#f59e0b 22%,var(--bk-paper))}
+.bulk-hint{margin:0;color:var(--bk-muted);font-size:.84rem}.bulk-hint:empty{display:none}
+.bulk-quick{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:8px}
+.bulk-quick .button{justify-content:center;min-height:44px;border-radius:12px}
+.bulk-panel .bulk-filters{align-items:end}.bulk-panel .bulk-check{min-height:44px}
+.bulk-selbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--bk-accent) 6%,var(--bk-paper));border:1px solid var(--bk-line)}
+.bulk-selbar .bulk-actions{margin:0}.bulk-selection{margin:0;font-weight:700}
+.bulk-panel .bulk-people{max-height:560px;overflow:auto}
+.bulk-panel .bulk-person{padding:10px 14px}.bulk-panel .bulk-person:has(input:checked){background:color-mix(in srgb,var(--bk-accent) 6%,transparent)}
+.bulk-panel .bulk-person:has(input:disabled){opacity:.62}
+.bulk-panel .bulk-person input[type=checkbox]{width:18px;height:18px;accent-color:var(--bk-accent)}
+.bulk-panel [data-bulk-status]:empty{display:none}
+.bulk-aside{display:grid;gap:12px;position:sticky;top:84px;min-width:0}
+.bulk-summary,.bulk-rules{padding:16px;border:1px solid var(--bk-line);border-radius:16px;background:var(--bk-paper)}
+.bulk-summary h3,.bulk-rules h3{margin:0 0 10px;font-size:.98rem}
+.bulk-summary dl{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0}
+.bulk-summary dl>div{padding:9px 10px;border-radius:10px;background:color-mix(in srgb,var(--bk-ink) 4%,var(--bk-paper));min-width:0}
+.bulk-summary dt{font-size:.74rem;color:var(--bk-muted);font-weight:700}.bulk-summary dd{margin:2px 0 0;font-weight:800;overflow-wrap:anywhere}
+.bulk-summary .is-strong{background:color-mix(in srgb,var(--bk-accent) 12%,var(--bk-paper))}.bulk-summary .is-strong dd{font-size:1.2rem}
+.bulk-note{margin:10px 0 0;color:var(--bk-muted);font-size:.8rem}
+.bulk-rules ul{margin:0;padding-left:18px;display:grid;gap:7px;font-size:.85rem;line-height:1.45;color:var(--bk-muted)}
+.bulk-rules code{font-size:.8rem}
+@media(max-width:1100px){.bulk-layout{grid-template-columns:minmax(0,1fr)}.bulk-aside{position:static;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))}}
+@media(max-width:560px){.bulk-steps{grid-template-columns:1fr}.bulk-card{padding:14px}.bulk-selbar .bulk-actions{width:100%}.bulk-selbar .button{flex:1 1 auto}}
+.bulk-panel .bulk-head>div:first-child{flex:1 1 420px;min-width:0}
+.bulk-quick{grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr))}
+.bulk-panel .bulk-filters{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto}
+.bulk-panel .bulk-filters .form-field>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:700px){.bulk-panel .bulk-filters{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){.bulk-steps{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.bulk-steps li{flex-direction:column;gap:4px;padding:8px 4px;text-align:center;font-size:.74rem}.bulk-steps li span{white-space:normal}}
