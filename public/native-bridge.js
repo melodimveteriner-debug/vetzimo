@@ -292,6 +292,56 @@ function offlineBanner() {
   addEventListener("online", () => { bar.hidden = true; refreshBadge(); });
 }
 
+// ── Uygulama oturumu kalıcılığı: iOS (WKWebView) ve bazı Android sürümleri uygulama arka plandan temizlenince oturum
+// çerezini kaybedebilir. Girişte sunucunun verdiği tek kullanımlık "geri yükleme anahtarı" cihazın kalıcı ayar deposunda
+// (Preferences: iOS UserDefaults / Android SharedPreferences) tutulur; çerez yoksa şifre sorulmadan oturum yenilenir.
+// Çıkış yapınca anahtar silinir. Anahtar her kullanımda yenilenir; sunucuda çıkış/şifre değişikliği onu da geçersiz kılar.
+const RESTORE = "vz-restore";
+const prefs = {
+  async get() { const Pr = P("Preferences"); try { return Pr ? (await Pr.get({key: RESTORE}))?.value || null : localStorage.getItem(RESTORE); } catch { return null; } },
+  async set(v) { const Pr = P("Preferences"); try { Pr ? await Pr.set({key: RESTORE, value: v}) : localStorage.setItem(RESTORE, v); } catch {} },
+  async drop() { const Pr = P("Preferences"); try { Pr ? await Pr.remove({key: RESTORE}) : localStorage.removeItem(RESTORE); } catch {} }
+};
+function keepSession() {
+  if (!native || window.__vzKeep) return; window.__vzKeep = true;
+  const f = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const res = await f(input, init);
+    try {
+      const path = new URL(typeof input === "string" ? input : input.url, location.href).pathname;
+      if (/^\/api\/identity\/(phone\/login|app\/restore|app\/restore-token)$/.test(path) && res.ok) {
+        res.clone().json().then(d => { if (d?.restore) prefs.set(d.restore); }).catch(() => {});
+      } else if (path === "/api/identity/logout") prefs.drop();
+    } catch {}
+    return res;
+  };
+}
+async function restoreSession() {
+  if (!native) return false;
+  const key = await prefs.get();
+  try { if (!key || sessionStorage.getItem("vz-restore-tried")) return false; sessionStorage.setItem("vz-restore-tried", "1"); } catch { if (!key) return false; }
+  const cover = document.createElement("div"); cover.className = "vz-lock vz-restoring";
+  cover.innerHTML = '<div><img src="/vetzimo-pwa-192.png" alt=""><h2></h2></div>'; cover.querySelector("h2").textContent = tr("Oturum açılıyor…");
+  document.body.append(cover);
+  try {
+    const r = await fetch("/api/identity/app/restore", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: JSON.stringify({restore: key})});
+    const d = await r.json().catch(() => ({}));
+    if (r.ok && d.restore) {
+      await prefs.set(d.restore);
+      const here = location.pathname.replace(/\/$/, "");
+      location.replace(here === "/app" || here === "" ? (d.destination || "/clinic") + location.hash : location.href);
+      return true;
+    }
+    if (r.status === 401) await prefs.drop(); // anahtar geçersiz (çıkış yapılmış, şifre değişmiş): normal giriş
+  } catch {}
+  cover.remove();
+  return false;
+}
+async function ensureRestoreKey() {
+  if (!native || await prefs.get()) return;
+  try { await call("/api/identity/app/restore-token", {}); } catch {} // yanıtı fetch sarmalayıcısı saklar
+}
+
 async function load() {
   cfg = await call("/api/app/config");
   scope = cfg.scope || "";
@@ -584,7 +634,10 @@ async function init() {
   appNav(); contextMenu(); navKeys(); unsavedGuard(); findBar(); desktopUpdates(); /* Sayfa kendiliğinden yenilenmez; mobil/tablette yalnız en üstte bilinçli aşağı çekişle ya da menüdeki "Yenile" ile. */ pullToRefresh(); edgeSwipeBack(); androidApp();
   if (!native && !desktop && "serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("/vetzimo-sw.js", {scope: "/", updateViaCache: "none"}).catch(() => {});
   offlineBanner();
-  try { await load(); } catch (e) { return; } // giriş yapılmamış
+  keepSession();
+  try { await load(); } catch (e) { if (e?.status === 401 || e?.status === 403) await restoreSession(); return; } // giriş yapılmamış: uygulamada oturumu geri yükle
+  try { sessionStorage.removeItem("vz-restore-tried"); } catch {}
+  ensureRestoreKey();
   document.documentElement.dataset.platform = platform;
   // Bildirimden açıldıysa (servis çalışanı ?vzn=..&vzm=.. ekler)
   const q = new URLSearchParams(location.search);

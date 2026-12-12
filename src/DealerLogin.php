@@ -87,8 +87,8 @@ final class DealerLogin
         $device = bin2hex(random_bytes(32));
         $insert = $this->database->prepare(
             "INSERT INTO identity_session
-             (token_hash,device_hash,account_id,account_version,membership_id,created,touched,expires,reauth_at,app)
-             SELECT ?,?,a.id,a.version,m.id,?,?,?,?,?
+             (token_hash,device_hash,account_id,account_version,membership_id,created,touched,expires,reauth_at,app,restore_hash)
+             SELECT ?,?,a.id,a.version,m.id,?,?,?,?,?,?
              FROM identity_account a JOIN identity_membership m ON m.account_id=a.id
              JOIN partner_account p ON p.id=m.partner_id
              WHERE a.id=? AND a.version=? AND a.blocked=0 AND m.id=?
@@ -96,9 +96,13 @@ final class DealerLogin
         );
         // Uygulamadan (telefon, tablet, masaüstü) yapılan giriş cihazda kalıcıdır; tarayıcıda 24 saat.
         $age = SessionRepository::isAppClient() ? SessionRepository::APP_LIFETIME : self::SESSION_SECONDS;
+        // Uygulamaya ayrıca tek kullanımlık "oturumu geri yükle" anahtarı verilir: işletim sistemi (özellikle iOS) uygulama
+        // kapatılınca çerezi kaybederse uygulama bu anahtarla şifre sormadan oturumu yeniler.
+        $restore = $age === self::SESSION_SECONDS ? null : bin2hex(random_bytes(32));
         $args = [
             self::hashToken($token), self::hashToken($device), $now, $now,
-            $now + $age, $now, $age === self::SESSION_SECONDS ? 0 : 1, $account['id'], $account['version'], $account['membership_id'],
+            $now + $age, $now, $restore === null ? 0 : 1, $restore === null ? null : self::hashToken($restore),
+            $account['id'], $account['version'], $account['membership_id'],
         ];
         try {
             $insert->execute($args);
@@ -114,7 +118,7 @@ final class DealerLogin
         (new AppHub($this->database))->securityLogin($account['id'],$account['membership_id'],$account['role'],(string)($_SERVER['HTTP_USER_AGENT'] ?? ''),$now);
         AppUsage::record($this->database,(string)$account['membership_id'],(string)($_SERVER['HTTP_USER_AGENT'] ?? ''),$now,true);
 
-        return ['token' => $token, 'device' => $device, 'age' => $age, 'partner_id'=>$account['partner_id'],
+        return ['token' => $token, 'device' => $device, 'age' => $age, 'restore' => $restore, 'partner_id'=>$account['partner_id'],
             'destination'=>$choose ? '/app?kurum=1' : ($account['role']==='customer'?'/hasta-sahibi':'/clinic')];
     }
 
@@ -188,6 +192,60 @@ final class DealerLogin
             $this->database->rollBack();
             throw $error;
         }
+    }
+
+    /** Açık uygulama oturumuna (güncellemeden önce girilmiş olabilir) geri yükleme anahtarı verir; yeni anahtar eskisini geçersiz kılar. */
+    public function issueRestore(string $token, string $device, int $now): ?string
+    {
+        if (!SessionRepository::isAppClient() || !preg_match('/\A[a-f0-9]{64}\z/', $token) || !preg_match('/\A[a-f0-9]{64}\z/', $device)) return null;
+        $restore = bin2hex(random_bytes(32));
+        $sql = 'UPDATE identity_session s JOIN identity_account a ON a.id=s.account_id SET s.restore_hash=?
+            WHERE s.token_hash=? AND s.device_hash=? AND s.app=1 AND s.expires>? AND a.kind=\'phone\'';
+        $args = [self::hashToken($restore), self::hashToken($token), self::hashToken($device), $now];
+        try { $q = $this->database->prepare($sql); $q->execute($args); }
+        catch (\PDOException $e) {
+            if (($e->errorInfo[1] ?? 0) !== 1054) throw $e;
+            SessionRepository::ensureAppColumn($this->database);
+            $q = $this->database->prepare($sql); $q->execute($args);
+        }
+        return $q->rowCount() === 1 ? $restore : null;
+    }
+
+    /**
+     * Çerezi kaybolan uygulama oturumunu geri yükleme anahtarıyla yeniler: anahtar tek kullanımlıktır (eş zamanlı iki istekten
+     * yalnız biri kazanır), eski oturum silinip aynı hesap/üyelik için yeni oturum ve yeni anahtar verilir. Çıkış, şifre
+     * değişikliği, hesabın engellenmesi/kapatılması ya da üyeliğin pasifleşmesi anahtarı da geçersiz kılar.
+     */
+    public function restore(string $restore, string $address, int $now): ?array
+    {
+        if (!SessionRepository::isAppClient() || !preg_match('/\A[a-f0-9]{64}\z/', $restore)) return null;
+        $this->reserveAttempt($address, $now, self::MAX_ADDRESS_ATTEMPTS);
+        $this->database->beginTransaction();
+        try {
+            $q = $this->database->prepare("SELECT s.token_hash,s.device_hash,s.account_id,s.account_version,s.membership_id,s.created,s.reauth_at,m.role
+                FROM identity_session s JOIN identity_account a ON a.id=s.account_id
+                JOIN identity_membership m ON m.id=s.membership_id AND m.account_id=a.id JOIN partner_account p ON p.id=m.partner_id
+                WHERE s.restore_hash=? AND s.app=1 AND s.expires>? AND a.kind='phone' AND a.blocked=0 AND a.version=s.account_version
+                  AND m.status='active' AND p.active=1 FOR UPDATE");
+            try { $q->execute([self::hashToken($restore), $now]); }
+            catch (\PDOException $e) { if (($e->errorInfo[1] ?? 0) !== 1054) throw $e; $this->database->rollBack(); return null; }
+            $old = $q->fetch();
+            $del = $old ? $this->database->prepare('DELETE FROM identity_session WHERE token_hash=? AND restore_hash=?') : null;
+            if (!$old || !$del->execute([$old['token_hash'], self::hashToken($restore)]) || $del->rowCount() !== 1) { $this->database->rollBack(); return null; }
+            $token = bin2hex(random_bytes(32)); $device = bin2hex(random_bytes(32)); $next = bin2hex(random_bytes(32));
+            $this->database->prepare('INSERT INTO identity_session(token_hash,device_hash,account_id,account_version,membership_id,created,touched,expires,reauth_at,app,restore_hash)
+                VALUES (?,?,?,?,?,?,?,?,?,1,?)')->execute([self::hashToken($token), self::hashToken($device), $old['account_id'], $old['account_version'],
+                $old['membership_id'], $old['created'], $now, $now + SessionRepository::APP_LIFETIME, $old['reauth_at'], self::hashToken($next)]);
+            // Bildirim kaydı yeni oturum cihazına taşınır (bildirimler kesilmez).
+            $this->database->prepare('UPDATE app_device SET session_device=? WHERE session_device=?')->execute([self::hashToken($device), $old['device_hash']]);
+            $this->database->commit();
+        } catch (\Throwable $e) {
+            if ($this->database->inTransaction()) $this->database->rollBack();
+            throw $e;
+        }
+        $this->release($address, $now);
+        return ['token' => $token, 'device' => $device, 'restore' => $next, 'age' => SessionRepository::APP_LIFETIME,
+            'destination' => $old['role'] === 'customer' ? '/hasta-sahibi' : '/clinic'];
     }
 
     public function signOut(string $token, string $device): void

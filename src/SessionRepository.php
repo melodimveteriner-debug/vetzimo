@@ -34,10 +34,12 @@ final class SessionRepository
         return preg_match('~VetZimoApp/\d|Electron/\d~', $ua) === 1;
     }
 
-    /** Eski kurulumlarda sütun yoksa bir kez eklenir (database/migrations/2026-12-12-002-app-session.sql ile aynı). */
+    /** Eski kurulumlarda sütunlar yoksa bir kez eklenir (database/migrations/2026-12-12-002/003 ile aynı). */
     public static function ensureAppColumn(PDO $db): void
     {
-        $db->exec("ALTER TABLE identity_session ADD COLUMN IF NOT EXISTS app tinyint(1) NOT NULL DEFAULT 0");
+        $db->exec("ALTER TABLE identity_session ADD COLUMN IF NOT EXISTS app tinyint(1) NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS restore_hash char(44) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+            ADD UNIQUE KEY IF NOT EXISTS identity_session_restore (restore_hash)");
     }
 
     public function __construct(private readonly PDO $database)

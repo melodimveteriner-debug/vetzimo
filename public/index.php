@@ -1522,7 +1522,23 @@ try {
         if ($destination==='/hasta-sahibi' && $bookingSite && $result['partner_id']===$bookingSite['partner_id']) {
             $destination=$return;
         }
-        reply(['ok'=>true,'kind'=>'phone','destination'=>$destination]);
+        reply(['ok'=>true,'kind'=>'phone','destination'=>$destination]+(!empty($result['restore'])?['restore'=>$result['restore']]:[]));
+    }
+    // Uygulama (iOS/Android/masaüstü): çerez kaybolduysa şifre sormadan oturumu geri yükle / açık oturuma anahtar al.
+    if ($path === '/api/identity/app/restore' && $method === 'POST') {
+        $body = input(1024);
+        $result = (new DealerLogin($db, $config['rateSecret']))->restore(is_string($body->restore ?? null) ? $body->restore : '', $_SERVER['REMOTE_ADDR'] ?? '', $now);
+        if ($result === null) throw new RuntimeException('Oturum geri yüklenemedi. Lütfen yeniden giriş yapın.', 401);
+        sessionCookie(SessionRepository::SESSION_COOKIE, $result['token'], $now + $result['age']);
+        sessionCookie(SessionRepository::DEVICE_COOKIE, $result['device'], $now + $result['age']);
+        reply(['ok'=>true,'restore'=>$result['restore'],'destination'=>$result['destination']]);
+    }
+    if ($path === '/api/identity/app/restore-token' && $method === 'POST') {
+        $token = $_COOKIE[SessionRepository::SESSION_COOKIE] ?? ''; $device = $_COOKIE[SessionRepository::DEVICE_COOKIE] ?? '';
+        if ((new SessionRepository($db))->resolve($_COOKIE, $now) === null || !is_string($token) || !is_string($device)) throw new RuntimeException('Oturum bulunamadı.', 401);
+        $restore = (new DealerLogin($db, $config['rateSecret']))->issueRestore($token, $device, $now);
+        if ($restore === null) throw new RuntimeException('Bu oturum için geri yükleme anahtarı verilemez.', 409);
+        reply(['ok'=>true,'restore'=>$restore]);
     }
     if ($path === '/api/identity/logout' && $method === 'POST') {
         $token = $_COOKIE[SessionRepository::SESSION_COOKIE] ?? null;
