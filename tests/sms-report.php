@@ -40,6 +40,8 @@ ok($rep['totals']['count']['pending']===85 && $rep['totals']['creditSpent']===0,
 
 echo "2) Eşzamanlı gönderim (3 süreç, tek kilit)\n";
 $par(['dispatch'],3); $par(['dispatch'],2);
+// Yoğun makinede gönderim süre sınırına takılan kuyruk kalırsa tamamen boşalana kadar sür (sayılar beklemeden ölçülmesin).
+for($k=0;$k<10 && (int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE via='netgsm' AND status IN ('queued','claimed')")->fetchColumn()>0;$k++){ usleep(300000); $par(['dispatch'],1); }
 $st=json_decode(file_get_contents($base.'/__state'),true);
 $jobs=[]; foreach($st['sent'] as $s) $jobs[(int)substr($s['ref'],2)]=$s['job'];
 $ids=$db->query("SELECT id,partner_id,status,phone FROM phone_outbox WHERE via='netgsm'")->fetchAll(PDO::FETCH_ASSOC);

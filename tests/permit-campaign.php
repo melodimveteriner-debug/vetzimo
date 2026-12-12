@@ -19,7 +19,11 @@ $state->clients=[];
 $phones=['05321110001','05321110002','05321110003','05321110004','05321110005','','05321110003','05321110008'];
 foreach ($phones as $i=>$p) $state->clients[]=(object)['id'=>'c'.($i+1),'branch'=>'merkez','name'=>'Sahip '.($i+1),'phone'=>$p,'sms'=>'Yok','whatsapp'=>'Yok'];
 $state->patients=[(object)['id'=>'p8','branch'=>'merkez','owner'=>'c8','name'=>'Duman','species'=>'Kedi']];
+// c7, aynı telefona sahip eski (aktarım öncesi) mükerrer kayıt: API artık mükerrer telefonu reddettiği için kayıt sonrası veritabanında oluşturulur.
+$state->clients[6]->phone='';
 $api->save($cookies,$actor['membership_id'],$now,(object)['revision'=>$data['revision'],'state'=>$state]);
+$db->exec("UPDATE clinic_record SET record_data=JSON_SET(record_data,'$.phone','05321110003') WHERE collection='clients' AND record_id='c7'");
+$db->exec("UPDATE clinic_record SET content_hash=UNHEX(SHA2(record_data,256)) WHERE collection='clients' AND record_id='c7'");
 $sign=static function(): string { $im=imagecreatetruecolor(900,300); imagefill($im,0,0,imagecolorallocate($im,255,255,255)); $k=imagecolorallocate($im,10,10,10);
   for($i=0;$i<40;$i++) imageline($im,50+$i*18,150+(int)(60*sin($i/2)),68+$i*18,150+(int)(60*sin(($i+1)/2)),$k); ob_start(); imagepng($im); return 'data:image/png;base64,'.base64_encode((string)ob_get_clean()); };
 $permits=new ClientPermit($db,'https://klinik.example');
