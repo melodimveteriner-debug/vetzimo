@@ -40,7 +40,7 @@ ok((int)$db->query("SELECT COUNT(*) FROM partner_account WHERE email='tek@exampl
 $sms=$db->query("SELECT body,partner_id FROM phone_outbox WHERE source_ref LIKE '%demo-link:$id%'")->fetchAll(PDO::FETCH_ASSOC);
 ok(count($sms)===1 && $sms[0]['partner_id']===$line,'Bağlantı SMS\'i bir kez, merkez hattından kuyrukta');
 ok((bool)preg_match('~https://vetzimo\.test/app#aktivasyon/([0-9a-f]{64})~',$sms[0]['body'],$m),'SMS aktivasyon bağlantısını içeriyor');
-ok(str_contains($sms[0]['body'],'kabul formu') && str_contains($sms[0]['body'],'72 saat'),'SMS kabul formu ve süreyi anlatıyor');
+ok(str_contains($sms[0]['body'],'etkinlestirin') && str_contains($sms[0]['body'],'72 saat') && mb_strlen($sms[0]['body'])<=160,'SMS tek parça (≤160), bağlantı ve süreyi içeriyor: '.mb_strlen($sms[0]['body']));
 ok($wins[0]['sms']==='sent' && $wins[0]['mail']==='off' && str_ends_with($wins[0]['phone'],'01'),'Durum: SMS gönderildi, SMTP kapalı → e-posta yok');
 $pid=(string)$db->query("SELECT trial_partner FROM clinic_lead_review WHERE lead_id='$id' AND trial_partner IS NOT NULL")->fetchColumn();
 ok($pid!=='' && (int)$db->query("SELECT COUNT(*) FROM clinic_subscription WHERE partner_id='$pid' AND kind='trial'")->fetchColumn()===1,'Bayiye deneme dönemi atandı');
@@ -81,6 +81,16 @@ $submit($db,$lead(32),'0555 100 0732','merkezhat@example.test','Merkez Hat Klini
 $r=$run($db,$lead(32),$now);
 $src=(string)$db->query("SELECT source_ref FROM phone_outbox WHERE source_ref LIKE '%demo-link:".$lead(32)."%'")->fetchColumn();
 ok($r['auto']===true && $r['sms']==='sent' && str_starts_with($src,'sms:demo-link:'),'Bağlantı SMS\'i yönetici uyarılarıyla aynı merkez hattından');
+
+// Yönetici uyarısı: başvurana bağlantı SMS ile ulaştıysa (yalnız e-posta eksik) telefona SMS gitmez, panel notu kalır;
+// demo açılmadıysa kısa (tek parça) SMS gider.
+$cc=new CenterContact($db,$secret);
+$cc->alert('Demo açıldı · başvurana e-posta gönderilemedi (SMS ulaştı)','başvurana e-posta gitmedi','/yonetim?tab=basvurular','demo-link:T1',$now,['dealer','support'],'support','');
+$cc->alert('Demo başvurusu yönetici onayı bekliyor','Otomatik demo açılmadı','/yonetim?tab=basvurular','demo-link:T2',$now,['dealer','support'],'support','VetZimo - Demo basvurusu onay bekliyor: kayitli hesap. Yonetim > Basvurular');
+$t1=(int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE source_ref LIKE '%alert:demo-link:T1%'")->fetchColumn();
+$t2=$db->query("SELECT body FROM phone_outbox WHERE source_ref LIKE '%alert:demo-link:T2%'")->fetchAll(PDO::FETCH_COLUMN);
+ok($t1===0,'SMS ulaşmışken yöneticiye "bağlantı eksik" SMS\'i gitti');
+ok(count($t2)===1 && mb_strlen($t2[0])<=160 && str_contains($t2[0],'onay bekliyor'),'Onay bekleyen başvuru için kısa yönetici SMS\'i yok: '.json_encode($t2));
 
 // 4) Merkez SMS yolu / hattı yoksa SMS 'off' (yönetici uyarısı için), hesap yine açılır
 $db->prepare("UPDATE center_management SET payload=? WHERE id='00000000000000000000000000000007'")->execute([json_encode(['enabled'=>true,'days'=>14,'plan'=>'','linePartner'=>''])]);

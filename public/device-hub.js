@@ -39,6 +39,8 @@ export async function mountDevices(root, ctx) {
   if (info.error) { root.replaceChildren(h("p", "dv-error", info.error)); return; }
   const access = await import("./agent-access.js?v=1"), paid = (await access.agentAccess()).paid;
   if (!root.isConnected) return;
+  // Demo / ücretsiz hesap: cihaz entegrasyonu ücretli sürümde; sayfanın tamamı kilitli görünür.
+  if (!paid) { const w = h("section", "dv-root"); w.append(h("h2", "", tr("Cihaz entegrasyonu")), access.paidNotice(tr)); root.replaceChildren(w); return; }
   const wrap = h("section", "dv-root");
   const head = h("header", "dv-head");
   const agentOk = !!info.agent?.online;

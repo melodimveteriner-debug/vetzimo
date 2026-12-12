@@ -1,7 +1,7 @@
 // Demo örnek veri şablonu üretici: uygulamanın kendi kayıt modeliyle (public/model.js → propose) sentetik bir klinik
 // oluşturur; stok, bakiye, tahsilat ve otomatik takipler uygulamadaki gibi hesaplanır. Çıktı src/data/demo-seed.json:
 // tarihler BASE gününe göredir; sunucu (src/DemoSeed.php) her demoya eklerken tüm tarihleri bugüne kaydırır.
-// Tüm kişi, telefon ve hayvan bilgileri kurgusaldır. Çalıştırma: node tools/demo-seed-build.mjs
+// Tüm kişi, telefon ve hayvan bilgileri kurgusaldır. Telefonlar 0500 000 0xxx (tahsis edilmemiş blok; sunucu bu numaralara mesajı kuyruğa almaz). Çalıştırma: node tools/demo-seed-build.mjs
 import {empty, propose, addDays} from '../public/model.js';
 import {writeFile, mkdir} from 'node:fs/promises';
 
@@ -29,7 +29,7 @@ const owners = [
   ['Emre Polat', 'Tepebaşı'], ['Derya Kurt', 'Odunpazarı'], ['Kaan Erdem', 'Tepebaşı'], ['Nazlı Şen', 'Odunpazarı'], ['Onur Tekin', 'Tepebaşı'],
 ];
 owners.forEach(([name, district], i) => add('clients', {
-  id: 'demo-c' + String(i + 1).padStart(2, '0'), name, phone: '0555010' + String(1000 + i * 37).slice(-4), email: 'sahip' + (i + 1) + '@ornek.invalid',
+  id: 'demo-c' + String(i + 1).padStart(2, '0'), name, phone: '05000000' + String(101 + i).padStart(3, '0'), email: 'sahip' + (i + 1) + '@ornek.invalid',
   city: 'Eskişehir', district, kind: 'Klinik müşterisi', group: i < 3 ? 'Düzenli' : 'Yeni', source: ['Tavsiye', 'Google', 'Instagram', 'Web sitesi'][i % 4],
   sms: 'Var', whatsapp: 'Var', emailPermission: i % 2 ? 'Var' : 'Yok', notifications: 'Var', registered: d(-120 + i * 9),
   ...(i === 5 ? {warning: 'Ödemelerde gecikme olabiliyor; tahsilatı kontrol edin.'} : {}),
@@ -236,6 +236,89 @@ F('f13', 'p02', 2, 'Böbrek kontrolü', 'Kontrol', 'Planlandı'); F('f14', 'p04'
 [['tm1', 'Randevu hatırlatma', 'SMS', 'Sayın {sahip}, {hasta} için {tarih} {saat} randevunuzu hatırlatırız. {klinik}'],
   ['tm2', 'Aşı hatırlatma', 'WhatsApp', 'Sayın {sahip}, {hasta} için aşı zamanı geldi. Randevu için bize yazabilirsiniz. {klinik}']].forEach(([id, name, channel, message]) =>
   add('templates', {id: 'demo-' + id, name, channel, message}));
+
+// ---- Genişletilmiş örnek klinik: daha çok kedi-köpek, bir haftalık dolu takvim, satış/tahsilat, muayene, aşı ve kilo geçmişi ----
+let seed = 7;
+const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+const pick = list => list[Math.floor(rnd() * list.length)];
+const owners2 = ['Hakan Uçar', 'Elif Güneş', 'Serkan Avcı', 'Pınar Toprak', 'Tolga Er', 'Ece Arslan', 'Murat Kılıç', 'Buse Yalçın', 'Cem Doğan', 'İrem Aslan',
+  'Oğuz Özkan', 'Melis Çakır', 'Barış Yurt', 'Seda Korkmaz', 'Yusuf Bulut', 'Gizem Tan', 'Ali Rıza Bal', 'Ceren Ateş', 'Volkan Işık', 'Duygu Sarı'];
+owners2.forEach((name, i) => add('clients', {
+  id: 'demo-c' + String(11 + i).padStart(2, '0'), name, phone: '05000000' + String(111 + i).padStart(3, '0'), email: 'sahip' + (11 + i) + '@ornek.invalid',
+  city: 'Eskişehir', district: i % 2 ? 'Tepebaşı' : 'Odunpazarı', kind: 'Klinik müşterisi', group: i % 3 ? 'Yeni' : 'Düzenli', source: ['Tavsiye', 'Google', 'Instagram', 'Web sitesi'][i % 4],
+  sms: 'Var', whatsapp: i % 4 ? 'Var' : 'Yok', emailPermission: i % 2 ? 'Var' : 'Yok', notifications: 'Var', registered: d(-200 + i * 9),
+}));
+const cats = [['Tekir', 'Tekir'], ['British Shorthair', 'Gri'], ['Scottish Fold', 'Krem'], ['Van', 'Beyaz'], ['Ankara', 'Beyaz'], ['İran (Persian)', 'Krem'], ['Sfenks', 'Pembe'], ['Bengal', 'Benekli']];
+const dogs = [['Golden Retriever', 'Altın sarısı'], ['Labrador Retriever', 'Kahverengi'], ['Beagle', 'Üç renk'], ['Kangal', 'Bej'], ['Pomeranian', 'Turuncu'], ['Alman Çoban Köpeği', 'Siyah-kahve'], ['Maltese Terrier', 'Beyaz'], ['Cavalier King Charles', 'Kahve-beyaz'], ['Husky', 'Gri-beyaz']];
+const catNames = ['Minnoş', 'Paşa', 'Zeus', 'Luna', 'Fıstık', 'Kömür', 'Prenses', 'Leo', 'Nala', 'Simba', 'Cookie', 'Kaju', 'Badem', 'Mırmır'];
+const dogNames = ['Max', 'Rocky', 'Çomar', 'Daisy', 'Odin', 'Lucky', 'Coco', 'Bobi', 'Toprak', 'Maya', 'Asil', 'Rex', 'Gofret', 'Loki'];
+const chronic = ['', '', '', '', 'Hipotiroidi', 'Epilepsi (fenobarbital)', 'Osteoartrit', 'Kronik enteropati', 'Hipertiroidi', 'Astım'];
+const pets2 = [];
+for (let i = 0; i < 28; i++) {
+  const cat = i % 2 === 0, [breed, color] = pick(cat ? cats : dogs), id = 'p' + String(13 + i).padStart(2, '0');
+  const weight = cat ? (2.8 + rnd() * 3.4).toFixed(1) : (4 + rnd() * 34).toFixed(1);
+  const owner = 'c' + String(11 + (i % 20)).padStart(2, '0');
+  const c = pick(chronic);
+  add('patients', {id: 'demo-' + id, name: (cat ? catNames : dogNames)[Math.floor(i / 2) % 14], species: cat ? 'Kedi' : 'Köpek', breed, sex: i % 3 ? 'Dişi' : 'Erkek',
+    birth: d(-365 * (1 + Math.floor(rnd() * 12)) - Math.floor(rnd() * 300)), birthAccuracy: 'Kesin', weight, owner: 'demo-' + owner, color,
+    chip: '9000000002' + String(10000 + i * 173).slice(-5), status: 'Aktif', registered: d(-190 + i * 6), neutered: i % 4 ? 'Evet' : 'Hayır', ...(c ? {chronic: c} : {})});
+  pets2.push([id, owner, cat, weight]);
+}
+const extraProducts = [['pr11', 'Tırnak makası', 'Ürün', 220, 120, 15, 3, 900], ['pr12', 'Yavru köpek maması 3 kg', 'Mama', 980, 640, 18, 4, 280], ['pr13', 'Kedi kumu 10 L', 'Ürün', 260, 150, 30, 6, 720],
+  ['pr14', 'Göz damlası (antibiyotikli)', 'İlaç', 210, 120, 14, 4, 240], ['pr15', 'Kulak temizleme solüsyonu', 'Ürün', 260, 150, 16, 4, 500]];
+extraProducts.forEach(([id, name, category, price, , stock, min, exp], i) => add('products', {
+  id: 'demo-' + id, name, category, sku: 'DMO-' + String(11 + i).padStart(3, '0'), barcode: '869000001' + String(1000 + i), price: String(price), vat: '20', taxMode: 'KDV Dahil',
+  unit: 'Adet', track: 'Evet', stock: String(stock), min: String(min), brand: 'Örnek', expiry: d(exp)}));
+// Bir haftalık takvim: her gün 5-7 randevu, 3 hekim + teknisyen
+const svcNames = ['Genel muayene', 'Aşı uygulaması', 'Kontrol muayenesi', 'Check-up paketi', 'Tıraş ve bakım', 'Röntgen', 'Diş taşı temizliği', 'Pansuman', 'Mikroçip uygulaması'];
+let ap = 16;
+for (let day = -6; day <= 7; day++) {
+  if (day === 0) continue;
+  const count = 3 + Math.floor(rnd() * 3);
+  for (let k = 0; k < count; k++) {
+    const [pid, owner] = pick(pets2), h = 9 + k * 2 + (k % 2), svc = pick(svcNames);
+    add('appointments', {id: 'demo-ap' + ap++, date: d(day), time: String(h).padStart(2, '0') + ':' + (k % 2 ? '30' : '00'), endTime: String(h).padStart(2, '0') + ':' + (k % 2 ? '59' : '30'),
+      client: 'demo-' + owner, patient: 'demo-' + pid, service: svc, clinician: svc === 'Tıraş ve bakım' ? T1 : pick([H1, H2, H3]),
+      status: day < 0 ? (rnd() < .12 ? 'Gelmedi' : 'Tamamlandı') : pick(['Planlandı', 'Onaylandı', 'Planlandı'])});
+  }
+}
+// Satışlar ve tahsilatlar (son 60 gün): rapor grafikleri dolu görünsün
+const saleMix = [[['sv01'], ['pr01', 1]], [['sv01'], ['pr02', 1]], [['sv01'], ['pr03', 1]], [['sv02']], [['sv03'], ['pr11', 1]], [['sv06'], ['sv01']], [['sv07'], ['sv08']], [['pr12', 2]], [['pr13', 3], ['pr10', 1]],
+  [['sv10'], ['pr04', 1]], [['sv01'], ['pr14', 1]], [['sv01'], ['pr15', 1], ['pr05', 1]]];
+for (let i = 0; i < 40; i++) {
+  const [pid, owner] = pick(pets2), rows = pick(saleMix).map(([x, q]) => line(x, q || 1)), total = rows.reduce((s, r) => s + Number(r.price) * Number(r.quantity), 0);
+  const day = -58 + Math.floor(i * 1.45), full = rnd() < .8, id = 'demo-sb' + String(i + 1).padStart(2, '0');
+  add('sales', {id, client: 'demo-' + owner, patient: 'demo-' + pid, date: d(day), items: JSON.stringify(rows), paid: String(full ? total : Math.round(total * .5)),
+    method: pick(['Kart', 'Kart', 'Nakit', 'Havale']), clinician: pick([H1, H2, H3]), detail: rows[0].name, invoice: ''});
+  if (!full && rnd() < .5) add('collections', {id: 'demo-cb' + String(i + 1).padStart(2, '0'), sale: id, date: d(Math.min(0, day + 5)), amount: String(Math.round(total * .25)), method: 'Nakit', notes: 'Kısmi ödeme'});
+}
+// Muayeneler (SOAP) — sık görülen kedi-köpek vakaları
+const cases = [['Kusma ve ishal', 'Akut gastroenterit', 'Gastroenterit\nYabancı cisim\nPankreatit', 'Sıvı tedavisi, 24 saat diyet, probiyotik'],
+  ['Kaşıntı', 'Pire alerjisi dermatiti', 'Pire alerjisi\nAtopi\nGıda alerjisi', 'Dış parazit uygulaması, 2 hafta kontrol'],
+  ['Göz akıntısı', 'Konjunktivit', 'Konjunktivit\nKeratit\nKuru göz', 'Antibiyotikli göz damlası 7 gün'],
+  ['Topallık', 'Yumuşak doku zedelenmesi', 'Burkulma\nÇapraz bağ\nKırık', 'NSAİİ 5 gün, kısıtlı hareket'],
+  ['Kulak kaşıntısı', 'Otitis eksterna', 'Otitis eksterna\nKulak uyuzu', 'Kulak temizliği, damla 10 gün'],
+  ['Yıllık kontrol', 'Sağlıklı', '', 'Aşılar güncellendi, 1 yıl sonra kontrol'],
+  ['İştahsızlık', 'Diş eti iltihabı', 'Gingivit\nStomatit', 'Diş taşı temizliği planlandı']];
+for (let i = 0; i < 24; i++) {
+  const [pid, , cat, weight] = pets2[i % pets2.length], [title, assessment, differentials, plan] = cases[i % cases.length], day = -55 + i * 2;
+  add('exams', {id: 'demo-eb' + String(i + 1).padStart(2, '0'), patient: 'demo-' + pid, date: d(day), title, clinician: pick([H1, H2, H3]), weight, temperature: (38.2 + rnd() * 1.3).toFixed(1),
+    pulse: cat ? '180' : '110', respiratory: cat ? '30' : '24', mucous: 'Pembe', crt: '1.5', hydration: 'Yok (<%5)', bcs: '5/9 İdeal', mcs: 'Normal', pain: String(Math.floor(rnd() * 4)),
+    status: 'Tamamlandı', complaint: title, findings: 'Genel durum iyi; sistemik muayene ' + (i % 3 ? 'normal.' : 'hafif bulgular dışında normal.'), assessment, problems: title, differentials, plan, createdAt: iso(day, '11:30')});
+}
+// Aşı takvimi ve kilo geçmişi
+let fn = 15;
+pets2.forEach(([pid, , cat, weight], i) => {
+  const vac = cat ? 'Karma aşı (kedi)' : 'Karma aşı (köpek)';
+  F('f' + fn++, pid, -340 + i * 5, vac, 'Aşı', 'Tamamlandı', true);
+  F('f' + fn++, pid, -15 + i * 2, i % 3 ? vac + ' (yıllık)' : 'Kuduz aşısı', 'Aşı', 'Planlandı');
+  if (i % 2) F('f' + fn++, pid, 3 + i, 'İç-dış parazit uygulaması', 'Parazit', 'Planlandı');
+  state.weights.push({id: 'demo-wb' + (i * 2 + 1), patient: 'demo-' + pid, branch: 'merkez', date: d(-150 + i), weight: (Number(weight) * .93).toFixed(1)});
+  state.weights.push({id: 'demo-wb' + (i * 2 + 2), patient: 'demo-' + pid, branch: 'merkez', date: d(-20 + (i % 10)), weight});
+});
+// Giderler (önceki ay)
+[['ex11', -60, 'Kira (Aralık)', 18000, 'Havale'], ['ex12', -57, 'Elektrik faturası', 2300, 'Havale'], ['ex13', -45, 'Laboratuvar kiti', 4600, 'Kart'], ['ex14', -40, 'Personel yemek', 3100, 'Kart'],
+  ['ex15', -33, 'İnternet ve telefon', 890, 'Havale']].forEach(([id, day, detail, amount, method]) => add('expenses', {id: 'demo-' + id, date: d(day), type: 'Gider', detail, amount: String(amount), method}));
 
 // Tüm kayıtlar demo işaretlidir (geçişte yalnız bunlar ve bunlara bağlı kayıtlar silinir)
 const out = {};

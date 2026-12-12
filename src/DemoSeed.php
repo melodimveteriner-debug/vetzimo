@@ -38,6 +38,17 @@ final class DemoSeed
         return (new \DateTimeImmutable('@'.$now))->setTimezone(new \DateTimeZone('Europe/Istanbul'))->format('Y-m-d');
     }
 
+    /**
+     * Demo örnek numaraları: 0500 000 0xxx (Türkiye'de tahsis edilmemiş blok). Bu numaralara SMS/WhatsApp kuyruğa hiç alınmaz;
+     * demodaki örnek hasta sahiplerine yanlışlıkla gerçek bir kişiye mesaj gitmez.
+     */
+    public static function fakePhone(string $phone): bool
+    {
+        $d = (string)preg_replace('/\D/', '', $phone);
+        $d = (string)preg_replace('/\A(?:0090|90|0)(?=5\d{9}\z)/', '', $d);
+        return preg_match('/\A5000000\d{3}\z/', $d) === 1;
+    }
+
     public static function isSeeded(object $state): bool
     {
         return ($state->preferences->demoSeeded ?? '') !== '';
@@ -66,6 +77,7 @@ final class DemoSeed
         }
         if (!isset($state->preferences) || !is_object($state->preferences)) $state->preferences = new \stdClass();
         $state->preferences->demoSeeded = self::today($now);
+        $state->preferences->demoPhones = '1';
         return $added;
     }
 
@@ -139,6 +151,24 @@ final class DemoSeed
         catch (\PDOException) { return ''; }
     }
 
+    /** Örnek hasta sahiplerinin telefonlarını şablondaki sahte numaralara çevirir (kullanıcının eklediği kayıtlara dokunmaz). */
+    public function fixPhones(WorkspaceRepository $repo, string $partner): bool
+    {
+        if (!preg_match('/\A[a-f0-9]{32}\z/', $partner)) return false;
+        $phones = [];
+        foreach (self::template()['state']['clients'] ?? [] as $c) $phones[$c['id']] = $c['phone'];
+        for ($try = 0; $try < 3; $try++) {
+            $loaded = $repo->load('partner:'.$partner);
+            $state = $loaded['state'] ?? null;
+            if (!is_object($state)) return false;
+            foreach ($state->clients ?? [] as $c) if (is_object($c) && ($c->demoSeed ?? '') === '1' && isset($phones[$c->id ?? ''])) $c->phone = $phones[$c->id];
+            if (!isset($state->preferences) || !is_object($state->preferences)) $state->preferences = new \stdClass();
+            $state->preferences->demoPhones = '1';
+            if ($repo->save('partner:'.$partner, (int)$loaded['revision'], $state) !== null) return true;
+        }
+        return false;
+    }
+
     /** Üst pakete geçişte / demo bitiminde: örnek kayıtları ve gebelik-onam örneklerini kaldırır. */
     public function clear(WorkspaceRepository $repo, string $partner): int
     {
@@ -206,6 +236,8 @@ final class DemoSeed
         $m = $db->prepare('SELECT payload FROM clinic_workspace WHERE user_id=?');
         $m->execute(['partner:'.$partner]);
         $meta = json_decode((string)$m->fetchColumn());
+        // Önceki sürümde eklenen örnek hasta sahiplerinin numaraları (0555…) bir kez sahte bloğa (0500 000 0xxx) çevrilir.
+        if (is_object($meta) && ($meta->preferences->demoSeeded ?? '') !== '' && ($meta->preferences->demoPhones ?? '') !== '1') { (new self($db))->fixPhones(new WorkspaceRepository($db), $partner); return false; }
         if (is_object($meta) && (($meta->preferences->demoSeeded ?? '') !== '' || ($meta->preferences->demoCleared ?? '') !== '')) return false;
         return (new self($db))->apply(new WorkspaceRepository($db), $partner, $now);
     }

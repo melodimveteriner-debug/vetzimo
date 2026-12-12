@@ -194,7 +194,8 @@ final class DemoAuto
         $url = rtrim($origin, '/').$created['link'];
         return $this->deliver($created['phone'], $created['email'], 'VetZimo demo hesabınız hazır · hesabınızı etkinleştirin',
             Center::welcomeText($created['name'] ?: 'Değerli bayimiz', $created['phone'], $url),
-            'VetZimo demo hesabiniz hazir. Sifrenizi belirleyip kullanim sozlesmesini (kabul formu) telefonunuzdan imzalayarak etkinlestirin: '.$url.' (72 saat gecerli)',
+            // Tek SMS (160 karakter) sınırında kalsın: bağlantı ~100 karakter, açıklama e-postada.
+            'VetZimo demonuz hazir, etkinlestirin: '.$url.' (72 saat)',
             $ref, $contact, $gateway, $linePartner, $now);
     }
 
@@ -215,12 +216,12 @@ final class DemoAuto
             $notice = 'existing';
             $subject = 'VetZimo · kayıtlı hesabınız bulunuyor';
             $mail = "Merhaba $name,\n\nDemo başvurunuzu aldık. Bu telefon numarası veya e-posta adresiyle açılmış bir VetZimo hesabınız zaten bulunuyor; ikinci bir demo hesabı açılmadı.\n\nGiriş: $login\nŞifrenizi hatırlamıyorsanız giriş ekranındaki \"Şifremi unuttum\" bağlantısıyla telefonunuza yeni şifre isteyebilirsiniz.\n\nBaşvuru numaranız: $leadId";
-            $sms = 'VetZimo: Bu numarayla kayitli hesabiniz var, yeni demo acilmadi. Giris: '.$login.' Sifrenizi unuttuysaniz giris ekranindaki "Sifremi unuttum" ile yenileyin.';
+            $sms = 'VetZimo: Bu numarayla kayitli hesabiniz var, yeni demo acilmadi. Giris: '.$login.' (Sifremi unuttum ile yenileyebilirsiniz)';
         } else {
             $notice = 'review';
             $subject = 'VetZimo demo başvurunuz alındı';
             $mail = "Merhaba $name,\n\n".$l['clinic']." için demo başvurunuzu aldık. Başvurunuz incelendikten sonra hesabınızı etkinleştirme bağlantısı (şifre belirleme ve telefondan imzalanan kabul formu) bu e-posta adresine ve telefonunuza SMS ile gönderilecek.\n\nBaşvuru numaranız: $leadId";
-            $sms = 'VetZimo demo basvurunuz alindi. Onaylandiginda hesabinizi etkinlestirme baglantisi SMS ve e-posta ile gonderilecek. Basvuru no: '.substr($leadId, 0, 8);
+            $sms = 'VetZimo demo basvurunuz alindi. Onaylaninca etkinlestirme baglantisi SMS ile gelecek. No: '.substr($leadId, 0, 8);
         }
         return $this->deliver((string)$l['phone'], (string)$l['email'], $subject, $mail, $sms, 'demo-note:'.$leadId, $contact, $gateway, $this->settings()['linePartner'], $now) + ['notice' => $notice];
     }

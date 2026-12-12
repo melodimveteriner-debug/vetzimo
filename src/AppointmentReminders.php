@@ -297,6 +297,7 @@ final class AppointmentReminders
     public static function request(array $provider, array $job, string $key): ?array
     {
         [$patient,$date,$clinic] = $job['parameters'];
+        if (DemoSeed::fakePhone((string)($job['phone'] ?? ''))) return null; // demo örnek numarası: gönderilmez
         if ($job['channel'] === 'sms') {
             $account = $provider['account'] ?? '';
             $password = $provider['password'] ?? '';

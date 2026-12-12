@@ -31,7 +31,7 @@ ok($count($a)===0,'Başlangıçta örnek veri var');
 $res=$run(['open',$a],8);
 ok(count(array_filter($res,fn($x)=>$x==='1'))===1 && count(array_filter($res,fn($x)=>$x==='0'))===7,'Eşzamanlı açılışta sonuç hatalı: '.implode('|',$res));
 $st=$repo->load('partner:'.$a)['state'];
-ok(count($st->patients)===12 && DemoSeed::isSeeded($st) && $count($a)>200,'Açılışta örnek veri eklenmedi: '.count($st->patients));
+ok(count($st->patients)===40 && DemoSeed::isSeeded($st) && $count($a)>200,'Açılışta örnek veri eklenmedi: '.count($st->patients));
 ok((bool)array_filter($st->clients,fn($c)=>$c->id==='own-c1'),'Kullanıcının kendi kaydı silinmiş');
 ok(!DemoSeed::ensureActive($db,$a,$now),'İkinci açılışta tekrar eklendi');
 ok((int)$db->query("SELECT COUNT(*) FROM clinic_pregnancy WHERE partner_id='$a'")->fetchColumn()===2,'Gebelik örnekleri yok');
@@ -72,7 +72,7 @@ ok(isset($ov[$asg]) && !$ov[$asg]['auto'] && str_contains($ov[$asg]['reason'],'Y
 ok(!isset($ov[$paid]) && !isset($ov[$a]),'Ücretli bayi tabloda');
 ok(isset($ov[$fut]) && str_contains($ov[$fut]['reason'],'geçerli dönemi yok'),'İleri tarihli neden yok');
 $r=DemoSeed::force($db,$asg,'add',$now); ok($r['ok'] && $count($asg)>200,'Elle ekleme olmadı');
-ok(array_column(DemoSeed::overview($db,$now),null,'id')[$asg]['patients']===12,'Tabloda hasta sayısı yanlış');
+ok(array_column(DemoSeed::overview($db,$now),null,'id')[$asg]['patients']===40,'Tabloda hasta sayısı yanlış');
 ok(str_contains(DemoSeed::force($db,$asg,'add',$now)['message'],'zaten'),'İkinci elle ekleme mesajı yanlış');
 // İşaret var ama örnek kayıtlar silinmiş: otomatik eklenmez (kullanıcı silmiş olabilir), elle eklemede yeniden gelir
 $st=$repo->load('partner:'.$asg); $s2=$st['state']; foreach (get_object_vars($s2) as $k=>$rows) if (is_array($rows)) $s2->$k=array_values(array_filter($rows,fn($x)=>!is_object($x)||($x->demoSeed??'')!=='1'));

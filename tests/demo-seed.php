@@ -30,7 +30,7 @@ $rev=$api->save($dealer,$scope,$now,(object)['revision'=>$d['revision'],'state'=
 $rev=$api->save($dealer,$scope,$now,(object)['revision'=>$rev,'state'=>$s]);
 ok($rev>0,'Örnek veri doğrulamadan geçmedi');
 $st=$work->read($dealer,$now)['state'];
-foreach (['clients'=>10,'patients'=>12,'appointments'=>15,'exams'=>10,'labs'=>13,'sales'=>10,'collections'=>10,'purchases'=>10,'payments'=>10,'expenses'=>10,'prescriptions'=>10,'treatments'=>10,'surgeries'=>4,'stays'=>3] as $k=>$n)
+foreach (['clients'=>30,'patients'=>40,'appointments'=>64,'exams'=>34,'labs'=>13,'sales'=>50,'collections'=>12,'purchases'=>10,'payments'=>10,'expenses'=>15,'prescriptions'=>10,'treatments'=>10,'surgeries'=>4,'stays'=>3] as $k=>$n)
   ok(count(array_filter($st->$k,fn($r)=>($r->demoSeed ?? '')==='1'))===$n,"$k sayısı $n değil: ".count($st->$k));
 $today=(new DateTimeImmutable('@'.$now))->setTimezone(new DateTimeZone('Europe/Istanbul'))->format('Y-m-d');
 ok(count(array_filter($st->appointments,fn($a)=>$a->date===$today))>=7,'Bugünün randevuları eksik (tarih kaydırma hatalı)');
@@ -56,7 +56,7 @@ unlink($script);
 ok(count(array_filter($res,fn($x)=>$x==='1'))===1 && count(array_filter($res,fn($x)=>$x==='0'))===5,'Eşzamanlı eklemede sonuç hatalı: '.implode('|',$res));
 $st=(new WorkspaceRepository($db))->load('partner:'.$partner)['state'];
 ok((bool)array_filter($st->stays,fn($x)=>($x->careOrders ?? '')!=='' && ($x->icuVitals ?? '')!=='' && str_contains($x->careOrders,'verifiedBy')),'Yoğun bakım kaydı yok');
-ok(count($st->patients)===12 && DemoSeed::isSeeded($st),'Eşzamanlı eklemede kayıt çoğaldı: '.count($st->patients));
+ok(count($st->patients)===40 && DemoSeed::isSeeded($st),'Eşzamanlı eklemede kayıt çoğaldı: '.count($st->patients));
 ok((int)$db->query("SELECT COUNT(*) FROM clinic_pregnancy WHERE partner_id='$partner'")->fetchColumn()===2,'Gebelik örnekleri yok');
 ok((int)$db->query("SELECT COUNT(*) FROM clinic_consent WHERE partner_id='$partner'")->fetchColumn()===3,'Onam örnekleri yok');
 // 3) Demo sınırı: hasta sahibi hakkı 10 iken örnek 10 kayıt sayılmaz, kullanıcı kendi kaydını ekleyebilir

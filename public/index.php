@@ -695,7 +695,14 @@ try {
             if (!$application['auto'] && isset($reasons[$application['reason'] ?? ''])) $why[]='Otomatik demo açılmadı: '.$reasons[$application['reason']];
             if (($application['mail'] ?? '')!=='sent') $why[]='başvurana e-posta gitmedi (Yönetim › Bildirimler SMTP)';
             if (!in_array($application['sms'] ?? '',['sent','whatsapp'],true)) $why[]='başvurana SMS gitmedi (merkez SMS yolu Netgsm ya da merkez telefon hattı ayarlı değil)';
-            if ($why) { try { $contactSvc->alert($application['auto']?'Demo aktivasyon bağlantısı eksik gönderildi':'Demo başvurusu yönetici onayı bekliyor',implode('; ',$why).'. Başvuru: '.$application['reference'],'/yonetim?tab=basvurular','demo-link:'.$application['reference'],$now,['dealer','support'],'support'); } catch (\Throwable) {} }
+            // Başvurana bağlantı SMS ile ulaştıysa demo açılmıştır; e-posta (SMTP) eksikliği yöneticiye yalnız panelde not düşülür,
+            // telefona ayrıca uyarı SMS'i gitmez. Telefon uyarısı yalnız demo açılmadığında veya başvurana hiçbir kanal ulaşmadığında, kısa metinle gider.
+            $smsOk=in_array($application['sms'] ?? '',['sent','whatsapp'],true);
+            if ($why) {
+                $short=!$application['auto'] ? 'VetZimo - Demo basvurusu onay bekliyor: '.(['existing'=>'kayitli hesap','off'=>'otomatik demo kapali','limit'=>'gunluk basvuru siniri','error'=>'acilis hatasi','contact'=>'iletisim bilgisi gecersiz','done'=>'demo zaten acik'][$application['reason'] ?? '']??'inceleme').'. Yonetim > Basvurular'
+                    : (!$smsOk ? 'VetZimo - Demo acildi ama basvurana SMS gitmedi. Yonetim > Basvurular' : '');
+                try { $contactSvc->alert($application['auto']?($smsOk?'Demo açıldı · başvurana e-posta gönderilemedi (SMS ulaştı)':'Demo açıldı · başvurana bağlantı ulaşmadı'):'Demo başvurusu yönetici onayı bekliyor',implode('; ',$why).'. Başvuru: '.$application['reference'],'/yonetim?tab=basvurular','demo-link:'.$application['reference'],$now,['dealer','support'],'support',$short); } catch (\Throwable) {}
+            }
         }
         reply($application);
     }

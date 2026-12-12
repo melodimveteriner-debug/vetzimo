@@ -271,10 +271,17 @@ final class Commerce
     public function packageActor(array $actor): array
     {
         $day=(new \DateTimeImmutable('now',new \DateTimeZone('Europe/Istanbul')))->format('Y-m-d');
-        $q=$this->db->prepare('SELECT p.settings FROM clinic_subscription s LEFT JOIN clinic_package_settings p ON p.plan_id=s.plan_id
+        $q=$this->db->prepare('SELECT s.kind,p.settings FROM clinic_subscription s LEFT JOIN clinic_package_settings p ON p.plan_id=s.plan_id
             WHERE s.partner_id=? AND s.starts_on<=? AND s.ends_on>=? ORDER BY (s.kind=\'upgrade\') DESC,s.starts_on DESC,s.id DESC LIMIT 1');
         $q->execute([$actor['partner_id'],$day,$day]);
-        $settings=json_decode((string)$q->fetchColumn(),true);
+        $row=$q->fetch(\PDO::FETCH_ASSOC) ?: ['kind'=>'','settings'=>''];
+        $settings=json_decode((string)$row['settings'],true);
+        // Demo (deneme dönemi): kedi-köpek kliniğinin tüm özellikleri Pro seviyesinde açık; büyükbaş kapalı. Ajan, entegrasyon ve
+        // indirmeler ücretli dönem gerektirdiği için (AppDownloads::paid) ekranda "Ücretli versiyona entegre edilmiştir" görünür.
+        if ($row['kind']==='trial') {
+            $settings=self::demoSettings($this->db,is_array($settings)?$settings:[]);
+            $actor['packageDemo']=true;
+        }
         if (isset($settings['modules'])) {
             $actor['packageModules']=$settings['modules'];
             // Tahsilat ayrı modül oldu; eski paketlerde Muhasebe veya Satış hangisi açıksa o düzeyde gelir.
@@ -292,6 +299,20 @@ final class Commerce
         // Satın alınan ek paketler (kullanıcı, şube, hasta, hasta sahibi kaydı, depolama) paket sınırına eklenir.
         if (class_exists(AddonPackages::class) && !empty($actor['partner_id'])) $actor['packageLimits']=(new AddonPackages($this->db))->raise((string)$actor['partner_id'],$actor['packageLimits']);
         return $actor;
+    }
+
+    /** Demo paketi: Pro paketin modül ve sınırları (deneme paketi Pro'dan üstse onunki), tüm kedi-köpek özellikleri açık, büyükbaş kapalı. */
+    private static function demoSettings(PDO $db,array $own): array
+    {
+        static $pro=null;
+        if ($pro===null) { $pro=json_decode((string)$db->query("SELECT settings FROM clinic_package_settings WHERE plan_id='pro'")->fetchColumn(),true); if (!is_array($pro)) $pro=[]; }
+        $base=(int)($own['rank'] ?? 0)>(int)($pro['rank'] ?? 1) || !isset($pro['modules']) ? $own : $pro;
+        $base['modules']=array_map(static fn($v)=>$v==='none'?'write':$v,(array)($base['modules'] ?? []));
+        foreach (array_keys(ClinicAccess::MODULES) as $k) $base['modules'][$k]??='write';
+        $base['capabilities']=array_fill_keys(array_keys(ClinicAccess::FEATURES),true);
+        $base['capabilities']['livestock']=false;
+        $base['capabilities']['petClinic']=true;
+        return $base;
     }
 
     public function publishedCatalog(): array

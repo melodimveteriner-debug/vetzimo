@@ -209,6 +209,7 @@ final class PhoneGateway
         // Uygulama yanıtında (Instagram/Facebook/Telegram) numara yerine uygulama adı tutulur.
         $phone = $channel === 'app' ? (in_array($phone, self::APP_KINDS, true) ? $phone : '') : DealerLogin::normalizePhone($phone);
         if ($phone === '') throw new RuntimeException('Telefon numarası geçersiz (Türkiye cep numarası gerekli).', 422);
+        if ($channel !== 'app' && DemoSeed::fakePhone($phone)) throw new RuntimeException('Bu numara demo örnek numarasıdır; gerçek bir kişiye ait değildir, mesaj gönderilmez.', 422);
         $body = trim($body);
         if ($body === '' || mb_strlen($body) > 4000) throw new RuntimeException('Mesaj 1-4000 karakter olmalı.', 422);
         if (!in_array($channel, ['sms', 'whatsapp', 'app'], true) || !in_array($source, ['reminder', 'bulk', 'inbox', 'test', 'manual', 'center'], true)) throw new RuntimeException('Kuyruk isteği geçersiz.', 422);
