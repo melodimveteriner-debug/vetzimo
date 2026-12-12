@@ -74,7 +74,7 @@ final class BusinessReport
         // Önbellek: aynı klinik + şube + aralık + gün, klinikte yeni kayıt olana kadar (en çok 10 dk) yeniden hesaplanmaz.
         // Aynı rapor eşzamanlı istenirse yalnız biri hesaplar; ağır hesaplar sunucu genelinde sınırlı sayıda yürür.
         $revision = (int)(new WorkspaceRepository($this->db))->revision($workspace);
-        $key = sha1(json_encode(['v3', $staffSite, array_keys($allowedBranches), array_values($allowedBranches), $from, $to, date('Y-m-d')]));
+        $key = sha1(json_encode(['v4', $staffSite, array_keys($allowedBranches), array_values($allowedBranches), $from, $to, date('Y-m-d')]));
         $cached = $this->cached((int)$set, $key, $revision);
         if ($cached !== null) return $cached;
         $lockName = 'vzrep-'.$set.'-'.substr($key, 0, 20);
@@ -292,7 +292,7 @@ final class BusinessReport
         $stream('products', function (array $p) use (&$products, &$nameToProduct, $money) {
             $id = (string)($p['id'] ?? ''); if ($id === '') return;
             $products[$id] = ['name' => (string)($p['name'] ?? ''), 'service' => ($p['category'] ?? '') === 'Hizmet', 'category' => (string)($p['family'] ?? $p['category'] ?? ''),
-                'price' => $money($p['price'] ?? '0'), 'stock' => (float)($p['stock'] ?? 0), 'track' => ($p['track'] ?? '') !== 'Hayır', 'archived' => ($p['archived'] ?? '') === 'Evet'];
+                'price' => $money($p['price'] ?? '0'), 'buy' => $money($p['buy'] ?? '0'), 'buyAt' => (string)($p['buyAt'] ?? ''), 'stock' => (float)($p['stock'] ?? 0), 'track' => ($p['track'] ?? '') !== 'Hayır', 'archived' => ($p['archived'] ?? '') === 'Evet'];
             $key = mb_strtolower(trim((string)($p['name'] ?? '')), 'UTF-8');
             if ($key !== '' && !isset($nameToProduct[$key])) $nameToProduct[$key] = $id;
         });
@@ -315,9 +315,12 @@ final class BusinessReport
         });
         $unitCost = [];
         foreach ($products as $id => $p) {
-            if ($p['service']) { $unitCost[$id] = 0; continue; }
+            // Hizmet: elle girilen alış (maliyet) fiyatı, yoksa 0. Ürün: stok partileri, yoksa son alış kaydı;
+            // ürün kartında sonradan elle düzeltilen alış fiyatı, son alış kaydından yeniyse onun yerine geçer.
+            if ($p['service']) { $unitCost[$id] = max(0, $p['buy']); continue; }
             if (isset($lotCost[$id]) && $lotCost[$id][1] > 0) $unitCost[$id] = (int)round($lotCost[$id][0] / $lotCost[$id][1]);
-            elseif (isset($purchaseCost[$id])) $unitCost[$id] = $purchaseCost[$id][0];
+            elseif (isset($purchaseCost[$id]) && !($p['buy'] > 0 && $p['buyAt'] >= $purchaseCost[$id][1])) $unitCost[$id] = $purchaseCost[$id][0];
+            elseif ($p['buy'] > 0) $unitCost[$id] = $p['buy'];
         }
         $clients = [];
         $stream('clients', function (array $c) use (&$clients) {
@@ -393,6 +396,7 @@ final class BusinessReport
                 $isService = !$p || $p['service'];
                 $cost = 0;
                 if (!$isService) { if (isset($unitCost[$pid])) $cost = (int)round($unitCost[$pid] * $l['qty']); else $costKnown = false; }
+                elseif ($p && ($unitCost[$pid] ?? 0) > 0) $cost = (int)round($unitCost[$pid] * $l['qty']);
                 $saleNet += $net; $saleVat += $rev - $net; $saleCost += $cost;
                 if ($slot === 'cur') {
                     $key = $pid !== '' ? 'p:'.$pid : 'n:'.mb_strtolower($l['name'] ?: 'Satış', 'UTF-8');
