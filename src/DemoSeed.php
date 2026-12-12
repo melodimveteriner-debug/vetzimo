@@ -113,6 +113,7 @@ final class DemoSeed
             // Elle ekleme: işaret var ama örnek hastalar yoksa (sonradan silinmiş) yeniden eklenir.
             if ($refill && self::isSeeded($state) && !array_filter((array)($state->patients ?? []), static fn($p) => is_object($p) && ($p->demoSeed ?? '') === '1')) unset($state->preferences->demoSeeded);
             if (self::isSeeded($state)) return false;
+            if (!$refill && ($state->preferences->demoCleared ?? '') !== '') return false; // üst pakete geçmiş klinik
             self::merge($state, $now);
             if ($repo->save('partner:'.$partner, (int)$loaded['revision'], $state) !== null) { $this->sideTables($partner, $state, $now); return true; }
         }
@@ -144,20 +145,48 @@ final class DemoSeed
         if (!preg_match('/\A[a-f0-9]{32}\z/', $partner)) return 0;
         // Büyükbaş örnek işletmeleri çalışma alanından bağımsız tablolarda: her durumda temizlenir.
         try { (new Livestock($this->db))->clearDemo($partner); } catch (\Throwable) {}
+        $removed = 0;
         for ($try = 0; $try < 3; $try++) {
             $loaded = $repo->load('partner:'.$partner);
-            $state = $loaded['state'];
-            if (!is_object($state) || !self::isSeeded($state)) return 0;
+            $state = $loaded['state'] ?? null;
+            if (!is_object($state)) break;
+            $had = self::isSeeded($state);
             $removed = self::strip($state);
-            if ($repo->save('partner:'.$partner, (int)$loaded['revision'], $state) !== null) {
-                foreach (['DELETE FROM clinic_pregnancy WHERE partner_id=? AND patient_id LIKE ?', 'DELETE FROM clinic_pregnancy_photo WHERE partner_id=? AND patient_id LIKE ?',
-                    'DELETE FROM clinic_consent WHERE partner_id=? AND patient_id LIKE ?'] as $sql) {
-                    try { $this->db->prepare($sql)->execute([$partner, 'demo-%']); } catch (\PDOException) {}
-                }
-                return $removed;
-            }
+            if (!$had && $removed === 0) break;
+            // Temizlenen klinikte örnek veri kendiliğinden (açılışta / günlük görevde) yeniden eklenmez.
+            if (!isset($state->preferences) || !is_object($state->preferences)) $state->preferences = new \stdClass();
+            $state->preferences->demoCleared = gmdate('Y-m-d');
+            if ($repo->save('partner:'.$partner, (int)$loaded['revision'], $state) !== null) break;
+            $removed = 0;
         }
-        return 0;
+        $this->clearSideTables($partner);
+        return $removed;
+    }
+
+    /**
+     * Örnek hasta/hasta sahibi kimlikleri "demo-" ile başlar. Bunlara bağlı, çalışma alanı dışındaki tüm klinik tablolarındaki
+     * kayıtlar (gebelik, onam, evden takip, teklif, ilan, ödeme, izin, mesaj vb.) silinir. Sorgu her zaman bayi kimliğiyle sınırlıdır.
+     */
+    private function clearSideTables(string $partner): int
+    {
+        $n = 0;
+        try {
+            $cols = $this->db->query("SELECT c.TABLE_NAME, c.COLUMN_NAME FROM information_schema.COLUMNS c
+                JOIN information_schema.COLUMNS p ON p.TABLE_SCHEMA=c.TABLE_SCHEMA AND p.TABLE_NAME=c.TABLE_NAME AND p.COLUMN_NAME='partner_id'
+                WHERE c.TABLE_SCHEMA=DATABASE() AND c.COLUMN_NAME IN ('patient_id','customer_id','client_id')")->fetchAll(PDO::FETCH_ASSOC);
+        } catch (\PDOException) { return 0; }
+        $by = [];
+        foreach ($cols as $c) {
+            $t = (string)$c['TABLE_NAME'];
+            if (!preg_match('/\A(clinic|pet|owner|inbox)_[a-z0-9_]{1,60}\z/', $t)) continue; // kimlik ve büyükbaş tablolarına dokunulmaz
+            $by[$t][] = (string)$c['COLUMN_NAME'];
+        }
+        foreach ($by as $t => $list) {
+            $where = implode(' OR ', array_map(static fn($c) => "`$c` LIKE 'demo-%'", array_unique($list)));
+            try { $q = $this->db->prepare("DELETE FROM `$t` WHERE partner_id=? AND ($where)"); $q->execute([$partner]); $n += $q->rowCount(); }
+            catch (\PDOException) { /* tablo/sütun yoksa atlanır */ }
+        }
+        return $n;
     }
 
     /**
@@ -177,7 +206,7 @@ final class DemoSeed
         $m = $db->prepare('SELECT payload FROM clinic_workspace WHERE user_id=?');
         $m->execute(['partner:'.$partner]);
         $meta = json_decode((string)$m->fetchColumn());
-        if (is_object($meta) && ($meta->preferences->demoSeeded ?? '') !== '') return false;
+        if (is_object($meta) && (($meta->preferences->demoSeeded ?? '') !== '' || ($meta->preferences->demoCleared ?? '') !== '')) return false;
         return (new self($db))->apply(new WorkspaceRepository($db), $partner, $now);
     }
 
@@ -274,7 +303,7 @@ final class DemoSeed
                     $c['status'], 'Örnek veri', $at - 3600, $c['status'] === 'signed' ? $at : null, $c['signer'], $c['channel'], 'Örnek kayıt']);
             }
         } catch (\Throwable) { /* onam tablosu yoksa örnek atlanır */ }
-        // Büyükbaş, koyun, keçi örnek sürüsü (demo her iki alanı da açık tutar).
-        try { if (!$this->db->inTransaction()) (new Livestock($this->db))->seedDemo($partner, $branch, $now); } catch (\Throwable) { /* büyükbaş örneği atlanır */ }
+        // Demoda büyükbaş gösterilmez: önceki sürümden kalan örnek sürü varsa silinir.
+        try { (new Livestock($this->db))->clearDemo($partner); } catch (\Throwable) { /* büyükbaş tablosu yoksa atlanır */ }
     }
 }

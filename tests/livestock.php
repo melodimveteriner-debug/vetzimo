@@ -220,8 +220,11 @@ $mine=(int)$db->query("SELECT COUNT(*) FROM lv_animal")->fetchColumn();
 ok($lv->seedDemo($actor['partner_id'],'merkez',time()),'Demo sürü eklenmedi');
 ok(!$lv->seedDemo($actor['partner_id'],'merkez',time()),'Demo sürü iki kez eklendi');
 $withDemo=(int)$db->query("SELECT COUNT(*) FROM lv_animal")->fetchColumn(); ok($withDemo>$mine+20,'Demo hayvan sayısı az: '.($withDemo-$mine));
-$ds=$G(['view'=>'summary']); ok(count($ds['openCases'])>=3 && count($ds['visits'])>=1,'Demo özet ekranı boş');
 ok($lv->clearDemo($actor['partner_id'])===$withDemo-$mine && (int)$db->query("SELECT COUNT(*) FROM lv_animal")->fetchColumn()===$mine,'Demo temizliği hatalı');
+// Demoda büyükbaş gösterilmez: önceki sürümden kalan örnek sürü, büyükbaş özeti açılınca silinir
+$db->prepare('DELETE FROM lv_settings WHERE partner_id=?')->execute([$actor['partner_id']]);
+ok($lv->seedDemo($actor['partner_id'],'merkez',time()),'Eski örnek sürü hazırlanamadı');
+$G(['view'=>'summary']); ok((int)$db->query("SELECT COUNT(*) FROM lv_animal")->fetchColumn()===$mine,'Özet açılınca eski örnek sürü silinmedi');
 ok((int)$db->query("SELECT COUNT(*) FROM lv_farm")->fetchColumn()===2,'Kullanıcı işletmesi silindi veya demo işletme kaldı');
 $cat2=(new VetNet\Cpanel\Commerce($db))->catalog();
 

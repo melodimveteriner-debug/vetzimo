@@ -1773,25 +1773,12 @@ final class Livestock
         return true;
     }
 
-    /** Demo (deneme) döneminde büyükbaş alanı ilk açıldığında örnek sürü eklenir (demo açılışı başka bir işlemin içindeyse atlanmış olabilir). */
+    /** Demoda büyükbaş örnek sürüsü eklenmez; önceki sürümden kalan örnek işletmeler büyükbaş alanı açılınca silinir. */
     public function ensureDemo(string $p, string $branch, int $now): void
     {
         $raw = $this->one('SELECT data FROM lv_settings WHERE partner_id=?', [$p]);
         $set = $raw ? (json_decode($raw['data'], true) ?: []) : [];
-        if (!empty($set['demoFarms']) || !empty($set['demoCleared']) || $this->db->inTransaction() || $branch === '') return;
-        $today = (new \DateTimeImmutable('@'.$now))->setTimezone(new \DateTimeZone(self::TZ))->format('Y-m-d');
-        $q = $this->db->prepare("SELECT 1 FROM clinic_subscription s WHERE s.partner_id=? AND s.kind='trial' AND s.starts_on<=? AND s.ends_on>=?
-            AND NOT EXISTS (SELECT 1 FROM clinic_subscription x WHERE x.partner_id=s.partner_id AND x.kind IN ('paid','assigned')) LIMIT 1");
-        $q->execute([$p, $today, $today]);
-        if (!$q->fetchColumn()) return;
-        // Aynı anda açılan iki sekme örneği iki kez eklemesin.
-        $lock = $this->db->query("SELECT GET_LOCK(".$this->db->quote('lvdemo'.$p).", 5)")->fetchColumn();
-        try {
-            if ((int)$lock !== 1) return;
-            $raw = $this->one('SELECT data FROM lv_settings WHERE partner_id=?', [$p]);
-            $set = $raw ? (json_decode($raw['data'], true) ?: []) : [];
-            if (empty($set['demoFarms']) && empty($set['demoCleared']) && !$this->one('SELECT 1 FROM lv_farm WHERE partner_id=? LIMIT 1', [$p])) $this->seedDemo($p, $branch, $now);
-        } finally { $this->db->query("SELECT RELEASE_LOCK(".$this->db->quote('lvdemo'.$p).")"); }
+        if (!empty($set['demoFarms']) && !$this->db->inTransaction()) $this->clearDemo($p);
     }
 
     /** Üst pakete geçişte / demo bitiminde: örnek işletmeler ve onlara bağlı bütün büyükbaş kayıtları silinir. */

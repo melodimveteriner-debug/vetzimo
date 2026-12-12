@@ -1181,24 +1181,27 @@ export async function mountCenterSuite(ui,session){
  }
  async function subscription(id,selectedPlan){
   const {terms,plans,day}=await call('subscription?'+new URLSearchParams({id}));
+  // Süre seçilince bitiş tarihi kendiliğinden hesaplanır (varsayılan 1 yıl); elle seçimde bitiş başlangıçtan önce olamaz.
   const years=selectField('years','Abonelik süresi',[
-   ['','Bitiş tarihini elle seç'],...Array.from({length:10},(_,i)=>[String(i+1),(i+1)+' yıl'])
+   ['','Bitiş tarihini elle seç'],['m1','1 ay'],['m3','3 ay'],['m6','6 ay'],...Array.from({length:10},(_,i)=>[String(i+1),(i+1)+' yıl'])
   ]);
-  const start=field('starts_on','Başlangıç',{type:'date',value:day});
-  const end=field('ends_on','Bitiş',{type:'date'});
+  years.querySelector('select').value='1';
+  const start=field('starts_on','Başlangıç',{type:'date',value:day,required:true});
+  const end=field('ends_on','Bitiş',{type:'date',required:true});
   const updateEnd=()=>{
    const value=start.querySelector('input').value;
-   const duration=Number(years.querySelector('select').value);
-   const input=end.querySelector('input');input.readOnly=Boolean(duration);
-   if(!value||!duration)return;
-   const [year,month,day]=value.split('-').map(Number);
-   const target=year+duration;
-   const lastDay=new Date(Date.UTC(target,month,0)).getUTCDate();
-   const date=new Date(Date.UTC(target,month-1,Math.min(day,lastDay)));
-   date.setUTCDate(date.getUTCDate()-1);
-   input.value=date.toISOString().slice(0,10);
+   const choice=years.querySelector('select').value;
+   const months=choice.startsWith('m')?Number(choice.slice(1)):Number(choice)*12;
+   const input=end.querySelector('input');input.readOnly=Boolean(months);input.min=value||'';
+   if(!value||!months)return;
+   const [year,month,date]=value.split('-').map(Number);
+   const total=month-1+months, ty=year+Math.floor(total/12), tm=total%12;
+   const lastDay=new Date(Date.UTC(ty,tm+1,0)).getUTCDate();
+   const target=new Date(Date.UTC(ty,tm,Math.min(date,lastDay)));
+   target.setUTCDate(target.getUTCDate()-1);
+   input.value=target.toISOString().slice(0,10);
   };
-  start.addEventListener('input',updateEnd);years.addEventListener('change',updateEnd);
+  start.addEventListener('input',updateEnd);start.addEventListener('change',updateEnd);years.addEventListener('change',updateEnd);updateEnd();
   const packageField=selectField('plan','Paket',plans.map(plan=>[plan.id,plan.name]));
   const defaultPlan=selectedPlan||terms.find(term=>term.kind!=='upgrade'&&term.status==='active')?.plan_id;
   if(defaultPlan)packageField.querySelector('select').value=defaultPlan;
@@ -1229,9 +1232,12 @@ export async function mountCenterSuite(ui,session){
    ])),
    el('p','Yeni dönem kaydettiğinizde seçilen tarihlerle çakışan dönemler bu dönemle değiştirilir.',{className:'muted'}),
    makeForm([packageField,
-    selectField('kind','Dönem türü',[['assigned','Yönetici ataması'],['trial','Deneme']]),
+    (()=>{const k=selectField('kind','Dönem türü',[['assigned','Yönetici ataması (gerçek kullanım)'],['trial','Deneme (demo)']]);
+     k.append(el('small','Ücretsiz demodan üst pakete geçişte demo örnek verileri (bağlı tüm kayıtlarla) silinir; bayinin kendi girdiği kayıtlar korunur. Gerçek kullanım için "Yönetici ataması" seçin.',{className:'muted'}));return k;})(),
     years,start,end
    ],'Paketi ve dönemi kaydet',async ({years,...values})=>{
+    if(!values.starts_on||!values.ends_on)throw new Error('Başlangıç ve bitiş tarihlerini seçin.');
+    if(values.ends_on<values.starts_on)throw new Error('Bitiş tarihi ('+values.ends_on.split('-').reverse().join('.')+') başlangıçtan ('+values.starts_on.split('-').reverse().join('.')+') önce olamaz. Yılı kontrol edin.');
     await call('subscription',{...values,partnerId:id});await subscription(id);
     status.textContent='Abonelik dönemi kaydedildi.';
    }),

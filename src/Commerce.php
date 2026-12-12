@@ -69,7 +69,7 @@ final class Commerce
     ];
     private const DEMO_LIVESTOCK_FEATURE='Büyükbaş, koyun ve keçi paneli dahil';
 
-    /** Bir kez çalışır: önceki kurulumda boş kalan büyükbaş paket maddelerini doldurur, demo paketine büyükbaş maddesini ekler. */
+    /** Bir kez çalışır: önceki kurulumda boş kalan büyükbaş paket maddelerini doldurur. */
     private function fillLivestockFeatures(): void
     {
         try {
@@ -84,7 +84,6 @@ final class Commerce
                 if (!is_array($s)) continue;
                 $f=array_values(array_filter((array)($s['features'] ?? []),'is_string'));
                 if (isset(self::LIVESTOCK_FEATURES[$id]) && !$f) $f=self::LIVESTOCK_FEATURES[$id];
-                elseif ($id==='ucretsiz' && $f && !in_array(self::DEMO_LIVESTOCK_FEATURE,$f,true)) $f[]=self::DEMO_LIVESTOCK_FEATURE;
                 else continue;
                 $s['features']=$f;
                 $this->db->prepare('UPDATE clinic_package_settings SET settings=? WHERE plan_id=?')->execute([json_encode($s,JSON_THROW_ON_ERROR),$id]);
@@ -109,6 +108,37 @@ final class Commerce
             }
             $this->db->prepare("INSERT IGNORE INTO center_management(id,kind,payload) VALUES (?,'livestock_enterprise','{\"done\":true}')")->execute(['0000000000000000000000000000a005']);
         } catch (\PDOException) { /* tablolar henüz yoksa sonraki istekte denenir */ }
+    }
+
+    /**
+     * Bir kez çalışır: demo (Ücretsiz) paketinde büyükbaş kapatılır, satış maddesi kaldırılır ve demo hesaplarındaki
+     * örnek büyükbaş işletmeleri silinir (bayinin kendi girdiği büyükbaş kayıtlarına dokunulmaz).
+     */
+    private function demoWithoutLivestock(): void
+    {
+        try {
+            $q=$this->db->prepare("SELECT 1 FROM center_management WHERE id=? AND kind='demo_no_livestock'");
+            $q->execute(['0000000000000000000000000000a006']);
+            if ($q->fetchColumn()) return;
+            if ($this->db->inTransaction()) return; // çağıranın işlemine karışma; sonraki istekte çalışır
+            $this->db->beginTransaction();
+            $json=$this->db->query("SELECT settings FROM clinic_package_settings WHERE plan_id='ucretsiz' FOR UPDATE")->fetchColumn();
+            $s=$json===false?null:json_decode((string)$json,true);
+            if (is_array($s)) {
+                if (isset($s['capabilities']) && is_array($s['capabilities'])) $s['capabilities']['livestock']=false;
+                if (isset($s['features']) && is_array($s['features'])) $s['features']=array_values(array_filter($s['features'],static fn($x)=>$x!==self::DEMO_LIVESTOCK_FEATURE));
+                $this->db->prepare("UPDATE clinic_package_settings SET settings=? WHERE plan_id='ucretsiz'")->execute([json_encode($s,JSON_THROW_ON_ERROR)]);
+            }
+            $this->db->prepare("INSERT IGNORE INTO center_management(id,kind,payload) VALUES (?,'demo_no_livestock','{\"done\":true}')")->execute(['0000000000000000000000000000a006']);
+            $this->db->commit();
+        } catch (\PDOException) { if ($this->db->inTransaction()) $this->db->rollBack(); return; }
+        // Örnek sürüler: yalnız örnek olarak işaretlenmiş işletmeler silinir.
+        try {
+            $lv=new Livestock($this->db);
+            foreach ($this->db->query("SELECT partner_id FROM lv_settings WHERE data LIKE '%demoFarms%'")->fetchAll(PDO::FETCH_COLUMN) as $p) {
+                try { $lv->clearDemo((string)$p); } catch (\Throwable $e) { error_log('Demo büyükbaş temizliği: '.$e->getMessage()); }
+            }
+        } catch (\PDOException) { /* büyükbaş tabloları yoksa temizlenecek örnek de yoktur */ }
     }
 
     /** Bir kez çalışır: büyükbaş paketlerinin kapsamını Plus paketinin modüllerinden kurar (fiyat merkezde girilir, "fiyat sorunuz"). */
@@ -137,9 +167,9 @@ final class Commerce
             foreach ($this->db->query("SELECT plan_id,settings FROM clinic_package_settings WHERE plan_id NOT IN ('buyukbas','pet-buyukbas')")->fetchAll(PDO::FETCH_KEY_PAIR) as $id=>$json) {
                 $s=json_decode((string)$json,true);
                 if (!is_array($s) || !isset($s['capabilities']) || array_key_exists('livestock',$s['capabilities'])) continue;
-                // Ücretsiz paket = demo paketi: kedi-köpek ve büyükbaş birlikte görünür (ajanlar demoda zaten kapalı).
+                // Ücretsiz paket = demo paketi: yalnız kedi-köpek görünür, büyükbaş demoda kapalıdır.
                 // Kurumsal en üst pakettir: büyükbaş da dahildir (Kedi-Köpek + Büyükbaş'tan geçişte panel kaybolmaz).
-                $s['capabilities']=['petClinic'=>true,'livestock'=>in_array($id,['ucretsiz','ozel'],true)]+$s['capabilities'];
+                $s['capabilities']=['petClinic'=>true,'livestock'=>$id==='ozel']+$s['capabilities'];
                 $this->db->prepare('UPDATE clinic_package_settings SET settings=? WHERE plan_id=?')->execute([json_encode($s,JSON_THROW_ON_ERROR),$id]);
             }
             $this->db->prepare("INSERT IGNORE INTO center_management(id,kind,payload) VALUES (?,'livestock_plans','{\"done\":true}')")->execute(['0000000000000000000000000000a003']);
@@ -152,6 +182,7 @@ final class Commerce
         $this->seedLivestockPlans();
         $this->fillLivestockFeatures();
         $this->enterpriseLivestock();
+        $this->demoWithoutLivestock();
         $plans=self::plans();
         foreach ($this->db->query('SELECT plan_id,settings FROM clinic_package_settings') as $row) {
             $id=$row['plan_id'];
@@ -504,12 +535,20 @@ final class Commerce
         $start = $this->field($body,'starts_on',10,true);
         $end = $this->field($body,'ends_on',10,true);
         $kind = $body->kind ?? '';
-        if (!$plan || !in_array($kind,['trial','assigned'],true) || !$this->validDay($start) || !$this->validDay($end) || $start > $end) {
-            throw new RuntimeException('Paket ve tarih aralığını kontrol edin.',422);
-        }
+        if (!$plan) throw new RuntimeException('Seçilen paket bulunamadı. Sayfayı yenileyip tekrar deneyin.',422);
+        if (!in_array($kind,['trial','assigned'],true)) throw new RuntimeException('Dönem türünü seçin.',422);
+        if (!$this->validDay($start) || !$this->validDay($end)) throw new RuntimeException('Başlangıç ve bitiş tarihlerini seçin.',422);
+        if ($start > $end) throw new RuntimeException('Bitiş tarihi ('.implode('.',array_reverse(explode('-',$end))).') başlangıçtan ('.implode('.',array_reverse(explode('-',$start))).') önce olamaz. Yılı kontrol edin.',422);
         $stmt = $this->db->prepare('SELECT id FROM partner_account WHERE id=? FOR UPDATE');
         $stmt->execute([$partner]);
         if (!$stmt->fetchColumn()) throw new RuntimeException('Bayi bulunamadı.',404);
+        // Geçişten önceki etkin dönem: demo yeni açılıyorsa örnek veri eklenir; demodan üst pakete (ya da atanmış/ücretli döneme)
+        // geçişte demodan gelen tüm kayıtlar silinir.
+        $today = (new \DateTimeImmutable('today',new \DateTimeZone('Europe/Istanbul')))->format('Y-m-d');
+        $pq = $this->db->prepare("SELECT plan_id,kind FROM clinic_subscription WHERE partner_id=? AND kind<>'upgrade' AND starts_on<=? AND ends_on>=? ORDER BY starts_on DESC,id DESC LIMIT 1");
+        $pq->execute([$partner,$today,$today]);
+        $prev = $pq->fetch(PDO::FETCH_ASSOC) ?: null;
+        $seedDemo = $kind==='trial' && (!$prev || ($prev['kind']==='trial' && $prev['plan_id']===$plan['id']));
         $stmt = $this->db->prepare("SELECT id,starts_on,ends_on FROM clinic_subscription WHERE partner_id=? AND kind<>'upgrade' AND starts_on<=? AND ends_on>=? FOR UPDATE");
         $stmt->execute([$partner,$end,$start]);
         $overlap = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -528,7 +567,7 @@ final class Commerce
         // Demo (deneme) açılışında örnek klinik verisi eklenir; ücretli/atanmış döneme geçişte örnek veriler kaldırılır (boş veritabanı).
         try {
             $seed=new DemoSeed($this->db); $repo=new WorkspaceRepository($this->db);
-            $kind==='trial' ? $seed->apply($repo,$partner,time()) : $seed->clear($repo,$partner);
+            $seedDemo ? $seed->apply($repo,$partner,time()) : $seed->clear($repo,$partner);
         } catch (\Throwable $e) { error_log('VetZimo demo seed '.$partner.': '.get_class($e).' '.$e->getMessage()); }
         // Süreli deneme, temel dönemin bitişini aşamaz.
         $q = $this->db->prepare("SELECT MAX(ends_on) FROM clinic_subscription WHERE partner_id=? AND kind<>'upgrade'");
