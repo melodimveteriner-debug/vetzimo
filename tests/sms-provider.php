@@ -93,6 +93,10 @@ ok((int)$row($id)['units']===SmsProvider::plan(PhoneGateway::gsm($long))['segmen
 $sp->dispatch($now,10);
 $last=array_slice($state()['sent'],-1)[0];
 ok($last['text']===PhoneGateway::gsm($long) && $last['encoding']==='DEFAULT','Sadeleştirilmiş metin gönderilmedi');
+// Uzun mesaj: karakter sayısına göre parça kadar kredi düşer (400 GSM karakter = 3 parça = 3 kredi)
+$before=$credit(); $id3=$gw->enqueue($partner,'sms','05321112233',str_repeat('Asi hatirlatma ',27),'manual','note:3p',0,$now);
+ok((int)$row($id3)['units']===3 && $credit()===$before-3,'3 parçalı mesajdan 3 kredi düşmedi: '.$row($id3)['units'].' / '.($before-$credit()));
+$sp->dispatch($now,10);
 $gw->saveSettings($actor,$settings(['smsVia'=>'vetzimo','smsAscii'=>false]),$now);
 $id=$gw->enqueue($partner,'sms','05321112233','Aşı günü yarın, Ayşe Hanım.','manual','note:2',0,$now);
 $sp->dispatch($now,10);
@@ -212,6 +216,13 @@ $sp->dispatch($now,10);
 $c=array_values(array_filter($state()['sent'],fn($x)=>$x['to']==='905551000261'));
 ok(count($c)===1 && preg_match('/kodunuz: \d{6}/',$c[0]['text']),'Demo doğrulama kodu Netgsm\'den gitmedi');
 ok((int)$db->query("SELECT COUNT(*) FROM clinic_addon_ledger WHERE partner_id='".SmsProvider::CENTER_PARTNER."'")->fetchColumn()===0,'Merkez mesajından kredi düştü');
+// VetZimo merkez SMS'i sınırsız: 150 farklı alıcıya uzun (çok parçalı) uyarı; kredi/aylık sınır yok, hepsi Türkçe karaktersiz gider
+$many=0; for ($i=0;$i<150;$i++) { if ($cc->send('0555300'.sprintf('%04d',$i*10+1),'VetZimo · Yeni demo başvurusu'."\n".'Çağrı Şükrü İğne · '.str_repeat('Ödeme bildirimi ',12),'bulk-'.$i,$now,['sms'])===['sms']) $many++; }
+ok($many===150,'Merkez SMS\'i sınıra takıldı: '.$many.'/150');
+$cq=$db->query("SELECT COUNT(*),MIN(units),SUM(charge<>''),SUM(body REGEXP '[çğışöüÇĞİŞÖÜ·]') FROM phone_outbox WHERE partner_id='".SmsProvider::CENTER_PARTNER."' AND source_ref LIKE 'sms:bulk-%'")->fetch(PDO::FETCH_NUM);
+ok((int)$cq[0]===150 && (int)$cq[1]>=2 && (int)$cq[2]===0 && (int)$cq[3]===0,'Merkez toplu SMS kaydı yanlış: '.json_encode($cq));
+ok((int)$db->query("SELECT COUNT(*) FROM clinic_addon_ledger WHERE partner_id='".SmsProvider::CENTER_PARTNER."'")->fetchColumn()===0,'Merkez toplu mesajından kredi düştü');
+$dn=$sp->dispatch($now,500); $got=count(array_filter($state()['sent'],fn($x)=>str_starts_with($x['to'],'9055530'))); ok($got===150,'Merkez toplu SMS\'lerin hepsi Netgsm\'e gitmedi: '.$dn.' / '.$got);
 
 // ── WhatsApp Business (Cloud API) merkez mesajı: onaylı şablon, metin tek parametre
 try { $sp->save((object)['enabled'=>true,'sender'=>'VETZIMO','centerSms'=>'netgsm','waEnabled'=>true]); $accepted=true; } catch (RuntimeException) { $accepted=false; }
