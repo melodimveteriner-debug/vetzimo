@@ -355,3 +355,36 @@ main:has(.owner-dashboard){max-width:1050px}
 .ops-health-ok{background:#e3f4e8;color:#17603a}.ops-health-warn{background:#fff3d6;color:#7a4b00}.ops-health-bad{background:#fde4e1;color:#9b1c12}
 .ops-health-summary{padding:10px 14px;border-radius:10px;font-weight:600}
 .center-suite.center-dark .ops-health-ok{background:#1f4a33;color:#bdf0cf}.center-suite.center-dark .ops-health-warn{background:#4a3a12;color:#ffe1a3}.center-suite.center-dark .ops-health-bad{background:#552421;color:#ffc9c2}
+/* Demo başvuruları: durum süzgeci, toplu seçim ve işlemler */
+.vzlead-chips{margin:4px 0 14px}
+.vzlead-chip{display:inline-flex;align-items:center;gap:8px}
+.vzlead-chip b{min-width:22px;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--admin-ink) 9%,transparent);font-size:.78rem;text-align:center}
+.vzlead-chip.is-active b{background:#ffffff33}
+.vzlead-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin:14px 0 8px;padding:10px 14px;border:1px solid var(--admin-line);border-radius:12px;background:color-mix(in srgb,var(--admin-brand) 5%,var(--admin-card));position:sticky;top:0;z-index:2}
+.vzlead-all{display:inline-flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;margin:0}
+.vzlead-check{width:18px;height:18px;margin:0;accent-color:#6a3df0;cursor:pointer}
+.vzlead-count{color:var(--admin-muted);font-size:.88rem}.vzlead-count.is-on{color:var(--admin-ink);font-weight:700}
+.vzlead-actions{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+.vzlead-actions button,.vzlead-panel-actions button,.vzlead-row-ops button{min-height:36px;padding:7px 14px;border-radius:9px;font-weight:700}
+.vzlead-actions button:disabled{opacity:.45;cursor:not-allowed}
+.vzlead-ok{background:#1f7a4d;color:#fff;border:1px solid #1f7a4d}
+.vzlead-danger{background:#fff;color:#b42318;border:1px solid #f0b4ad}
+.vzlead-danger:hover:not(:disabled){background:#b42318;color:#fff;border-color:#b42318}
+.vzlead-link{background:none;border:0;color:var(--admin-muted);text-decoration:underline;cursor:pointer;padding:7px 4px}
+.vzlead-panel{display:grid;gap:12px;margin:0 0 12px;padding:14px 16px;border:1px solid var(--admin-line);border-left:4px solid #1f7a4d;border-radius:12px;background:var(--admin-card)}
+.vzlead-panel.is-danger{border-left-color:#b42318;background:color-mix(in srgb,#b42318 5%,var(--admin-card))}
+.vzlead-panel strong{line-height:1.45}
+.vzlead-panel-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;align-items:end}
+.vzlead-panel-grid label:has(input[type=checkbox]){display:flex;flex-direction:row-reverse;justify-content:flex-end;align-items:center;gap:8px}
+.vzlead-panel-actions{display:flex;flex-wrap:wrap;gap:8px}
+.vzlead-panel-actions button:first-child:not(.vzlead-danger){background:#1f7a4d;color:#fff;border:1px solid #1f7a4d}
+.vzlead-panel-actions .vzlead-danger{background:#b42318;color:#fff;border-color:#b42318}
+.center-table th.vzlead-col-check,.center-table td:has(>.vzlead-check){min-width:36px;width:36px}
+.center-table tr.is-picked td{background:color-mix(in srgb,#6a3df0 7%,transparent)}
+.vzlead-who{display:grid;gap:2px}.vzlead-who small{color:var(--admin-muted)}
+.vzlead-badge{display:inline-block;padding:3px 10px;border-radius:999px;font-size:.78rem;font-weight:700;white-space:nowrap}
+.vzlead-badge.is-pending{background:#fff4d6;color:#8a5a00}.vzlead-badge.is-won{background:#dcf5e7;color:#14653f}.vzlead-badge.is-lost{background:#fde4e1;color:#9b1c13}
+.center-dark .vzlead-badge.is-pending{background:#4a3a10;color:#ffe4a3}.center-dark .vzlead-badge.is-won{background:#173f2b;color:#a7e9c4}.center-dark .vzlead-badge.is-lost{background:#4a1d19;color:#ffbdb5}
+.center-dark .vzlead-danger{background:transparent;color:#ff9d92;border-color:#7a3530}
+.vzlead-row-ops{display:flex;gap:6px;flex-wrap:nowrap}.vzlead-row-ops .vzlead-sm{min-height:32px;padding:5px 11px}
+@media (max-width:640px){.vzlead-actions{margin-left:0;width:100%}.vzlead-actions button{flex:1 1 auto}}

@@ -941,36 +941,129 @@ export async function mountCenterSuite(ui,session){
   content.append(el('h2','Panel görünümü'),preference);
  }
  const leadKinds={demo:'Demo',trial:'Deneme',contact:'İletişim'};
- async function crm(){
-  const {leads}=await call('crm');
+ // Demo başvuruları: durum süzgeci (Tümü / Onaylı / Bekleyen / Olumsuz), tümünü seç, toplu onay / olumsuz / sil, satırda sil.
+ const leadGroups=[['all','Tümü',()=>true],['pending','Bekleyen',l=>!['won','lost'].includes(l.stage)],['won','Onaylı',l=>l.stage==='won'],['lost','Onaylanmayan',l=>l.stage==='lost']];
+ async function crm(state={}){
+  const [{leads},{plans}]=await Promise.all([call('crm'),call('plans')]);
+  const initial=params.get('stage');
+  let group=state.group||(initial==='won'||initial==='lost'?initial:initial?'pending':'all');
+  const picked=new Set((state.picked||[]).filter(id=>leads.some(l=>l.id===id)));
   const search=field('query','Klinik, telefon veya program ara',{type:'search',required:false});
-  const filter=selectField('stage','Başvuru durumu',[['','Tümü'],...Object.entries(stages)]);
+  search.querySelector('input').value=state.term||'';
+  const filter=selectField('stage','Görüşme aşaması',[['','Tümü'],...Object.entries(stages)]);
   const kinds=selectField('kind','Başvuru türü',[['','Tümü'],...Object.entries(leadKinds)]);
   const programs=selectField('program','Kullanılan program',[['','Tümü'],...Array.from(new Set(
    leads.map(lead=>lead.current_program).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'tr')).map(name=>[name,name])]);
-  filter.querySelector('select').value=Object.hasOwn(stages,params.get('stage'))?params.get('stage'):'';
+  if(Object.hasOwn(stages,initial)&&!state.group)filter.querySelector('select').value=initial;
   const controls=el('div','',{className:'center-columns'});controls.append(search,filter,kinds,programs);
-  const stats=el('div','',{className:'center-metrics'});
-  for(const [stage,label] of Object.entries(stages)){
-   const card=el('div','',{className:'center-metric'});
-   card.append(el('small',label),el('strong',number.format(leads.filter(lead=>lead.stage===stage).length)));stats.append(card);
-  }
+  const chips=el('div','',{className:'vzct-chips vzlead-chips',role:'group'});chips.setAttribute('aria-label','Başvuru durumu');
+  const drawChips=()=>{chips.replaceChildren(...leadGroups.map(([key,label,test])=>{
+   const b=el('button','',{type:'button',className:'vzct-chip vzlead-chip is-'+key+(group===key?' is-active':'')});
+   b.append(el('span',label),el('b',number.format(leads.filter(test).length)));
+   b.setAttribute('aria-pressed',String(group===key));
+   b.addEventListener('click',()=>{group=key;drawChips();draw();});return b;}));};
+  const bar=el('div','',{className:'vzlead-bar'}),panel=el('div','',{className:'vzlead-panel'});panel.hidden=true;
   const results=el('div');
+  let shown=[];
+  const reload=()=>crm({group,term:search.querySelector('input').value});
+  const run=async(op,ids,extra={})=>{
+   const out={done:[],failed:[],deleted:0};
+   const size=op==='approve'?25:200;
+   for(let k=0;k<ids.length;k+=size){
+    const r=await call('crm-bulk',{op,ids:ids.slice(k,k+size),...extra});
+    out.done.push(...(r.done||[]));out.failed.push(...(r.failed||[]));out.deleted+=r.deleted||0;
+   }
+   await reload();
+   const name=id=>leads.find(l=>l.id===id)?.clinic||id;
+   const sent=d=>d.mail==='accepted'||['sent','whatsapp'].includes(d.sms);
+   const missed=op==='approve'?out.done.filter(d=>!sent(d)&&d.link):[];
+   const msg=op==='delete'?out.deleted+' başvuru silindi.':op==='reject'?out.done.length+' başvuru olumsuz olarak işaretlendi.':
+    out.done.length+' başvuru onaylandı ve demo hesapları açıldı.'+(missed.length?' '+missed.length+' başvurunun bağlantısı e-posta/SMS ile iletilemedi; aşağıdaki bağlantıları elle iletin.':' Aktivasyon bağlantıları e-posta / SMS ile gönderildi.');
+   if(missed.length){
+    const box=el('div','',{className:'center-edit vzlead-links'});
+    box.append(el('h3','Elle iletilecek aktivasyon bağlantıları (72 saat geçerli)'),table(['Klinik','Bağlantı'],missed.map(d=>[name(d.id),
+     el('input','',{value:d.link,readOnly:true,ariaLabel:name(d.id)+' aktivasyon bağlantısı'})])));
+    content.prepend(box);
+   }
+   status.dataset.tone=out.failed.length?'error':'';
+   status.textContent=msg+(out.failed.length?' İşlenemeyen '+out.failed.length+': '+out.failed.slice(0,5).map(f=>name(f.id)+' ('+f.error+')').join('; ')+(out.failed.length>5?' …':''):'');
+  };
+  const ask=(text,label,danger,fn,fields=[])=>{
+   panel.hidden=false;panel.className='vzlead-panel'+(danger?' is-danger':'');
+   const yes=button(label,async()=>{
+    const extra={};for(const f of fields){const input=f.querySelector('input,select');extra[input.name]=input.type==='checkbox'?input.checked:input.type==='number'?Number(input.value):input.value;}
+    await fn(extra);});
+   yes.className=danger?'vzlead-danger':'';
+   const no=el('button','Vazgeç',{type:'button',className:'secondary'});no.addEventListener('click',()=>{panel.hidden=true;});
+   const actions=el('div','',{className:'vzlead-panel-actions'});actions.append(yes,no);
+   const grid=el('div','',{className:'vzlead-panel-grid'});grid.append(...fields);
+   panel.replaceChildren(el('strong',text),...(fields.length?[grid]:[]),actions);
+   yes.focus();
+  };
+  const approvable=ids=>ids.filter(id=>{const l=leads.find(x=>x.id===id);return l&&['demo','trial'].includes(l.kind)&&l.stage!=='won'&&l.stage!=='lost'&&l.phone;});
+  const askApprove=ids=>{
+   const ok=approvable(ids);
+   if(!ok.length){status.dataset.tone='error';status.textContent='Seçilenler arasında onaylanabilecek bekleyen demo başvurusu yok.';return;}
+   if(!plans.length){status.dataset.tone='error';status.textContent='Önce bir yazılım paketi tanımlayın.';return;}
+   const plan=selectField('plan','Demo paketi',plans.map(item=>[item.id,item.name]));
+   const days=field('days','Süre (gün)',{type:'number',min:1,max:90,value:14});
+   const verified=field('verified','Başvuru sahiplerinin kimliğini doğruladım',{type:'checkbox',required:false});
+   ask(ok.length+' başvuru onaylansın mı? Her biri için yeni demo hesabı açılır, aktivasyon bağlantısı e-posta ve SMS ile gider.'+
+    (ok.length<ids.length?' Onaylanamayan '+(ids.length-ok.length)+' başvuru (onaylı, olumsuz, iletişim formu ya da telefonsuz) atlanır.':''),
+    'Onayla ve demoları aç',false,async extra=>{
+     if(!extra.verified)throw new Error('Kimlik doğrulama kutusunu işaretleyin.');
+     await run('approve',ok,{plan:extra.plan,days:extra.days,verified:true});},[plan,days,verified]);
+  };
+  const askReject=ids=>ask(ids.length+' başvuru “Onaylanmayan” olarak işaretlensin mi? Demo hesabı açılmış olanlar değişmez.','Olumsuz işaretle',false,()=>run('reject',ids));
+  const askDelete=ids=>ask(ids.length+' başvuru ve görüşme geçmişi kalıcı olarak silinsin mi? Açılmış demo / bayi hesapları silinmez. Bu işlem geri alınamaz.','Kalıcı olarak sil',true,()=>run('delete',ids));
+  const drawBar=()=>{
+   const visible=shown.map(l=>l.id),all=visible.length>0&&visible.every(id=>picked.has(id));
+   const box=el('input','',{type:'checkbox',checked:all,className:'vzlead-check'});
+   box.indeterminate=!all&&visible.some(id=>picked.has(id));box.setAttribute('aria-label','Listelenen tüm başvuruları seç');
+   box.addEventListener('change',()=>{for(const id of visible)box.checked?picked.add(id):picked.delete(id);draw();});
+   const label=el('label','',{className:'vzlead-all'});label.append(box,el('span','Tümünü seç ('+visible.length+')'));
+   const count=el('span',picked.size?picked.size+' seçili':'Seçim yok',{className:'vzlead-count'+(picked.size?' is-on':'')});
+   const ids=()=>[...picked];
+   const approve=button('✓ Onayla',async()=>askApprove(ids())),reject=button('✕ Onaylama',async()=>askReject(ids())),
+    del=button('🗑 Sil',async()=>askDelete(ids())),clear=el('button','Seçimi temizle',{type:'button',className:'vzlead-link'});
+   approve.className='vzlead-ok';del.className='vzlead-danger';
+   clear.addEventListener('click',()=>{picked.clear();panel.hidden=true;draw();});
+   for(const b of [approve,reject,del])b.disabled=!picked.size;
+   clear.hidden=!picked.size;
+   const actions=el('div','',{className:'vzlead-actions'});actions.append(approve,reject,del,clear);
+   bar.replaceChildren(label,count,actions);
+  };
   const draw=()=>{
    const term=search.querySelector('input').value.trim().toLocaleLowerCase('tr-TR');
-   const stage=filter.querySelector('select').value;
-   const kind=kinds.querySelector('select').value;
-   const program=programs.querySelector('select').value;
-   const shown=leads.filter(lead=>(!stage||lead.stage===stage)&&(!kind||lead.kind===kind)&&
+   const stage=filter.querySelector('select').value,kind=kinds.querySelector('select').value,program=programs.querySelector('select').value;
+   const test=leadGroups.find(g=>g[0]===group)[2];
+   shown=leads.filter(lead=>test(lead)&&(!stage||lead.stage===stage)&&(!kind||lead.kind===kind)&&
     (!program||lead.current_program===program)&&
     [lead.id,lead.clinic,lead.name,lead.email,lead.phone,lead.current_program].join(' ').toLocaleLowerCase('tr-TR').includes(term));
-   results.replaceChildren(el('p',shown.length+' eşleşen başvuru'),paginate(shown,rows=>table(
-    ['Klinik','Başvuran','Tür','Mevcut program','Tarih','Durum','İşlem'],
-    rows.map(lead=>[lead.clinic,lead.name,leadKinds[lead.kind],lead.current_program||'—',lead.created_at,stages[lead.stage],
-     button('Başvuruyu aç',()=>leadDetail(lead.id))]))));
+   drawBar();
+   results.replaceChildren(el('p',shown.length+' eşleşen başvuru',{className:'muted'}),paginate(shown,rows=>{
+    const wrap=table(['','Klinik','Başvuran','Tür','Mevcut program','Tarih','Durum','İşlem'],
+     rows.map(lead=>{
+      const box=el('input','',{type:'checkbox',checked:picked.has(lead.id),className:'vzlead-check'});
+      box.setAttribute('aria-label',lead.clinic+' seç');
+      box.addEventListener('change',()=>{box.checked?picked.add(lead.id):picked.delete(lead.id);drawBar();box.closest('tr')?.classList.toggle('is-picked',box.checked);});
+      const who=el('div','',{className:'vzlead-who'});who.append(el('strong',lead.name),el('small',lead.phone||lead.email));
+      const tone=lead.stage==='won'?'won':lead.stage==='lost'?'lost':'pending';
+      const badge=el('span',stages[lead.stage]||lead.stage,{className:'vzlead-badge is-'+tone});
+      const ops=el('div','',{className:'vzlead-row-ops'});
+      const open=button('Aç',()=>leadDetail(lead.id));
+      const del=button('Sil',async()=>askDelete([lead.id]));del.className='vzlead-danger vzlead-sm';open.classList.add('vzlead-sm');
+      ops.append(open,del);
+      return [box,lead.clinic,who,leadKinds[lead.kind]||lead.kind,lead.current_program||'—',String(lead.created_at||'').slice(0,16),badge,ops];
+     }));
+    wrap.querySelector('thead th')?.classList.add('vzlead-col-check');
+    for(const tr of wrap.querySelectorAll('tbody tr'))if(tr.querySelector('input:checked'))tr.classList.add('is-picked');
+    return wrap;
+   }));
   };
   controls.addEventListener('input',draw);
-  content.replaceChildren(el('p','Son 200 başvuru'),stats,controls,results);draw();
+  drawChips();
+  content.replaceChildren(el('p','Son 200 başvuru · seçip toplu onaylayabilir, olumsuz işaretleyebilir ya da silebilirsiniz.',{className:'muted'}),chips,controls,bar,panel,results);draw();
  }
  async function leadDetail(id){
   const [{lead,history},{plans}]=await Promise.all([call('crm?'+new URLSearchParams({id})),call('plans')]);
@@ -1000,7 +1093,7 @@ export async function mountCenterSuite(ui,session){
     content.prepend(activation);
    }
   };
-  content.replaceChildren(button('Başvurulara dön',crm),el('h2',lead.clinic),table(['Bilgi','Değer'],[
+  content.replaceChildren(button('Başvurulara dön',()=>crm()),el('h2',lead.clinic),table(['Bilgi','Değer'],[
    ['Başvuran',lead.name],['E-posta',lead.email],['Telefon',lead.phone],['Tür',leadKinds[lead.kind]],
    ['Paket',plans.find(plan=>plan.id===lead.plan_id)?.name||lead.plan_id||'—'],
    ['Faturalama',lead.billing==='yearly'?'Yıllık':'Aylık'],['Kullanılan program',lead.current_program||'—'],

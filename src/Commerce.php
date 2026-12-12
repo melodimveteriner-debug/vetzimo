@@ -394,6 +394,50 @@ final class Commerce
         return ['lead'=>$lead,'history'=>$history->fetchAll()];
     }
 
+    /** Toplu işlem kimlikleri: benzersiz, 36 karakter, en çok $max adet. */
+    public function leadIds(mixed $ids,int $max): array
+    {
+        if (!is_array($ids) || !$ids) throw new RuntimeException('En az bir başvuru seçin.',422);
+        $ids=array_values(array_unique($ids,SORT_REGULAR));
+        if (count($ids)>$max) throw new RuntimeException('Tek seferde en çok '.$max.' başvuru işlenebilir.',422);
+        foreach ($ids as $id) if (!is_string($id) || !preg_match('/\A[0-9a-f-]{36}\z/i',$id)) throw new RuntimeException('Başvuru kimliği geçersiz.',422);
+        return $ids;
+    }
+
+    /** Olumsuz işaretlemeden önce: demosu açılmış başvuru geri çevrilmez. */
+    public function assertOpen(string $id): void
+    {
+        $q=$this->db->prepare('SELECT 1 FROM clinic_lead_review WHERE lead_id=? AND trial_partner IS NOT NULL LIMIT 1');
+        $q->execute([$id]);
+        if ($q->fetchColumn()) throw new RuntimeException('Demo hesabı açılmış başvuru olumsuz yapılamaz.',409);
+    }
+
+    /**
+     * Başvuruları ve geçmişlerini siler. Açılmış demo / bayi hesapları silinmez.
+     * Son 24 saatteki doğrulama kayıtları kalır: aynı telefonla günlük 3 demo sınırı silerek aşılamaz.
+     */
+    public function deleteLeads(array $ids,int $now): int
+    {
+        $marks=implode(',',array_fill(0,count($ids),'?'));
+        $this->db->beginTransaction();
+        try {
+            $lock=$this->db->prepare("SELECT id FROM clinic_lead WHERE id IN ($marks) ORDER BY id FOR UPDATE");
+            $lock->execute($ids);
+            $found=$lock->fetchAll(PDO::FETCH_COLUMN);
+            if ($found) {
+                $m=implode(',',array_fill(0,count($found),'?'));
+                $this->db->prepare("DELETE FROM clinic_lead_review WHERE lead_id IN ($m)")->execute($found);
+                $this->db->prepare("DELETE FROM clinic_lead WHERE id IN ($m)")->execute($found);
+            }
+            $this->db->prepare('DELETE v FROM demo_verification v LEFT JOIN clinic_lead l ON l.id=v.lead_id WHERE l.id IS NULL AND v.sent_at<?')->execute([$now-86400]);
+            $this->db->commit();
+            return count($found);
+        } catch (\Throwable $error) {
+            $this->db->rollBack();
+            throw $error;
+        }
+    }
+
     public function review(object $body,array $actor,Center $center,int $now): array
     {
         $id=$this->field($body,'id',36,true);

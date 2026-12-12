@@ -1304,9 +1304,9 @@ try {
                 $center->audit($actor['account_id'],'demo.auto.updated');
                 reply($result+['plans'=>array_values(array_map(static fn($p)=>['id'=>$p['id'],'name'=>$p['name']],$commerce->catalog()))]);
             }
-            if ($action==='crm') {
-                $result=$commerce->review($body,$actor,$center,$now);
-                if ($result['activation']) {
+            // Demo onayı bildirimi: e-posta + SMS (merkez yolu → demo hattı → WhatsApp). Tekli ve toplu onay aynı yolu kullanır.
+            $approveNotify=function(array $result,string $leadId) use ($db,$config,$notifications,$management,$origin,$now): array {
+                if (!$result['activation']) return $result;
                     $result['mail']='disabled';
                     try {
                         if ($notifications->settings()['smtpEnabled']) {
@@ -1325,7 +1325,7 @@ try {
                     try {
                         $smsText='VetZimo demo basvurunuz onaylandi. Sifrenizi belirleyip kullanim sozlesmesini (kabul formu) telefonunuzdan imzalayarak hesabinizi etkinlestirin: '.$origin.$result['activation'].' (72 saat gecerli)';
                         $cc=new VetNet\Cpanel\CenterContact($db,(string)($config['encryptionKey'] ?? ''));
-                        $ref='demo-approve:'.(string)($body->id ?? '').':'.$now;
+                        $ref='demo-approve:'.$leadId.':'.$now;
                         if (($result['phone'] ?? '')!=='') {
                             if ($cc->send((string)$result['phone'],$smsText,$ref,$now,['sms'])) $result['sms']='sent';
                             else {
@@ -1335,9 +1335,40 @@ try {
                             }
                         }
                     } catch (\Throwable $error) { $result['sms']='failed'; error_log('VetZimo demo approval sms: '.get_class($error).' '.$error->getMessage()); }
-                }
+                return $result;
+            };
+            if ($action==='crm') {
+                $result=$approveNotify($commerce->review($body,$actor,$center,$now),(string)($body->id ?? ''));
                 unset($result['email']);
                 reply($result);
+            }
+            if ($action==='crm-bulk') {
+                // Toplu işlem: onayla (yeni demo hesabı) / olumsuz / sil. Her başvuru kendi işleminde; biri hata verirse diğerleri sürer.
+                $op=(string)($body->op ?? '');
+                $ids=$commerce->leadIds($body->ids ?? null,$op==='approve'?25:200);
+                if ($op==='delete') {
+                    $n=$commerce->deleteLeads($ids,$now);
+                    $center->audit($actor['account_id'],'lead.deleted',(string)$n);
+                    reply(['ok'=>true,'deleted'=>$n]);
+                }
+                if (!in_array($op,['approve','reject'],true)) throw new RuntimeException('Toplu işlem geçersiz.',422);
+                if ($op==='approve' && (($body->verified ?? false)!==true)) throw new RuntimeException('Başvuru sahiplerinin kimliğini doğruladığınızı onaylayın.',422);
+                $done=[];$failed=[];
+                foreach ($ids as $leadId) {
+                    try {
+                        $version=(string)($commerce->leadDetail($leadId)['history'][0]['id'] ?? '0');
+                        $one=(object)['id'=>$leadId,'version'=>$version,'note'=>'Toplu işlem'];
+                        if ($op==='approve') { $one->action='demo';$one->stage='won';$one->verified=true;$one->plan=$body->plan ?? '';$one->days=$body->days ?? null; }
+                        else { $one->action='stage';$one->stage='lost';$commerce->assertOpen($leadId); }
+                        $r=$approveNotify($commerce->review($one,$actor,$center,$now),$leadId);
+                        $done[]=['id'=>$leadId,'mail'=>$r['mail'] ?? null,'sms'=>$r['sms'] ?? null,'link'=>$r['activation']?$origin.$r['activation']:null];
+                    } catch (\Throwable $error) {
+                        $failed[]=['id'=>$leadId,'error'=>$error instanceof RuntimeException?$error->getMessage():'İşlem tamamlanamadı.'];
+                        if (!$error instanceof RuntimeException) error_log('VetZimo lead bulk: '.get_class($error).' '.$error->getMessage());
+                    }
+                }
+                if ($done) $center->audit($actor['account_id'],'lead.bulk.'.$op,(string)count($done));
+                reply(['ok'=>true,'done'=>$done,'failed'=>$failed]);
             }
             if (in_array($action,['saas-orders','paytr'],true)) {
                 $saas=new VetNet\Cpanel\SaasPayment($db,(string)($config['encryptionKey'] ?? ''),$config);
