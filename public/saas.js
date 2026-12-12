@@ -71,13 +71,20 @@ if (form) {
         return;
       }
       if (result.auto) {
-        const ways=[result.mail==="sent"?"e-posta adresinize":"",result.sms==="sent"?"telefonunuza ("+(result.phone||"")+") SMS ile":""].filter(Boolean);
+        const ways=[result.mail==="sent"?"e-posta adresinize":"",result.sms==="sent"?"telefonunuza ("+(result.phone||"")+") SMS ile":result.sms==="whatsapp"?"telefonunuza ("+(result.phone||"")+") WhatsApp ile":""].filter(Boolean);
         feedback.textContent=ways.length
           ?"Demo hesabınız hazır. Aktivasyon bağlantısı "+ways.join(" ve ")+" gönderildi. Bağlantıyı açıp şifrenizi belirleyin ve kabul formunu (Kullanım Sözleşmesi) telefonunuzdan imzalayın. Bağlantı 72 saat geçerlidir."
           :"Demo hesabınız hazırlandı; aktivasyon bağlantısı şu an gönderilemedi. Ekibimiz kısa sürede bağlantıyı size iletecek. Takip numarası: "+result.reference;
         form.reset();
         lastPayload=null;
         return;
+      }
+      if (result.notice) {
+        const sent=[result.mail==="sent"?"e-posta":"",result.sms==="sent"?"SMS":result.sms==="whatsapp"?"WhatsApp":""].filter(Boolean).join(" ve ");
+        feedback.textContent=result.notice==="existing"
+          ?"Bu telefon veya e-posta ile kayıtlı bir VetZimo hesabınız zaten var; yeni demo açılmadı. "+(sent?"Giriş bilgisi "+sent+" ile gönderildi. ":"")+"Giriş: vetzimo.com/app · şifrenizi unuttuysanız \"Şifremi unuttum\" ile yenileyin."
+          :"Başvurunuz alındı. "+(sent?"Bilgilendirme "+sent+" ile gönderildi. ":"")+"Onaylandığında hesabınızı etkinleştirme bağlantısı SMS ve e-posta ile gelecek. Takip numarası: "+result.reference;
+        form.reset();lastPayload=null;return;
       }
       feedback.textContent="Başvurunuz kaydedildi. Takip numarası: "+result.reference;
       form.reset();

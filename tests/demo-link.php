@@ -37,7 +37,7 @@ $wins=array_values(array_filter($res,fn($r)=>($r['auto'] ?? false)===true));
 ok(count($wins)===1,'8 paralel istekten yalnız biri hesap açtı ('.json_encode(array_column($res,'reason')).')');
 ok(!array_filter($res,fn($r)=>isset($r['error'])),'Paralel isteklerde hata yok');
 ok((int)$db->query("SELECT COUNT(*) FROM partner_account WHERE email='tek@example.test'")->fetchColumn()===1,'Tek bayi kaydı');
-$sms=$db->query("SELECT body,partner_id FROM phone_outbox WHERE source_ref LIKE 'demo-link:$id%'")->fetchAll(PDO::FETCH_ASSOC);
+$sms=$db->query("SELECT body,partner_id FROM phone_outbox WHERE source_ref LIKE '%demo-link:$id%'")->fetchAll(PDO::FETCH_ASSOC);
 ok(count($sms)===1 && $sms[0]['partner_id']===$line,'Bağlantı SMS\'i bir kez, merkez hattından kuyrukta');
 ok((bool)preg_match('~https://vetzimo\.test/app#aktivasyon/([0-9a-f]{64})~',$sms[0]['body'],$m),'SMS aktivasyon bağlantısını içeriyor');
 ok(str_contains($sms[0]['body'],'kabul formu') && str_contains($sms[0]['body'],'72 saat'),'SMS kabul formu ve süreyi anlatıyor');
@@ -60,7 +60,7 @@ $res=$par($ids);
 ok(count(array_filter($res,fn($r)=>($r['auto'] ?? false)===true && $r['sms']==='sent'))===12,'12 farklı başvurunun hepsi açıldı, SMS gitti');
 ok((int)$db->query("SELECT COUNT(DISTINCT trial_partner) FROM clinic_lead_review WHERE lead_id IN ('".implode("','",$ids)."') AND trial_partner IS NOT NULL")->fetchColumn()===12,'12 ayrı bayi');
 foreach ($ids as $i=>$x) {
-    $b=(string)$db->query("SELECT o.phone FROM phone_outbox o WHERE o.source_ref LIKE 'demo-link:$x%'")->fetchColumn();
+    $b=(string)$db->query("SELECT o.phone FROM phone_outbox o WHERE o.source_ref LIKE '%demo-link:$x%'")->fetchColumn();
     if (!str_ends_with(preg_replace('/\D/','',$b),'07'.(20+$i))) throw new RuntimeException('SMS yanlış telefona: '.$x);
 }
 ok(true,'Her bağlantı kendi başvuranının telefonuna');
@@ -70,6 +70,17 @@ $submit($db,$lead(30),'0555 100 0701','baska@example.test','Tekrar Klinik');
 ok(($run($db,$lead(30),$now)['reason'] ?? '')==='existing','Kayıtlı telefonla ikinci demo açılmadı');
 $submit($db,$lead(31),'0555 100 0799','tek@example.test','Tekrar Klinik 2');
 ok(($run($db,$lead(31),$now)['reason'] ?? '')==='existing','Kayıtlı e-postayla ikinci demo açılmadı');
+// Kayıtlı hesap: başvurana yine de SMS gider (giriş bilgisi), sessiz kalmaz
+$n=(new DemoAuto($db,$secret))->notifyApplicant($lead(30),'existing',new CenterContact($db,$secret),new PhoneGateway($db),'https://vetzimo.test',$now);
+$b=(string)$db->query("SELECT body FROM phone_outbox WHERE source_ref LIKE '%demo-note:".$lead(30)."%'")->fetchColumn();
+ok($n['notice']==='existing' && $n['sms']==='sent' && str_contains($b,'kayitli hesabiniz') && str_contains($b,'https://vetzimo.test/app'),'Kayıtlı hesapta başvurana giriş bilgisi SMS ile gitti');
+// Yönetici uyarılarının merkez hattı (Merkez Bildirimleri) varsa başvuran SMS'i de o hattan gider
+$db->prepare("INSERT INTO center_management(id,kind,payload) VALUES ('00000000000000000000000000000008','center_contact',?) ON DUPLICATE KEY UPDATE payload=VALUES(payload)")
+  ->execute([json_encode(['phone'=>'905550009000','email'=>'','linePartner'=>$line,'sms'=>true,'whatsapp'=>false,'mail'=>false])]);
+$submit($db,$lead(32),'0555 100 0732','merkezhat@example.test','Merkez Hat Klinik');
+$r=$run($db,$lead(32),$now);
+$src=(string)$db->query("SELECT source_ref FROM phone_outbox WHERE source_ref LIKE '%demo-link:".$lead(32)."%'")->fetchColumn();
+ok($r['auto']===true && $r['sms']==='sent' && str_starts_with($src,'sms:demo-link:'),'Bağlantı SMS\'i yönetici uyarılarıyla aynı merkez hattından');
 
 // 4) Merkez SMS yolu / hattı yoksa SMS 'off' (yönetici uyarısı için), hesap yine açılır
 $db->prepare("UPDATE center_management SET payload=? WHERE id='00000000000000000000000000000007'")->execute([json_encode(['enabled'=>true,'days'=>14,'plan'=>'','linePartner'=>''])]);
@@ -82,4 +93,7 @@ ok($r['auto']===true && $r['sms']==='off','SMS yolu yokken durum "off" bildirili
 $db->prepare("UPDATE center_management SET payload=? WHERE id='00000000000000000000000000000007'")->execute([json_encode(['enabled'=>false])]);
 $submit($db,$lead(50),'0555 100 0750','kapali@example.test','Kapalı Klinik');
 ok($run($db,$lead(50),$now)===['auto'=>false],'Otomatik demo kapalıyken hesap açılmadı');
+// Kapalıyken de başvurana "başvurunuz alındı" gider (bu kez hat yok → kanal kapalı bildirilir)
+$n=(new DemoAuto($db,$secret))->notifyApplicant($lead(50),'off',new CenterContact($db,$secret),new PhoneGateway($db),'https://vetzimo.test',$now);
+ok($n['notice']==='review' && $n['sms']==='off' && $n['mail']==='off','Kapalı + hat yok: durum açıkça "off" (yönetici uyarısına düşer)');
 echo "tamam\n";

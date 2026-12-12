@@ -662,7 +662,7 @@ try {
         (new DealerLogin($db,$config['rateSecret']))->throttle('sales:'.($_SERVER['REMOTE_ADDR'] ?? ''),$now);
         $demoAuto=new VetNet\Cpanel\DemoAuto($db,(string)$config['rateSecret']);
         $autoOn=$demoAuto->settings()['enabled'];
-        $application=(new VetNet\Cpanel\Commerce($db))->submit(input(16000),$config['rateSecret'],new VetNet\Cpanel\Notifications($db,$config['encryptionKey'] ?? ''),$autoOn);
+        $application=(new VetNet\Cpanel\Commerce($db))->submit(input(16000),$config['rateSecret'],new VetNet\Cpanel\Notifications($db,$config['encryptionKey'] ?? ''),true);
         // Yöneticiye ücretsiz SMS/WhatsApp: merkez telefon hattından (Merkez Bildirimleri); aynı başvuru ikinci kez gönderilmez.
         try {
             $contact=new VetNet\Cpanel\CenterContact($db,(string)($config['encryptionKey'] ?? ''));
@@ -676,16 +676,26 @@ try {
         // Otomatik demo: hesap + demo dönemi hemen açılır; aktivasyon bağlantısı (şifre + telefondan imzalı kabul formu)
         // e-posta ve SMS ile aynı anda gider. Uygun değilse başvuru yönetici onayına kalır.
         $application['verify']=false;
-        if ($autoOn) {
-            try { $application+=$demoAuto->startLink($application['reference'],new Center($db,$config),new VetNet\Cpanel\Commerce($db),new VetNet\Cpanel\CenterContact($db,(string)($config['encryptionKey'] ?? '')),new VetNet\Cpanel\PhoneGateway($db),$origin,$now); }
-            catch (\Throwable $error) { error_log('VetZimo demo auto link: '.get_class($error).' '.$error->getMessage()); $application['auto']=false; }
-            // Bağlantı bir kanaldan gidemediyse yönetici nedenini görsün (SMTP kapalı / merkez SMS yolu seçilmemiş).
-            if (($application['auto'] ?? false) && (($application['sms'] ?? '')!=='sent' || ($application['mail'] ?? '')!=='sent')) {
-                $why=[];
-                if (($application['mail'] ?? '')!=='sent') $why[]='e-posta gitmedi (Yönetim › Bildirimler SMTP ayarını kontrol edin)';
-                if (($application['sms'] ?? '')!=='sent') $why[]='SMS gitmedi (Yönetim › SMS ve WhatsApp Business: merkez SMS yolu Netgsm seçilmemiş ya da merkez telefon hattı yok)';
-                try { (new VetNet\Cpanel\CenterContact($db,(string)($config['encryptionKey'] ?? '')))->alert('Demo aktivasyon bağlantısı eksik gönderildi',implode('; ',$why).'. Başvuru: '.$application['reference'],'/yonetim?tab=basvurular','demo-link:'.$application['reference'],$now,['dealer','support'],'support'); } catch (\Throwable) {}
+        $contactSvc=new VetNet\Cpanel\CenterContact($db,(string)($config['encryptionKey'] ?? ''));
+        $leadKind=$db->prepare('SELECT kind FROM clinic_lead WHERE id=?');$leadKind->execute([$application['reference']]);
+        if (in_array($leadKind->fetchColumn(),['demo','trial'],true)) {
+            $application['auto']=false;
+            if ($autoOn) {
+                try { $application=array_merge($application,$demoAuto->startLink($application['reference'],new Center($db,$config),new VetNet\Cpanel\Commerce($db),$contactSvc,new VetNet\Cpanel\PhoneGateway($db),$origin,$now)); }
+                catch (\Throwable $error) { error_log('VetZimo demo auto link: '.get_class($error).' '.$error->getMessage()); $application['auto']=false; $application['reason']='error'; }
+            } else $application['reason']='off';
+            // Otomatik demo açılamadıysa da başvurana aynı anda e-posta + SMS gider (kayıtlı hesap: giriş bilgisi; diğerleri: başvuru alındı).
+            if (!$application['auto']) {
+                try { $application=array_merge($application,$demoAuto->notifyApplicant($application['reference'],(string)($application['reason'] ?? ''),$contactSvc,new VetNet\Cpanel\PhoneGateway($db),$origin,$now)); }
+                catch (\Throwable $error) { error_log('VetZimo demo applicant notice: '.get_class($error)); }
             }
+            // Yönetici nedenini görsün: otomatik demo neden açılmadı, hangi kanal gitmedi.
+            $why=[];
+            $reasons=['existing'=>'bu telefon / e-posta ile kayıtlı bayi var (başvurana giriş bilgisi gönderildi)','off'=>'Otomatik demo kapalı (Demo İstek-Değerlendirme › Otomatik demo)','limit'=>'aynı telefondan 24 saatte 3 başvuru sınırı','error'=>'hesap açılırken hata oluştu','contact'=>'telefon veya e-posta geçersiz','done'=>'bu başvuru için demo daha önce açılmış'];
+            if (!$application['auto'] && isset($reasons[$application['reason'] ?? ''])) $why[]='Otomatik demo açılmadı: '.$reasons[$application['reason']];
+            if (($application['mail'] ?? '')!=='sent') $why[]='başvurana e-posta gitmedi (Yönetim › Bildirimler SMTP)';
+            if (!in_array($application['sms'] ?? '',['sent','whatsapp'],true)) $why[]='başvurana SMS gitmedi (merkez SMS yolu Netgsm ya da merkez telefon hattı ayarlı değil)';
+            if ($why) { try { $contactSvc->alert($application['auto']?'Demo aktivasyon bağlantısı eksik gönderildi':'Demo başvurusu yönetici onayı bekliyor',implode('; ',$why).'. Başvuru: '.$application['reference'],'/yonetim?tab=basvurular','demo-link:'.$application['reference'],$now,['dealer','support'],'support'); } catch (\Throwable) {} }
         }
         reply($application);
     }
@@ -1310,13 +1320,19 @@ try {
                         $result['mail']='failed';
                         error_log('VetZimo demo approval notification: '.get_class($error));
                     }
-                    // Aynı bağlantı SMS ile de gider (merkez SMS yolu: Netgsm ya da merkez telefon hattı).
+                    // Aynı bağlantı SMS ile de gider: yönetici uyarılarıyla aynı merkez yolu; yoksa demo hattı; o da yoksa WhatsApp.
                     $result['sms']='off';
                     try {
-                        $line=(new VetNet\Cpanel\SmsProvider($db))->centerPartner('sms',(new VetNet\Cpanel\DemoAuto($db,(string)$config['rateSecret']))->settings()['linePartner']);
-                        if ($line!=='' && ($result['phone'] ?? '')!=='') {
-                            (new VetNet\Cpanel\PhoneGateway($db))->enqueue($line,'sms',(string)$result['phone'],'VetZimo demo basvurunuz onaylandi. Sifrenizi belirleyip kullanim sozlesmesini (kabul formu) telefonunuzdan imzalayarak hesabinizi etkinlestirin: '.$origin.$result['activation'].' (72 saat gecerli)','center','demo-approve:'.(string)($body->id ?? '').':'.$now,0,$now,$now+259200,'Demo onayı');
-                            $result['sms']='sent';
+                        $smsText='VetZimo demo basvurunuz onaylandi. Sifrenizi belirleyip kullanim sozlesmesini (kabul formu) telefonunuzdan imzalayarak hesabinizi etkinlestirin: '.$origin.$result['activation'].' (72 saat gecerli)';
+                        $cc=new VetNet\Cpanel\CenterContact($db,(string)($config['encryptionKey'] ?? ''));
+                        $ref='demo-approve:'.(string)($body->id ?? '').':'.$now;
+                        if (($result['phone'] ?? '')!=='') {
+                            if ($cc->send((string)$result['phone'],$smsText,$ref,$now,['sms'])) $result['sms']='sent';
+                            else {
+                                $line=(new VetNet\Cpanel\SmsProvider($db))->centerPartner('sms',(new VetNet\Cpanel\DemoAuto($db,(string)$config['rateSecret']))->settings()['linePartner']);
+                                if ($line!=='') { (new VetNet\Cpanel\PhoneGateway($db))->enqueue($line,'sms',(string)$result['phone'],VetNet\Cpanel\CenterContact::gsm($smsText),'center','sms:'.$ref,0,$now,$now+259200,'Demo onayı'); $result['sms']='sent'; }
+                                elseif ($cc->send((string)$result['phone'],$smsText,$ref,$now,['whatsapp'])) $result['sms']='whatsapp';
+                            }
                         }
                     } catch (\Throwable $error) { $result['sms']='failed'; error_log('VetZimo demo approval sms: '.get_class($error).' '.$error->getMessage()); }
                 }

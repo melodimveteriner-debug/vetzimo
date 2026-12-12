@@ -993,6 +993,7 @@ export async function mountCenterSuite(ui,session){
     })[result.mail]||''));
     activation.append(el('p',({
      sent:'Aktivasyon bağlantısı başvuru sahibinin telefonuna SMS ile de gönderildi.',
+     whatsapp:'SMS yolu ayarlı olmadığından bağlantı başvuru sahibine WhatsApp ile gönderildi.',
      failed:'SMS kuyruğa alınamadı. Bağlantıyı elle iletebilirsiniz.',
      off:'SMS gönderilmedi: merkez SMS yolu (Netgsm) ya da merkez telefon hattı ayarlı değil.'
     })[result.sms]||''));

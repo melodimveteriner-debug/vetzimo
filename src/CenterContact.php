@@ -81,10 +81,20 @@ final class CenterContact
             // Yönetim › SMS ve WhatsApp Business'ta seçildiyse Netgsm / WhatsApp Cloud API; değilse merkez telefon hattı.
             $line = $provider->centerPartner($ch, $s['linePartner']);
             if ($line === '') continue;
-            try { $gw->enqueue($line, $ch, $phone, $text, 'center', $ch.':'.$ref, 0, $now, $now + 3 * 86400, 'VetZimo merkez'); $done[] = $ch; }
+            // SMS: Türkçe karakter ve özel işaretler SMS'i Unicode'a çevirip mesaj başına 70 karaktere düşürür (2-3 kat kredi).
+            // Merkezden giden SMS'ler sade harflerle (GSM 7 bit) gider; WhatsApp metni olduğu gibi kalır.
+            try { $gw->enqueue($line, $ch, $phone, $ch === 'sms' ? self::gsm($text) : $text, 'center', $ch.':'.$ref, 0, $now, $now + 3 * 86400, 'VetZimo merkez'); $done[] = $ch; }
             catch (\Throwable $e) { error_log('VetZimo center message: '.get_class($e)); }
         }
         return $done;
+    }
+
+    /** Metni SMS için sade harflere çevirir: ç→c, ğ→g, ı→i, ö→o, ş→s, ü→u; ·, ›, —, ’ gibi işaretler ASCII karşılığına. */
+    public static function gsm(string $text): string
+    {
+        $text = strtr($text, ['ç' => 'c', 'Ç' => 'C', 'ğ' => 'g', 'Ğ' => 'G', 'ı' => 'i', 'İ' => 'I', 'ö' => 'o', 'Ö' => 'O', 'ş' => 's', 'Ş' => 'S', 'ü' => 'u', 'Ü' => 'U',
+            'â' => 'a', 'Â' => 'A', 'î' => 'i', 'û' => 'u', '·' => '-', '•' => '-', '›' => '>', '‹' => '<', '—' => '-', '–' => '-', '’' => "'", '‘' => "'", '“' => '"', '”' => '"', '…' => '...', '₺' => 'TL', "\u{00A0}" => ' ']);
+        return preg_replace('/[^\x0A\x0D\x20-\x7E]/u', '', $text) ?? $text;
     }
 
     public function mail(string $to, string $subject, string $text): bool

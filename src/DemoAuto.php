@@ -187,24 +187,60 @@ final class DemoAuto
     /**
      * Aktivasyon bağlantısını e-posta ve SMS ile aynı anda gönderir (otomatik demo ve yönetici onayı ortak).
      * @param array{link:string,name:string,phone:string,email:string} $created
-     * @return array{mail:string,sms:string} her biri: sent | failed | off
+     * @return array{mail:string,sms:string} mail: sent|failed|off · sms: sent|whatsapp|failed|off
      */
     public function sendActivation(array $created, string $origin, CenterContact $contact, PhoneGateway $gateway, string $linePartner, string $ref, int $now): array
     {
         $url = rtrim($origin, '/').$created['link'];
-        $out = ['mail' => 'off', 'sms' => 'off'];
-        try {
-            $out['mail'] = $contact->mail($created['email'], 'VetZimo demo hesabınız hazır · hesabınızı etkinleştirin',
-                Center::welcomeText($created['name'] ?: 'Değerli bayimiz', $created['phone'], $url)) ? 'sent' : 'off';
-        } catch (\Throwable $e) { $out['mail'] = 'failed'; error_log('VetZimo demo activation mail: '.get_class($e)); }
-        $line = (new SmsProvider($this->db))->centerPartner('sms', $linePartner !== '' ? $linePartner : $this->centerLine());
-        if ($line !== '') {
-            try {
-                $gateway->enqueue($line, 'sms', $created['phone'], 'VetZimo demo hesabiniz hazir. Sifrenizi belirleyip kullanim sozlesmesini (kabul formu) telefonunuzdan imzalayarak etkinlestirin: '.$url.' (72 saat gecerli)',
-                    'center', $ref.':'.$now, 0, $now, $now + 259200, 'Otomatik demo');
-                $out['sms'] = 'sent';
-            } catch (\Throwable $e) { $out['sms'] = 'failed'; error_log('VetZimo demo activation sms: '.get_class($e).' '.$e->getMessage()); }
+        return $this->deliver($created['phone'], $created['email'], 'VetZimo demo hesabınız hazır · hesabınızı etkinleştirin',
+            Center::welcomeText($created['name'] ?: 'Değerli bayimiz', $created['phone'], $url),
+            'VetZimo demo hesabiniz hazir. Sifrenizi belirleyip kullanim sozlesmesini (kabul formu) telefonunuzdan imzalayarak etkinlestirin: '.$url.' (72 saat gecerli)',
+            $ref, $contact, $gateway, $linePartner, $now);
+    }
+
+    /**
+     * Otomatik demo açılamadığında da başvuran boş kalmaz: kayıtlı hesabı varsa giriş bilgisi, yoksa "başvurunuz alındı,
+     * onaylanınca aktivasyon bağlantısı gelecek" mesajı e-posta + SMS ile gider.
+     * @return array{mail:string,sms:string,notice:string}
+     */
+    public function notifyApplicant(string $leadId, string $reason, CenterContact $contact, PhoneGateway $gateway, string $origin, int $now): array
+    {
+        $q = $this->db->prepare('SELECT name,clinic,email,phone FROM clinic_lead WHERE id=?');
+        $q->execute([$leadId]);
+        $l = $q->fetch(PDO::FETCH_ASSOC);
+        if (!$l) return ['mail' => 'off', 'sms' => 'off', 'notice' => ''];
+        $login = rtrim($origin, '/').'/app';
+        $name = trim((string)$l['name']) ?: 'Değerli başvuru sahibi';
+        if ($reason === 'existing') {
+            $notice = 'existing';
+            $subject = 'VetZimo · kayıtlı hesabınız bulunuyor';
+            $mail = "Merhaba $name,\n\nDemo başvurunuzu aldık. Bu telefon numarası veya e-posta adresiyle açılmış bir VetZimo hesabınız zaten bulunuyor; ikinci bir demo hesabı açılmadı.\n\nGiriş: $login\nŞifrenizi hatırlamıyorsanız giriş ekranındaki \"Şifremi unuttum\" bağlantısıyla telefonunuza yeni şifre isteyebilirsiniz.\n\nBaşvuru numaranız: $leadId";
+            $sms = 'VetZimo: Bu numarayla kayitli hesabiniz var, yeni demo acilmadi. Giris: '.$login.' Sifrenizi unuttuysaniz giris ekranindaki "Sifremi unuttum" ile yenileyin.';
+        } else {
+            $notice = 'review';
+            $subject = 'VetZimo demo başvurunuz alındı';
+            $mail = "Merhaba $name,\n\n".$l['clinic']." için demo başvurunuzu aldık. Başvurunuz incelendikten sonra hesabınızı etkinleştirme bağlantısı (şifre belirleme ve telefondan imzalanan kabul formu) bu e-posta adresine ve telefonunuza SMS ile gönderilecek.\n\nBaşvuru numaranız: $leadId";
+            $sms = 'VetZimo demo basvurunuz alindi. Onaylandiginda hesabinizi etkinlestirme baglantisi SMS ve e-posta ile gonderilecek. Basvuru no: '.substr($leadId, 0, 8);
         }
+        return $this->deliver((string)$l['phone'], (string)$l['email'], $subject, $mail, $sms, 'demo-note:'.$leadId, $contact, $gateway, $this->settings()['linePartner'], $now) + ['notice' => $notice];
+    }
+
+    /** E-posta + SMS (merkez SMS yolu: yönetici uyarılarıyla aynı hat; yoksa demo hattı; o da yoksa WhatsApp). */
+    private function deliver(string $phone, string $email, string $subject, string $mailText, string $smsText, string $ref, CenterContact $contact, PhoneGateway $gateway, string $linePartner, int $now): array
+    {
+        $out = ['mail' => 'off', 'sms' => 'off'];
+        try { $out['mail'] = $contact->mail($email, $subject, $mailText) ? 'sent' : 'off'; }
+        catch (\Throwable $e) { $out['mail'] = 'failed'; error_log('VetZimo demo applicant mail: '.get_class($e)); }
+        if (DealerLogin::normalizePhone($phone) === '') return $out;
+        try {
+            if ($contact->send($phone, $smsText, $ref.':'.$now, $now, ['sms'])) return ['sms' => 'sent'] + $out;
+            $line = (new SmsProvider($this->db))->centerPartner('sms', $linePartner !== '' ? $linePartner : $this->centerLine());
+            if ($line !== '') {
+                $gateway->enqueue($line, 'sms', $phone, CenterContact::gsm($smsText), 'center', 'sms:'.$ref.':'.$now, 0, $now, $now + 259200, 'Otomatik demo');
+                return ['sms' => 'sent'] + $out;
+            }
+            if ($contact->send($phone, $smsText, $ref.':'.$now, $now, ['whatsapp'])) return ['sms' => 'whatsapp'] + $out;
+        } catch (\Throwable $e) { $out['sms'] = 'failed'; error_log('VetZimo demo applicant sms: '.get_class($e).' '.$e->getMessage()); }
         return $out;
     }
 
