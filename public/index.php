@@ -925,6 +925,15 @@ try {
         header('Cache-Control: private, no-store');
         reply((new VetNet\Cpanel\BusinessReport($db))->build($reportActor,(string)($_GET['from'] ?? ''),(string)($_GET['to'] ?? ''),$branchParam));
     }
+    if ($path==='/api/clinic/business-sales' && $method==='GET') {
+        // İşletme analizi · satış listesi: raporla aynı süzgeçler, sayfalı (15/50/100/Tümü).
+        $reportActor=$workspaces->actor($_COOKIE,$now);
+        if (!hash_equals((string)$reportActor['membership_id'],(string)($_SERVER['HTTP_X_VETNET_SCOPE'] ?? ''))) throw new RuntimeException('Çalışma alanı oturumu değişti.',409);
+        $branchParam=isset($_GET['branch'])?(string)$_GET['branch']:null;
+        if ($branchParam!==null && $branchParam!=='' && !preg_match('/\A[A-Za-z0-9_-]{1,80}\z/',$branchParam)) throw new RuntimeException('Şube geçersiz.',422);
+        header('Cache-Control: private, no-store');
+        reply((new VetNet\Cpanel\BusinessReport($db))->sales($reportActor,(string)($_GET['from'] ?? ''),(string)($_GET['to'] ?? ''),$branchParam,(int)($_GET['page'] ?? 1),(int)($_GET['size'] ?? 15)));
+    }
     if ($path==='/api/clinic/owner-payments' && in_array($method,['GET','POST'],true)) {
         $clinicActor=$workspaces->actor($_COOKIE,$now,$method==='POST');
         $pay=new VetNet\Cpanel\OwnerPayment($db,(string)($config['encryptionKey'] ?? ''),$config);

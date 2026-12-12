@@ -1211,8 +1211,8 @@ document.addEventListener("click",e=>{let b=e.target.closest?.("[data-vz-writeof
 
 // İşletme analizi (business-reports.js): sunucuda arşiv dahil hesaplanan ciro, kâr-zarar, ürün/hizmet/müşteri/personel raporları.
 function vzBizCard(){return H("sales")&&vzTotals()?`<a class="panel vz-biz-card" href="#isletme-analizi"><span>${me("chart",22)}</span><div><strong>${p(ae("İşletme Analizi"))}</strong><small>${p(ae("Kâr / zarar, en çok kazandıran hizmet ve ürünler, en değerli müşteriler, personel performansı, alacak ve stok — haftalık, aylık, yıllık veya tarih aralığına göre."))}</small></div>${me("right",18)}</a>`:""}
-function vzBiz(root){if(!root)return;root.textContent=ae("Yükleniyor…");if(!document.querySelector('link[href^="/business-reports.css"]')){let l=document.createElement("link");l.rel="stylesheet";l.href="/business-reports.css?v=1";document.head.append(l)}
- import("./business-reports.js?v=3").then(({mountBusinessReports})=>{if(!root.isConnected)return;mountBusinessReports(root,{tr:ae,money:x=>ce(x),date:x=>x?he(x,{day:"numeric",month:"short",year:"numeric"}):"—",
+function vzBiz(root){if(!root)return;root.textContent=ae("Yükleniyor…");if(!document.querySelector('link[href^="/business-reports.css"]')){let l=document.createElement("link");l.rel="stylesheet";l.href="/business-reports.css?v=2";document.head.append(l)}
+ import("./business-reports.js?v=5").then(({mountBusinessReports})=>{if(!root.isConnected)return;mountBusinessReports(root,{tr:ae,money:x=>ce(x),date:x=>x?he(x,{day:"numeric",month:"short",year:"numeric"}):"—",
   isDealer:()=>S.role==="dealer",branch:()=>Se,branches:()=>(U.branches||[]).filter(b=>b.status!=="Pasif").map(b=>({id:b.id,name:b.name||b.id})),
   canDebt:()=>H("sales")&&H("clients")&&vzF("debtReminders"),
   async fetch(url){let r=await Ye(url),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||ae("Rapor yüklenemedi."));return d},

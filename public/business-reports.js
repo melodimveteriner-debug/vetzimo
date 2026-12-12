@@ -40,13 +40,77 @@ export function mountBusinessReports(root, api) {
   root.innerHTML = "";
   root.classList.add("br-root");
   const shell = document.createElement("div");
-  root.append(shell);
+  const salesBox = document.createElement("section");
+  salesBox.className = "panel br-panel br-sales"; salesBox.setAttribute("aria-live", "polite");
+  root.append(shell, salesBox);
+  // Satış listesi (en altta): üstteki dönem ve şube süzgeçlerine göre, en yeni en üstte, sunucuda sayfalanır.
+  let sp = {page: 1, size: 15, data: null, loading: false, error: "", seq: 0};
+  try { const raw = sessionStorage.getItem("vz-br-size"); const z = Number(raw); if (raw !== null && raw !== "" && [15, 50, 100, 0].includes(z)) sp.size = z; } catch {}
+  async function loadSales(page = 1) {
+    const seq = ++sp.seq; sp.loading = true; sp.error = ""; sp.page = page; drawSales();
+    try {
+      const q = new URLSearchParams({from: st.from, to: st.to, page: String(page), size: String(sp.size || "all")});
+      if (api.isDealer()) q.set("branch", st.branch || "");
+      const d = await api.fetch("/api/clinic/business-sales?" + q);
+      if (seq !== sp.seq) return;
+      sp.data = d; sp.page = d.page;
+    } catch (e) { if (seq !== sp.seq) return; sp.error = e.message || tr("Satışlar yüklenemedi."); sp.data = null; }
+    sp.loading = false; drawSales();
+  }
+  const WD = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
+  function pagesHtml(cur, pages) {
+    if (pages <= 1) return "";
+    const set = new Set([1, pages, cur - 1, cur, cur + 1].filter(n => n >= 1 && n <= pages)), list = [...set].sort((a, b) => a - b);
+    let html = `<button type="button" data-br-page="${cur - 1}" ${cur <= 1 ? "disabled" : ""} aria-label="${esc(tr("Önceki sayfa"))}">‹</button>`, last = 0;
+    for (const n of list) { if (n - last > 1) html += `<span class="vz-pg-gap">…</span>`; html += `<button type="button" data-br-page="${n}" ${n === cur ? 'aria-current="page" disabled' : ""}>${n}</button>`; last = n; }
+    return html + `<button type="button" data-br-page="${cur + 1}" ${cur >= pages ? "disabled" : ""} aria-label="${esc(tr("Sonraki sayfa"))}">›</button>`;
+  }
+  function drawSales() {
+    const d = sp.data, multi = api.isDealer() && !st.branch && api.branches().length > 1;
+    const time = r => { const m = /T(\d{2}:\d{2})/.exec(r.at || ""); if (!m) return ""; try { return new Date(r.at).toLocaleTimeString("tr-TR", {hour: "2-digit", minute: "2-digit"}); } catch { return m[1]; } };
+    const head = `<header><h3>${esc(tr("Satışlar"))}${d ? ` <small class="br-sales-count">(${num(d.total)})</small>` : ""}</h3>
+      <small class="br-period">${esc(api.date(st.from))} – ${esc(api.date(st.to))}${api.isDealer() ? " · " + esc(st.branch ? (api.branches().find(b => b.id === st.branch)?.name || st.branch) : tr("Tüm şubeler")) : ""}</small></header>`;
+    if (sp.loading && !d) { salesBox.innerHTML = head + `<p class="br-empty">${tr("Satışlar yükleniyor…")}</p>`; return; }
+    if (sp.error) { salesBox.innerHTML = head + `<p class="br-empty br-err">${esc(sp.error)}</p>`; return; }
+    if (!d || !d.rows.length) { salesBox.innerHTML = head + `<p class="br-empty">${tr("Bu dönemde satış yok.")}</p>`; return; }
+    const cols = 7 + (multi ? 1 : 0);
+    let lastDay = "", body = "";
+    for (const r of d.rows) {
+      if (r.date !== lastDay) { lastDay = r.date; const dt = new Date(r.date + "T12:00:00"); body += `<tr class="br-day"><th colspan="${cols}" scope="rowgroup">${esc(api.date(r.date))} · ${esc(tr(WD[dt.getDay()]))}</th></tr>`; }
+      body += `<tr data-br-go="record/sales/${esc(encodeURIComponent(r.id))}" tabindex="0" title="${esc(tr("Satışı aç"))}">
+        <td>${esc(time(r)) || "—"}</td>
+        <td><strong>${esc(r.clientName || tr("Perakende"))}</strong>${r.patientName ? `<small class="kv-cell-note">${esc(r.patientName)}</small>` : ""}</td>
+        <td class="br-sales-detail">${esc(r.detail)}</td>
+        ${multi ? `<td>${esc(r.siteName || "—")}</td>` : ""}
+        <td>${esc(r.clinician || "—")}</td><td>${esc(r.method || "—")}</td>
+        <td class="num"><b>${money(r.amount)}</b></td>
+        <td class="num">${r.open ? `<b class="neg">${money(r.open)}</b>` : `<span class="br-tag good">${tr("Ödendi")}</span>`}</td></tr>`;
+    }
+    const from = d.size ? (d.page - 1) * d.size + 1 : 1, to = d.size ? Math.min(d.total, d.page * d.size) : d.rows.length;
+    salesBox.innerHTML = head + `<div class="table-wrap br-table${sp.loading ? " br-busy" : ""}" tabindex="0"><table data-no-page data-paged="1"><thead><tr>
+        <th scope="col">${tr("Saat")}</th><th scope="col">${tr("Müşteri / hasta")}</th><th scope="col">${tr("İşlem")}</th>${multi ? `<th scope="col">${tr("Şube")}</th>` : ""}
+        <th scope="col">${tr("Personel")}</th><th scope="col">${tr("Ödeme")}</th><th scope="col" class="num">${tr("Tutar")}</th><th scope="col" class="num">${tr("Kalan")}</th></tr></thead>
+        <tbody>${body}</tbody>
+        <tfoot><tr><th colspan="${cols - 2}" scope="row">${tr("Dönem toplamı")} · ${num(d.total)} ${tr("satış")} · ${tr("tahsil edilen")} ${money(d.sum.paid)}</th><td class="num"><b>${money(d.sum.revenue)}</b></td><td class="num">${d.sum.open ? `<b class="neg">${money(d.sum.open)}</b>` : "—"}</td></tr></tfoot></table></div>
+      ${d.capped ? `<p class="br-note">${tr("Tümü seçiminde ilk")} ${num(d.rows.length)} ${tr("satış gösterilir; daha eskileri için sayfalı görünümü kullanın.")}</p>` : ""}
+      <nav class="vet-pages vz-pager" aria-label="${esc(tr("Sayfalar"))}"><span class="vz-pg-info">${num(from)}–${num(to)} / ${num(d.total)}</span>
+        <div class="vz-pg-pages">${d.size ? pagesHtml(d.page, d.pages) : ""}</div>
+        <label class="vz-pg-size">${tr("Sayfa başına")} <select data-br-size>${[[15, "15"], [50, "50"], [100, "100"], [0, tr("Tümü")]].map(([v, t]) => `<option value="${v}" ${sp.size === v ? "selected" : ""}>${t}</option>`).join("")}</select></label></nav>`;
+  }
+  salesBox.addEventListener("click", e => {
+    const b = e.target.closest("[data-br-page]");
+    if (b && !b.disabled) { loadSales(Number(b.dataset.brPage)); salesBox.scrollIntoView({block: "start", behavior: RM ? "auto" : "smooth"}); return; }
+    const row = e.target.closest("[data-br-go]"); if (row) api.go(row.dataset.brGo);
+  });
+  salesBox.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches("tr[data-br-go]")) { e.preventDefault(); e.target.click(); } });
+  salesBox.addEventListener("change", e => { if (e.target.matches("[data-br-size]")) { sp.size = Number(e.target.value); try { sessionStorage.setItem("vz-br-size", String(sp.size)); } catch {} loadSales(1); } });
 
   async function load() {
     st.loading = true; st.error = ""; draw();
     try {
       const q = new URLSearchParams({from: st.from, to: st.to});
       if (api.isDealer()) q.set("branch", st.branch || "");
+      loadSales(1);
       st.data = await api.fetch("/api/clinic/business-report?" + q);
     } catch (e) { st.error = e.message || tr("Rapor yüklenemedi."); st.data = null; }
     st.loading = false; remember(); draw(true);

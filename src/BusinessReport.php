@@ -93,6 +93,119 @@ final class BusinessReport
         }
     }
 
+    /**
+     * İşletme analizi · satış listesi: raporla aynı süzgeç (tarih aralığı, şube, satışın girildiği şube), en yeni en üstte, sayfalı.
+     * Toplamlar raporun Ciro göstergesiyle aynı kurala göre hesaplanır (tutarı 0'dan büyük satışlar).
+     */
+    public const SALES_MAX = 5000;
+    public function sales(array $actor, string $from, string $to, ?string $branch, int $page, int $size): array
+    {
+        if (!self::allowed($actor)) throw new RuntimeException('İşletme analizi için Raporlar ve "Ciro ve satış toplamları" yetkisi gerekir.', 403);
+        foreach ([$from, $to] as $d) if (!preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $d) || !checkdate((int)substr($d, 5, 2), (int)substr($d, 8, 2), (int)substr($d, 0, 4))) throw new RuntimeException('Tarih geçersiz.', 422);
+        if ($from > $to) [$from, $to] = [$to, $from];
+        if ((int)round((strtotime($to) - strtotime($from)) / 86400) + 1 > 3700) throw new RuntimeException('En fazla 10 yıllık aralık seçilebilir.', 422);
+        $size = in_array($size, [15, 50, 100], true) ? $size : 0;
+        $page = max(1, $page);
+        $workspace = 'partner:'.$actor['partner_id'];
+        $branches = (new WorkspaceRepository($this->db))->branches($workspace);
+        $allowed = [];
+        if ($actor['role'] === 'dealer') {
+            foreach ($branches as $b) if (($b->status ?? '') !== 'Pasif' || $branch === $b->id) $allowed[$b->id] = ($b->sharedWith ?? '') ?: $b->id;
+            if ($branch !== null && $branch !== '') {
+                if (!isset($allowed[$branch])) throw new RuntimeException('Şube bulunamadı.', 404);
+                $allowed = [$branch => $allowed[$branch]];
+            }
+        } else {
+            $own = ClinicAccess::branch((object)['branches' => $branches], (string)$actor['branch_id']);
+            if (!$own) throw new RuntimeException('Şube erişimi doğrulanamadı.', 403);
+            $allowed = [$own->id => ($own->sharedWith ?? '') ?: $own->id];
+        }
+        $dataBranches = array_flip(array_map('strval', array_values($allowed)));
+        $sites = array_flip(array_map('strval', array_keys($allowed)));
+        $names = []; foreach ($branches as $b) if (isset($b->id)) $names[(string)$b->id] = (string)($b->name ?? '') ?: (string)$b->id;
+        $allMode = $actor['role'] === 'dealer' && ($branch === null || $branch === '');
+        $staffSite = []; $seen = [];
+        $sq = $this->db->prepare("SELECT name, branch_id FROM identity_membership WHERE partner_id=? AND status='active' AND role IN ('branch','staff') AND name<>''");
+        $sq->execute([(string)$actor['partner_id']]);
+        foreach ($sq->fetchAll(PDO::FETCH_ASSOC) as $m) $seen[mb_strtolower(trim((string)$m['name']), 'UTF-8')][(string)$m['branch_id']] = true;
+        foreach ($seen as $k => $ids) if (count($ids) === 1 && isset($names[array_key_first($ids)])) $staffSite[$k] = (string)array_key_first($ids);
+        $siteOf = static function (array $r) use ($staffSite): string {
+            $who = mb_strtolower(trim((string)($r['clinician'] ?? '')), 'UTF-8');
+            if ($who !== '' && isset($staffSite[$who])) return $staffSite[$who];
+            return (string)($r['site'] ?? '') !== '' ? (string)$r['site'] : (string)($r['branch'] ?? '');
+        };
+        $money = static function ($v): int {
+            if (is_int($v)) return $v * 100;
+            if (is_float($v)) return (int)round($v * 100);
+            $t = trim((string)$v);
+            if ($t === '' || !preg_match('/\A-?\d{1,10}(?:[.,]\d{1,4})?\z/', $t)) return 0;
+            return (int)round((float)str_replace(',', '.', $t) * 100);
+        };
+        $out = ['period' => ['from' => $from, 'to' => $to], 'page' => $page, 'size' => $size, 'total' => 0, 'pages' => 1, 'sum' => ['revenue' => 0, 'paid' => 0, 'open' => 0], 'rows' => [], 'capped' => false];
+        $q = $this->db->prepare('SELECT id FROM clinic_record_set WHERE workspace_id=?');
+        $q->execute([$workspace]);
+        $set = $q->fetchColumn();
+        if ($set === false) return $out;
+        WorkspaceRepository::headroom(256);
+        // Tarih süzgeci veritabanında; şube ve "girildiği şube" kuralı raporla aynı.
+        $s = $this->db->prepare("SELECT record_data FROM clinic_record WHERE set_id=? AND collection='sales' AND JSON_VALUE(record_data,'$.date') BETWEEN ? AND ?");
+        $s->execute([(int)$set, $from, $to]);
+        $all = [];
+        while (($json = $s->fetchColumn()) !== false) {
+            $r = json_decode((string)$json, true);
+            if (!is_array($r) || !isset($dataBranches[(string)($r['branch'] ?? '')])) continue;
+            $site = $siteOf($r);
+            if (!$allMode && !isset($sites[$site])) continue;
+            $id = (string)($r['id'] ?? ''); $d = (string)($r['date'] ?? ''); $amount = $money($r['amount'] ?? '0');
+            if ($id === '' || $d < $from || $d > $to || $amount <= 0) continue;
+            $detail = '';
+            $raw = isset($r['items']) && is_string($r['items']) ? json_decode($r['items'], true) : null;
+            if (is_array($raw)) { $n = []; foreach ($raw as $l) if (is_array($l) && trim((string)($l['name'] ?? '')) !== '') $n[] = trim((string)$l['name']).((float)($l['quantity'] ?? 1) > 1 ? ' ×'.rtrim(rtrim(number_format((float)$l['quantity'], 2, '.', ''), '0'), '.') : ''); $detail = implode(', ', $n); }
+            if ($detail === '') $detail = trim((string)($r['detail'] ?? '')) ?: 'Satış';
+            $all[] = ['id' => $id, 'date' => $d, 'at' => (string)($r['createdAt'] ?? ''), 'client' => (string)($r['client'] ?? ''), 'patient' => (string)($r['patient'] ?? ''),
+                'detail' => mb_substr($detail, 0, 240), 'amount' => $amount, 'paid' => min($amount, max(0, $money($r['paid'] ?? '0'))), 'method' => (string)($r['method'] ?? ''),
+                'clinician' => trim((string)($r['clinician'] ?? '')), 'site' => $site, 'siteName' => $names[$site] ?? ''];
+        }
+        $s->closeCursor();
+        usort($all, static fn($a, $b) => [$b['date'], $b['at'], $b['id']] <=> [$a['date'], $a['at'], $a['id']]);
+        $total = count($all);
+        // Tahsilatlar ve borç silme: açık bakiye satır başına (yalnız seçili dönemin satışları için, link dizini ile).
+        $coll = [];
+        foreach (array_chunk(array_column($all, 'id'), 500) as $chunk) {
+            $in = implode(',', array_fill(0, count($chunk), '?'));
+            $c = $this->db->prepare("SELECT link_key, record_data FROM clinic_record WHERE set_id=? AND collection='collections' AND link_key IN ($in)");
+            $c->execute([(int)$set, ...$chunk]);
+            while ($row = $c->fetch(PDO::FETCH_NUM)) { $x = json_decode((string)$row[1], true); if (is_array($x)) $coll[(string)$row[0]] = ($coll[(string)$row[0]] ?? 0) + max(0, $money($x['amount'] ?? '0')); }
+        }
+        foreach ($all as &$r) {
+            $r['open'] = max(0, $r['amount'] - $r['paid'] - ($coll[$r['id']] ?? 0));
+            $out['sum']['revenue'] += $r['amount']; $out['sum']['paid'] += $r['amount'] - $r['open']; $out['sum']['open'] += $r['open'];
+        }
+        unset($r);
+        $out['total'] = $total;
+        if ($size) { $out['pages'] = max(1, (int)ceil($total / $size)); $page = min($page, $out['pages']); $out['page'] = $page; $rows = array_slice($all, ($page - 1) * $size, $size); }
+        else { $rows = array_slice($all, 0, self::SALES_MAX); $out['capped'] = $total > self::SALES_MAX; }
+        unset($all);
+        // Müşteri / hasta adları yalnız gösterilen satırlar için.
+        $lookup = function (string $collection, array $ids) use ($set): array {
+            $ids = array_values(array_unique(array_filter($ids, static fn($x) => $x !== '' && strlen($x) <= 80)));
+            $map = [];
+            foreach (array_chunk($ids, 500) as $chunk) {
+                $in = implode(',', array_fill(0, count($chunk), '?'));
+                $l = $this->db->prepare("SELECT record_id, record_data FROM clinic_record WHERE set_id=? AND collection=? AND record_id IN ($in)");
+                $l->execute([(int)$set, $collection, ...$chunk]);
+                while ($row = $l->fetch(PDO::FETCH_NUM)) { $x = json_decode((string)$row[1], true); if (is_array($x)) $map[(string)$row[0]] = trim((string)($x['name'] ?? '')); }
+            }
+            return $map;
+        };
+        $cn = $lookup('clients', array_column($rows, 'client'));
+        $pn = $lookup('patients', array_column($rows, 'patient'));
+        foreach ($rows as &$r) { $r['clientName'] = $cn[$r['client']] ?? ''; $r['patientName'] = $pn[$r['patient']] ?? ''; }
+        unset($r);
+        $out['rows'] = $rows;
+        return $out;
+    }
+
     /** Sunucu genelinde aynı anda en çok SLOTS ağır rapor hesaplanır; boş yer 10 sn içinde açılmazsa 503 (istemci yeniden dener). */
     private const SLOTS = 3;
     private function slot(): string

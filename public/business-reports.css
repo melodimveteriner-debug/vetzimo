@@ -93,3 +93,13 @@
 @media (max-width:480px){.br-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.br-kpi{padding:10px 12px}.br-kpi strong{font-size:1.02rem}.br-hbars li{grid-template-columns:22px minmax(0,1fr) auto;row-gap:4px}.br-hbars .b{grid-column:1/-1;order:5}.br-donut{grid-template-columns:minmax(0,1fr)}.br-donut svg{margin:auto}}
 @media (prefers-reduced-motion:reduce){.br-root *{animation:none!important;transition:none!important}.br-line{stroke-dashoffset:0}.br-seg{stroke-dasharray:var(--d) calc(100 - var(--d))}}
 .br-dl{margin:0;display:grid;gap:0}.br-dl>div{display:flex;justify-content:space-between;gap:12px;padding:8px 2px;border-bottom:1px solid var(--br-line);font-size:.88rem}.br-dl dt{opacity:.8;min-width:0}.br-dl dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* Satış listesi (en altta) */
+.br-sales>header{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;justify-content:space-between}
+.br-sales-count{font-weight:600;opacity:.7}
+.br-sales tr.br-day th{text-align:left;font-size:.82rem;letter-spacing:.02em;padding:9px 10px 6px;background:color-mix(in srgb,var(--br-a) 7%,transparent);color:inherit}
+.br-sales tbody tr[data-br-go]{cursor:pointer}
+.br-sales tbody tr[data-br-go]:hover td,.br-sales tbody tr[data-br-go]:focus-visible td{background:color-mix(in srgb,var(--br-a) 5%,transparent)}
+.br-sales-detail{max-width:34ch;white-space:normal;overflow-wrap:anywhere}
+.br-sales tfoot th,.br-sales tfoot td{border-top:2px solid var(--br-line);padding-top:10px;text-align:left}.br-sales tfoot td.num{text-align:right}
+.br-sales .br-busy{opacity:.55;transition:opacity .15s}
+.br-sales .br-err{color:var(--br-r)}
