@@ -75,13 +75,13 @@ export function mountExamAssistant(root, api) {
   txt.append(el("strong", "", t("Muayene Asistanı")), el("small", "", t("Muayene boyunca konuşmayı dinler; bitince muayene notunu, kalemleri, kontrol tarihini ve hasta sahibi özetini hazırlar. Siz onaylamadan hiçbir şey kaydedilmez.")));
   const btn = el("button", "button primary small"); btn.type = "button";
   btn.innerHTML = MIC; btn.append(document.createTextNode(" " + t("Dinlemeye başla")));
-  btn.addEventListener("click", () => openAssistant(api));
+  btn.addEventListener("click", () => openAssistant(api, {autostart: true}));
   bar.append(txt, btn);
   root.prepend(bar);
 }
 
 /** Asistan penceresi: dinleme → düzenleme → önizleme → forma aktarma. */
-export function openAssistant(api) {
+export function openAssistant(api, opts = {}) {
   style();
   const t = api.tr;
   const d = api.dialog("Muayene Asistanı", "");
@@ -135,7 +135,7 @@ export function openAssistant(api) {
   function setMode() {
     d.classList.toggle("ea-on", st.active && !st.paused);
     d.classList.toggle("ea-paused", st.active && st.paused);
-    bStart.hidden = st.active; bPause.hidden = !st.active; bStop.hidden = !st.active && !st.segs.length && !text.value.trim();
+    bStart.hidden = st.active; bPause.hidden = !st.active; bStop.hidden = !st.active && !st.segs.length && !st.pending && !st.interim && !text.value.trim();
     bPause.textContent = t(st.paused ? "Devam et" : "Duraklat");
     eng.disabled = st.active;
   }
@@ -157,7 +157,9 @@ export function openAssistant(api) {
     const android = /Android/i.test(navigator.userAgent || "");
     rec.lang = LANGS[lang()] || "tr-TR"; rec.interimResults = true; rec.continuous = !android; rec.maxAlternatives = 1;
     let done = 0;
+    rec.onaudiostart = () => { st.heard = true; };
     rec.onresult = e => {
+      st.heard = true;
       let tmp = "";
       for (let i = done; i < e.results.length; i++) {
         if (e.results[i].isFinal) { addSeg(e.results[i][0].transcript); done = i + 1; }
@@ -176,9 +178,13 @@ export function openAssistant(api) {
     };
     rec.onend = () => {
       if (st.interim) { addSeg(st.interim); st.interim = ""; }
+      if (st.rec === rec && st.active && !st.paused && !st.heard && ++st.deadEnds >= 3) {
+        st.rec = null; say(t("Hızlı tanıma bu cihazda ses alamadı; cihaz içi tanımaya geçildi."));
+        st.engine = eng.value = "local"; startLocal(); return;
+      }
       if (st.active && !st.paused && st.rec === rec && !st.closed) { done = 0; try { rec.start(); } catch { setTimeout(() => { if (st.active && !st.paused && st.rec === rec) try { rec.start(); } catch {} }, 300); } }
     };
-    st.rec = rec;
+    st.rec = rec; st.heard = false; st.deadEnds = 0;
     try { rec.start(); } catch { say(t("Mikrofon başlatılamadı."), true); stopAll(); }
   }
 
@@ -193,9 +199,9 @@ export function openAssistant(api) {
       if (data.error) say(t("Ses modeli çalıştırılamadı. Hızlı tanımayı deneyin."), true);
       else if (data.text && !/^\s*[[(].*[\])]\s*$/.test(data.text)) addSeg(data.text);
       if (!st.active && !st.pending) idleMsg();
-      pump();
+      setMode(); pump();
     };
-    w.onerror = () => { st.busy = false; st.pending = 0; say(t("Ses modeli çalıştırılamadı. Hızlı tanımayı deneyin."), true); };
+    w.onerror = () => { st.busy = false; st.pending = 0; st.queue = []; say(t("Ses modeli çalıştırılamadı. Hızlı tanımayı deneyin."), true); setMode(); };
     st.worker = w; return w;
   }
   function pump() {
@@ -226,8 +232,10 @@ export function openAssistant(api) {
     const mr = new MediaRecorder(st.stream), parts = [];
     mr.ondataavailable = e => e.data.size && parts.push(e.data);
     mr.onstop = async () => {
-      try { const s = await toSamples(parts, mr.mimeType); if (s) { st.pending++; st.queue.push(s); pump(); say(t("Konuşma cihazda metne çevriliyor…")); } } catch {}
-      if (!st.active && !st.pending) idleMsg();
+      let s = null;
+      try { s = await toSamples(parts, mr.mimeType); } catch {}
+      if (s && !st.closed) { st.queue.push(s); pump(); say(t("Konuşma cihazda metne çevriliyor…")); }
+      else { st.pending = Math.max(0, st.pending - 1); if (!st.active && !st.pending) idleMsg(); setMode(); }
     };
     mr.start(); st.mr = mr; st.chunkStart = Date.now(); st.silentSince = 0;
   }
@@ -252,7 +260,7 @@ export function openAssistant(api) {
       if (st.an) { st.an.getFloatTimeDomainData(buf); quiet = rms(buf) < 0.01; }
       if (quiet) st.silentSince ||= Date.now(); else st.silentSince = 0;
       // Sessizlikte (≥0,7 sn) 8 sn'den uzun parçayı böl; her durumda 25 sn'de böl.
-      if (age > 25000 || age > 8000 && st.silentSince && Date.now() - st.silentSince > 700) { const old = st.mr; newChunk(); old.stop(); }
+      if (age > 25000 || age > 8000 && st.silentSince && Date.now() - st.silentSince > 700) { const old = st.mr; newChunk(); st.pending++; old.stop(); }
     }, 100);
     say(t("Dinliyorum. Muayeneye normal şekilde devam edin."));
   }
@@ -270,7 +278,7 @@ export function openAssistant(api) {
   function halt() {
     if (st.rec) { const r = st.rec; st.rec = null; try { r.stop(); } catch {} }
     clearInterval(st.vad);
-    if (st.mr && st.mr.state === "recording") { try { st.mr.stop(); } catch {} }
+    if (st.mr && st.mr.state === "recording") { try { st.pending++; st.mr.stop(); } catch { st.pending = Math.max(0, st.pending - 1); } }
     st.mr = null;
     st.stream?.getTracks().forEach(x => x.stop()); st.stream = null;
     st.ctx?.close().catch(() => {}); st.ctx = null; st.an = null;
@@ -289,6 +297,8 @@ export function openAssistant(api) {
     setMode();
   }
   bStart.addEventListener("click", start);
+  if (st.engine === "local") { try { worker().postMessage({prepare: true, profile: profile()}); } catch {} }
+  if (opts.autostart) start();
   bPause.addEventListener("click", pause);
   bType.addEventListener("click", () => {
     if (st.active) stopAll();
@@ -300,9 +310,14 @@ export function openAssistant(api) {
     if (st.active) stopAll();
     if (!text.hidden) st.segs = text.value.split(/\n+/).map(s => s.trim()).filter(Boolean);
     if (st.pending) {
+      if (st.finishing) return;
+      st.finishing = true; bStop.disabled = bStart.disabled = true;
       say(t("Son konuşma parçaları çözülüyor…"));
-      const until = Date.now() + 60000;
+      const until = Date.now() + 180000;
       while (st.pending && Date.now() < until && !st.closed) await new Promise(r => setTimeout(r, 250));
+      st.finishing = false; bStop.disabled = bStart.disabled = false;
+      if (st.closed) return;
+      if (st.pending) { st.pending = 0; st.queue = []; say(t("Ses modeli yanıt vermedi. Metni düzenle / yaz ile devam edebilirsiniz."), true); setMode(); return; }
     }
     const all = transcript();
     if (!all.replace(/[\s|]/g, "")) { say(t("Konuşma algılanmadı. Tekrar başlatabilir veya metni yazabilirsiniz."), true); return; }

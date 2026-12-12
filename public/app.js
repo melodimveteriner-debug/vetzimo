@@ -1055,7 +1055,7 @@ let w=(p.warnings||[]).map(k=>We((L[k]||[k])[0])).join(", ");
 return(done.length?We("Muayeneye yazıldı")+": "+done.join(" · "):We("Muayene formunda yazılacak alan bulunamadı."))+(w?" · "+We("Anlaşılamayan değer")+": "+w:"")}
 
 // Muayene Asistanı (exam-assistant.js): konuşmayı dinler → SOAP, kalemler, kontrol tarihi, sahip özeti. Cihazda çalışır; ses saklanmaz.
-function vzExamAssist(root,row){import("./exam-assistant.js?v=1").then(m=>m.mountExamAssistant(root,{tr:t=>We(t),dialog:vzDialog,icon:me,date:d=>he(d),toast:m=>be(m),
+function vzExamAssist(root,row){import("./exam-assistant.js?v=2").then(m=>m.mountExamAssistant(root,{tr:t=>We(t),dialog:vzDialog,icon:me,date:d=>he(d),toast:m=>be(m),
 fill:fields=>vzFillExam({fields,warnings:[]}),
 addItem:(id,q)=>{let x=W("products",id);if(!x||!document.querySelector("#recordForm #saleBarcode"))return!1;for(let i=0;i<q;i++)vzSaleAdd(x);return!0},
 catalog:()=>Y("products").filter(x=>x.archived!=="Evet").map(x=>({id:x.id,name:x.name,kind:x.category||"",price:x.price||""})),
