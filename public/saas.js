@@ -70,6 +70,15 @@ if (form) {
         await mountDemoVerify(form,{reference:result.reference,phone:result.phone});
         return;
       }
+      if (result.auto) {
+        const ways=[result.mail==="sent"?"e-posta adresinize":"",result.sms==="sent"?"telefonunuza ("+(result.phone||"")+") SMS ile":""].filter(Boolean);
+        feedback.textContent=ways.length
+          ?"Demo hesabınız hazır. Aktivasyon bağlantısı "+ways.join(" ve ")+" gönderildi. Bağlantıyı açıp şifrenizi belirleyin ve kabul formunu (Kullanım Sözleşmesi) telefonunuzdan imzalayın. Bağlantı 72 saat geçerlidir."
+          :"Demo hesabınız hazırlandı; aktivasyon bağlantısı şu an gönderilemedi. Ekibimiz kısa sürede bağlantıyı size iletecek. Takip numarası: "+result.reference;
+        form.reset();
+        lastPayload=null;
+        return;
+      }
       feedback.textContent="Başvurunuz kaydedildi. Takip numarası: "+result.reference;
       form.reset();
       lastPayload=null;

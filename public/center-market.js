@@ -417,7 +417,7 @@ async function demoAuto(body, call) {
       const t = h("div", "mk-table"); const tbl = h("table");
       tbl.innerHTML = "<thead><tr><th scope=col>Klinik</th><th scope=col>Kişi</th><th scope=col>Kod gönderildi</th><th scope=col>Durum</th><th scope=col class=n>Hatalı deneme</th></tr></thead>";
       const tb = h("tbody");
-      for (const r of data.recent) { const tr = h("tr"); tr.append(h("td", "", r.clinic), h("td", "", r.name), h("td", "", when(r.sent_at)), h("td", r.verified_at ? "ok" : "", r.verified_at ? "Demo açıldı · " + when(r.verified_at) : "Doğrulama bekliyor"), h("td", "n", String(r.attempts))); tb.append(tr); }
+      for (const r of data.recent) { const tr = h("tr"); tr.append(h("td", "", r.clinic), h("td", "", r.name), h("td", "", when(r.sent_at)), h("td", r.verified_at || r.partner_id ? "ok" : "", r.verified_at ? "Demo açıldı · " + when(r.verified_at) : r.partner_id ? "Demo açıldı · bağlantı e-posta/SMS ile gönderildi" : "Doğrulama bekliyor"), h("td", "n", String(r.attempts))); tb.append(tr); }
       tbl.append(tb); t.append(tbl); recent.append(t);
     }
     const cols = h("div", "mk-cols"); cols.append(card, how);

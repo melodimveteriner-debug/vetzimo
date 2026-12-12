@@ -343,7 +343,7 @@ final class Commerce
             .'<div class="table-scroll pk-table" tabindex="0" role="region" aria-label="Paket karşılaştırması"><table>'.$head.'<tbody>'.$body.'</tbody></table></div></section>';
     }
 
-    public function submit(object $body, string $key, ?Notifications $notifications=null): array
+    public function submit(object $body, string $key, ?Notifications $notifications=null, bool $autoDemo=false): array
     {
         $id = $body->requestId ?? '';
         if (!is_string($id) || !preg_match('/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/',$id)
@@ -372,7 +372,7 @@ final class Commerce
         $stmt->execute([$id]);
         if (!hash_equals($fingerprint,(string)$stmt->fetchColumn())) throw new RuntimeException('Başvuru numarası başka bilgilerle kullanıldı.',409);
         if ($created && in_array($kind,['demo','trial'],true) && $notifications) {
-            try { $notifications->demoApplication($email,$fields[2]); }
+            try { $notifications->demoApplication($email,$fields[2],!$autoDemo); }
             catch (\Throwable $error) { error_log('VetZimo notification: '.get_class($error)); }
         }
         return ['reference'=>$id];

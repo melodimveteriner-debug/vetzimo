@@ -243,24 +243,41 @@ final class PartnerLifecycle
         $this->db->exec('SET FOREIGN_KEY_CHECKS=0');
         try {
             // 2) Bayi kimliği taşımayan alt tablolar (üst kayıt üzerinden).
+            // Alt sorgulu DELETE büyük tablolarda (clinic_record milyonlarca satır) tam tarama yapıyordu: önce üst kimlikler
+            // indeksle okunur, sonra alt kayıtlar kimlik listesiyle (indeksli) parça parça silinir.
+            $ids = function (string $sql, array $args): array {
+                if (!$this->exists(explode(' ', explode(' FROM ', $sql)[1])[0])) return [];
+                $q = $this->db->prepare($sql); $q->execute($args); return $q->fetchAll(PDO::FETCH_COLUMN);
+            };
+            $sets = $ids('SELECT id FROM clinic_record_set WHERE workspace_id=?', [$ws]);
+            $dirs = $ids('SELECT id FROM clinic_directory WHERE workspace_id=?', [$ws]);
+            $tickets = $ids('SELECT id FROM clinic_support WHERE partner_id=?', [$partner]);
+            $replies = $tickets ? $ids('SELECT id FROM clinic_support_reply WHERE ticket_id IN ('.$in($tickets).')', $tickets) : [];
+            $visits = $ids('SELECT id FROM clinic_visit_request WHERE partner_id=?', [$partner]);
+            $events = $ids('SELECT id FROM clinic_visit_event WHERE partner_id=?', [$partner]);
+            $turns = $ids('SELECT id FROM vebot_turn WHERE partner_id=?', [$partner]);
             $children = [
-                ['clinic_record', 'set_id IN (SELECT id FROM clinic_record_set WHERE workspace_id=?)', [$ws]],
+                ['clinic_record', 'set_id', $sets],
                 ['clinic_record_set', 'workspace_id=?', [$ws]],
-                ['clinic_directory_patient', 'directory_id IN (SELECT id FROM clinic_directory WHERE workspace_id=?)', [$ws]],
-                ['clinic_directory_owner', 'directory_id IN (SELECT id FROM clinic_directory WHERE workspace_id=?)', [$ws]],
+                ['clinic_directory_patient', 'directory_id', $dirs],
+                ['clinic_directory_owner', 'directory_id', $dirs],
                 ['clinic_directory', 'workspace_id=?', [$ws]],
                 ['clinic_workspace', 'user_id=?', [$ws]],
-                ['clinic_support_attachment', 'reply_id IN (SELECT r.id FROM clinic_support_reply r JOIN clinic_support t ON t.id=r.ticket_id WHERE t.partner_id=?)', [$partner]],
-                ['clinic_support_reply', 'ticket_id IN (SELECT id FROM clinic_support WHERE partner_id=?)', [$partner]],
-                ['clinic_support_read', 'ticket_id IN (SELECT id FROM clinic_support WHERE partner_id=?)', [$partner]],
-                ['clinic_visit_payment', 'visit_id IN (SELECT id FROM clinic_visit_request WHERE partner_id=?)', [$partner]],
-                ['clinic_visit_quote', 'visit_id IN (SELECT id FROM clinic_visit_request WHERE partner_id=?)', [$partner]],
-                ['clinic_visit_slot', 'visit_id IN (SELECT id FROM clinic_visit_request WHERE partner_id=?)', [$partner]],
-                ['clinic_visit_mail', 'event_id IN (SELECT id FROM clinic_visit_event WHERE partner_id=?)', [$partner]],
-                ['clinic_visit_read', 'event_id IN (SELECT id FROM clinic_visit_event WHERE partner_id=?)', [$partner]],
-                ['vebot_local_job', 'turn_id IN (SELECT id FROM vebot_turn WHERE partner_id=?)', [$partner]],
+                ['clinic_support_attachment', 'reply_id', $replies],
+                ['clinic_support_reply', 'ticket_id', $tickets],
+                ['clinic_support_read', 'ticket_id', $tickets],
+                ['clinic_visit_payment', 'visit_id', $visits],
+                ['clinic_visit_quote', 'visit_id', $visits],
+                ['clinic_visit_slot', 'visit_id', $visits],
+                ['clinic_visit_mail', 'event_id', $events],
+                ['clinic_visit_read', 'event_id', $events],
+                ['vebot_local_job', 'turn_id', $turns],
             ];
-            foreach ($children as [$table, $where, $args]) if ($this->exists($table)) $add($table, $this->chunk($table, $where, $args));
+            foreach ($children as [$table, $where, $args]) {
+                if (!$this->exists($table)) continue;
+                if (str_contains($where, '?')) { $add($table, $this->chunk($table, $where, $args)); continue; }
+                foreach (array_chunk($args, 500) as $part) $add($table, $this->chunk($table, $where.' IN ('.$in($part).')', $part));
+            }
             // 3) Üyeliğe bağlı tablolar.
             if ($memberIds) {
                 foreach ($this->tablesWith('membership_id') as $table) $add($table, $this->chunk($table, 'membership_id IN ('.$in($memberIds).')', $memberIds));

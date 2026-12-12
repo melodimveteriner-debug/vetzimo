@@ -138,12 +138,13 @@ final class Notifications
         }
     }
 
-    public function demoApplication(string $email,string $clinic): void
+    public function demoApplication(string $email,string $clinic,bool $applicant=true): void
     {
         $settings=$this->read();
         $jobs=[];
         if ($settings['smtpEnabled']) {
-            $jobs[]=['smtp',$email,'Demo başvurunuz alındı','Demo başvurunuz alındı. En kısa sürede sizinle iletişime geçeceğiz.'];
+            // Otomatik demo açıkken başvurana ayrıca aktivasyon e-postası gider; "alındı" e-postası gönderilmez.
+            if ($applicant) $jobs[]=['smtp',$email,'Demo başvurunuz alındı','Demo başvurunuz alındı. En kısa sürede sizinle iletişime geçeceğiz.'];
             $jobs[]=['smtp',null,'Yeni VetZimo demo başvurusu','Yeni başvuru: '.$clinic.'. Başvuruyu yönetim panelinden inceleyin.'];
         }
         if ($settings['waEnabled']) $jobs[]=['whatsapp'];

@@ -113,6 +113,101 @@ final class DemoAuto
         return ['verify' => true, 'phone' => self::mask($phone), 'expires' => $now + self::TTL];
     }
 
+    /**
+     * Başvuru gelince (otomatik demo açıksa): bayi hesabı + demo dönemi hemen açılır, yönetici onayındaki aynı aktivasyon
+     * bağlantısı e-posta ve SMS ile aynı anda gönderilir. Bağlantı şifre belirleme + telefondan imzalanan Kullanım Sözleşmesi
+     * (kabul formu) sayfasını açar; sözleşme imzalanmadan hesap kullanılamaz. Uygun değilse başvuru yönetici onayına kalır.
+     * @return array{auto:bool,reason?:string,mail?:string,sms?:string,phone?:string}
+     */
+    public function startLink(string $leadId, Center $center, Commerce $commerce, CenterContact $contact, PhoneGateway $gateway, string $origin, int $now): array
+    {
+        // Aynı anda gelen farklı başvurular kayıt kontrolünde (boşluk kilitleri) çakışabilir; veritabanı kilitlenmesinde
+        // işlem tamamen geri alındığı için güvenle birkaç kez yeniden denenir.
+        for ($try = 1; ; $try++) {
+            try { return $this->openLink($leadId, $center, $commerce, $contact, $gateway, $origin, $now); }
+            catch (\PDOException $e) {
+                if ($try >= 5 || !in_array((int)($e->errorInfo[1] ?? 0), [1213, 1205], true)) throw $e;
+                usleep(random_int(20000, 120000) * $try);
+            }
+        }
+    }
+
+    private function openLink(string $leadId, Center $center, Commerce $commerce, CenterContact $contact, PhoneGateway $gateway, string $origin, int $now): array
+    {
+        $s = $this->settings();
+        if (!$s['enabled']) return ['auto' => false];
+        $this->db->beginTransaction();
+        try {
+            $q = $this->db->prepare('SELECT * FROM clinic_lead WHERE id=? FOR UPDATE');
+            $q->execute([$leadId]);
+            $lead = $q->fetch(PDO::FETCH_ASSOC);
+            if (!$lead || !in_array($lead['kind'], ['demo', 'trial'], true) || $lead['stage'] === 'lost') { $this->db->rollBack(); return ['auto' => false]; }
+            $phone = DealerLogin::normalizePhone((string)$lead['phone']);
+            $email = strtolower(trim((string)$lead['email']));
+            if ($phone === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) { $this->db->rollBack(); return ['auto' => false, 'reason' => 'contact']; }
+            $prior = $this->db->prepare('SELECT 1 FROM clinic_lead_review WHERE lead_id=? AND trial_partner IS NOT NULL LIMIT 1');
+            $prior->execute([$leadId]);
+            if ($prior->fetchColumn()) { $this->db->rollBack(); return ['auto' => false, 'reason' => 'done']; }
+            // Aynı telefon / e-posta ile açılmış bayi varsa ikinci demo açılmaz; başvuru yönetici incelemesine kalır.
+            $exists = $this->db->prepare("SELECT 1 FROM identity_account a JOIN identity_membership m ON m.account_id=a.id AND m.role='dealer' WHERE a.kind='phone' AND a.identifier=? LIMIT 1");
+            $exists->execute([$phone]);
+            $mail = $this->db->prepare('SELECT 1 FROM partner_account WHERE email=? LIMIT 1');
+            $mail->execute([$email]);
+            if ($exists->fetchColumn() || $mail->fetchColumn()) { $this->db->rollBack(); return ['auto' => false, 'reason' => 'existing']; }
+            $recent = $this->db->prepare('SELECT COUNT(*) FROM demo_verification WHERE phone=? AND sent_at>?');
+            $recent->execute([$phone, $now - 86400]);
+            if ((int)$recent->fetchColumn() >= 3) { $this->db->rollBack(); return ['auto' => false, 'reason' => 'limit']; }
+            $actor = ['account_id' => 'otomatik-demo', 'identifier' => 'Otomatik demo (e-posta + SMS bağlantısı)'];
+            $created = $center->create($actor, (object)['name' => $lead['clinic'], 'phone' => $lead['phone'], 'email' => $email], $now, false);
+            $plan = $s['plan'] !== '' && isset($commerce->catalog()[$s['plan']]) ? $s['plan'] : ($lead['plan_id'] !== '' && isset($commerce->catalog()[$lead['plan_id']]) ? $lead['plan_id'] : (string)array_key_first($commerce->publishedCatalog()));
+            $start = (new \DateTimeImmutable('@'.$now))->setTimezone(new \DateTimeZone('Europe/Istanbul'))->setTime(0, 0);
+            $commerce->assign((object)['partnerId' => $created['id'], 'plan' => $plan, 'kind' => 'trial',
+                'starts_on' => $start->format('Y-m-d'), 'ends_on' => $start->modify('+'.($s['days'] - 1).' days')->format('Y-m-d')]);
+            $this->db->prepare("UPDATE clinic_lead SET stage='won' WHERE id=?")->execute([$leadId]);
+            $this->db->prepare('INSERT INTO clinic_lead_review(lead_id,actor,stage,note,trial_partner) VALUES (?,?,?,?,?)')
+                ->execute([$leadId, $actor['identifier'], 'won', $s['days'].' günlük demo otomatik açıldı; aktivasyon bağlantısı (şifre + telefondan imzalı Kullanım Sözleşmesi) e-posta ve SMS ile gönderilir.', $created['id']]);
+            $this->db->prepare('INSERT INTO demo_verification(lead_id,phone,code_hash,expires,attempts,sends,sent_at,partner_id) VALUES (?,?,?,?,0,1,?,?)')
+                ->execute([$leadId, $phone, 'link', $now + 259200, $now, $created['id']]);
+            $gift = (int)(new SmsProvider($this->db))->settings()['demoGift'];
+            if ($gift > 0) (new AddonPackages($this->db))->add($created['id'], AddonPackages::VSMS, $gift, 'Demo hediyesi VetZimo SMS kredisi', 'demo-gift:'.$created['id'], $now, 'Otomatik demo');
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
+        }
+        $sent = $this->sendActivation($created, $origin, $contact, $gateway, $s['linePartner'], 'demo-link:'.$leadId, $now);
+        $label = static fn(string $v) => ['sent' => 'gönderildi', 'failed' => 'hata', 'off' => 'gönderilemedi (kanal kapalı)'][$v] ?? $v;
+        try {
+            $this->db->prepare('UPDATE clinic_lead_review SET note=CONCAT(note,?) WHERE lead_id=? AND trial_partner=?')
+                ->execute([' E-posta: '.$label($sent['mail']).' · SMS: '.$label($sent['sms']).'.', $leadId, $created['id']]);
+        } catch (\Throwable) {}
+        return ['auto' => true, 'phone' => self::mask($phone)] + $sent;
+    }
+
+    /**
+     * Aktivasyon bağlantısını e-posta ve SMS ile aynı anda gönderir (otomatik demo ve yönetici onayı ortak).
+     * @param array{link:string,name:string,phone:string,email:string} $created
+     * @return array{mail:string,sms:string} her biri: sent | failed | off
+     */
+    public function sendActivation(array $created, string $origin, CenterContact $contact, PhoneGateway $gateway, string $linePartner, string $ref, int $now): array
+    {
+        $url = rtrim($origin, '/').$created['link'];
+        $out = ['mail' => 'off', 'sms' => 'off'];
+        try {
+            $out['mail'] = $contact->mail($created['email'], 'VetZimo demo hesabınız hazır · hesabınızı etkinleştirin',
+                Center::welcomeText($created['name'] ?: 'Değerli bayimiz', $created['phone'], $url)) ? 'sent' : 'off';
+        } catch (\Throwable $e) { $out['mail'] = 'failed'; error_log('VetZimo demo activation mail: '.get_class($e)); }
+        $line = (new SmsProvider($this->db))->centerPartner('sms', $linePartner !== '' ? $linePartner : $this->centerLine());
+        if ($line !== '') {
+            try {
+                $gateway->enqueue($line, 'sms', $created['phone'], 'VetZimo demo hesabiniz hazir. Sifrenizi belirleyip kullanim sozlesmesini (kabul formu) telefonunuzdan imzalayarak etkinlestirin: '.$url.' (72 saat gecerli)',
+                    'center', $ref.':'.$now, 0, $now, $now + 259200, 'Otomatik demo');
+                $out['sms'] = 'sent';
+            } catch (\Throwable $e) { $out['sms'] = 'failed'; error_log('VetZimo demo activation sms: '.get_class($e).' '.$e->getMessage()); }
+        }
+        return $out;
+    }
+
     public static function mask(string $phone): string
     {
         $d = preg_replace('/\D/', '', $phone) ?? '';

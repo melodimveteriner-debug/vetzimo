@@ -845,7 +845,7 @@ export async function mountCenterSuite(ui,session){
  }
  async function marketEditor(){
   // Satış Sitesi Stüdyosu: sayfalar (canlı önizleme, SEO, ek bölüm), uygulama indirmeleri ve QR, otomatik demo.
-  const module=await import('./center-market.js?v=11');
+  const module=await import('./center-market.js?v=12');
   await module.mountMarketStudio(content,{call,url,params});
  }
  async function notifications(){
@@ -981,13 +981,18 @@ export async function mountCenterSuite(ui,session){
    status.textContent='Başvuru değerlendirmesi kaydedildi.';
    if(result.activation){
     const activation=el('div','',{className:'center-edit'});
-    activation.append(el('h3','Demo hesabı açıldı'),el('p','Tek kullanımlık bağlantı 15 dakika geçerlidir. Kimliğini doğruladığınız başvuru sahibine iletin.'),
+    activation.append(el('h3','Demo hesabı açıldı'),el('p','Tek kullanımlık bağlantı 72 saat geçerlidir. Bağlantı şifre belirleme ve telefondan imzalanan kabul formunu (Kullanım Sözleşmesi) açar.'),
      el('input','',{value:new URL(result.activation,location.origin).href,readOnly:true,ariaLabel:'Demo aktivasyon bağlantısı'}));
     activation.append(el('p',({
      accepted:'Onay e-postasını SMTP sunucusu kabul etti.',
      failed:'Onay e-postası gönderilemedi. Bağlantıyı elle iletebilirsiniz.',
      disabled:'SMTP kapalı. Bağlantıyı elle iletebilirsiniz.'
     })[result.mail]||''));
+    activation.append(el('p',({
+     sent:'Aktivasyon bağlantısı başvuru sahibinin telefonuna SMS ile de gönderildi.',
+     failed:'SMS kuyruğa alınamadı. Bağlantıyı elle iletebilirsiniz.',
+     off:'SMS gönderilmedi: merkez SMS yolu (Netgsm) ya da merkez telefon hattı ayarlı değil.'
+    })[result.sms]||''));
     content.prepend(activation);
    }
   };
