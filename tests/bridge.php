@@ -63,6 +63,10 @@ $b->result($agent,(object)['id'=>$c['job']['id'],'outcome'=>'done','documentNo'=
 // Aşı: parti numarası zorunlu
 ok(str_contains(fails(fn()=>$b->enqueue($actor,(object)['kind'=>'vaccine','records'=>['v1'],'map'=>(object)['v1'=>(object)['name'=>'KUDUZ AŞISI']]],$now),'Partisiz aşı gönderildi'),'parti'),'Parti uyarısı yok');
 $v=$b->enqueue($actor,(object)['kind'=>'vaccine','records'=>['v1'],'lot'=>'L2026A','dose'=>'1'],$now);
+// Kabul testi 23: resmi sistemden belge numarası dönmeden "gönderildi" sayılmaz
+$cv=$b->claim($agent,$later); ok($cv['job']['id']===$v['id'],'Aşı işi alınmadı');
+ok($b->result($agent,(object)['id'=>$cv['job']['id'],'outcome'=>'done'],$later)['status']==='uncertain','Belge numarasız iş tamamlandı sayıldı');
+ok(array_column($b->status($actor,$later)['jobs'],null,'id')[$v['id']]['status']==='uncertain','Belge numarasız iş listede tamamlandı görünüyor');
 // Tarif yalnız gov.tr adreslerine gidebilir
 fails(fn()=>$b->saveRecipe($agent,(object)['kind'=>'prescription','recipe'=>(object)['steps'=>[(object)['action'=>'goto','url'=>'https://kotu.example.com/']]]],$now),'Dış adresli tarif kabul edildi');
 $b->saveRecipe($agent,(object)['kind'=>'prescription','recipe'=>(object)['steps'=>[(object)['action'=>'goto','url'=>'https://vetbis.tarimorman.gov.tr/recete'],(object)['action'=>'submit','selectors'=>['#kaydet']]]]],$now);

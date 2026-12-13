@@ -112,7 +112,8 @@ function donut(parts, center, sub) {
     <div><b>${center}</b><small>${sub}</small></div></div><ul class="hz-legend">${parts.map(p => `<li><i class="${p.cls}"></i>${p.label} <b>${p.value}</b></li>`).join("")}</ul>`;
 }
 const note = (T, s) => s ? `<p class="hz-note">${T(s)}</p>` : "";
-const animalLink = (h, id, tag) => id ? `<a class="lv-link" href="#buyukbas/hayvan/${h.esc(id)}">${h.esc(tag || "—")}</a>` : h.esc(tag || "—");
+// Küpesi olmayan (yeni doğan) hayvan da karta açılabilsin: boş çizgi yerine "Küpesiz" yazılır.
+const animalLink = (h, id, tag) => id ? `<a class="lv-link" href="#buyukbas/hayvan/${h.esc(id)}">${h.esc(tag && tag !== "—" ? tag : h.T("Küpesiz"))}</a>` : h.esc(tag || "—");
 function table(h, cols, rows, emptyText = "Kayıt yok.") {
   if (!rows.length) return h.empty(emptyText);
   return `<div class="lv-table-wrap"><table class="lv-table hz-table"><thead><tr>${cols.map(c => `<th>${h.T(c[0])}</th>`).join("")}</tr></thead><tbody>${rows.map((r, i) => `<tr style="--i:${Math.min(i, 20)}">${cols.map(c => `<td>${c[1](r)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
@@ -478,7 +479,7 @@ async function uyum(h) {
   box.innerHTML = `<div class="hz-tiles"><article class="hz-tile"><span>${T("Aktif hayvan")}</span>${N(d.animals)}</article><article class="hz-tile ${d.badTagCount ? "danger" : "ok"}"><span>${T("Küpe sorunu")}</span>${N(d.badTagCount)}</article>
       <article class="hz-tile ok"><span>${T("Sevke uygun")}</span>${N(d.eligible)}</article><article class="hz-tile ${d.blockedCount ? "warn" : ""}"><span>${T("Sevk engeli")}</span>${N(d.blockedCount)}</article></div>
     ${d.farmsNoReg.length ? `<div class="lv-alert warn"><b>!</b><div><span>${T("Tescil numarası eksik işletme")}:</span> ${d.farmsNoReg.map(f => `<a class="lv-link" href="#buyukbas/isletme/${esc(f.id)}">${esc(f.name)}</a>`).join(", ")}</div></div>` : ""}
-    <div class="lv-cols">${h.card("Küpe biçimi hatalı / eksik", table(h, [["Hayvan", r => animalLink(h, r.id, r.tag || r.name || "—")], ["Küpe", r => esc(r.tag || "—")], ["Tür", r => T(h.SPECIES[r.species] || r.species)], ["İşletme", r => esc(r.farm)]], d.badTags, "Tüm küpeler uygun."))}
+    <div class="lv-cols">${h.card("Küpe biçimi hatalı / eksik", table(h, [["Hayvan", r => animalLink(h, r.id, r.tag || r.name)], ["Küpe", r => esc(r.tag || "—")], ["Tür", r => T(h.SPECIES[r.species] || r.species)], ["İşletme", r => esc(r.farm)]], d.badTags, "Tüm küpeler uygun."))}
       ${h.card("Sevk engeli olan hayvanlar", table(h, [["Hayvan", r => animalLink(h, r.id, r.tag)], ["Neden", r => r.why.map(w => h.chip(T(w), "warn")).join(" ")]], d.blocked.slice(0, 200), "Engel yok."))}</div>
     ${h.card("Destek başvurusu hazırlık listesi", `<div class="lv-toolbar"><select data-year>${Array.from({length: 4}, (_, i) => new Date().getFullYear() - i).map(y => `<option>${y}</option>`).join("")}</select><button type="button" class="button primary" data-csv>${h.icon("chart")}<span>${T("CSV indir")}</span></button></div><p class="lv-muted">${T("Tohumlama ve doğum kayıtları; il/ilçe müdürlüğü destek başvurularına hazırlık içindir.")}</p>`)}
     ${note(T, d.assumptions)}`;

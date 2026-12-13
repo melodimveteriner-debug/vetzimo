@@ -548,7 +548,7 @@ export function mountLivestock(root, ctx) {
       weaning: [["kg", "Sütten kesim ağırlığı (kg)", "number", {step: "0.1"}], ["notes", "Notlar", "textarea"]],
       vaccine: [["product", "Aşı", "text", {required: true}], ["notes", "Not (stoktan düşmek için Uygulama kaydını kullanın)", "textarea"]],
       note: [["text", "Not", "textarea", {required: true}]],
-      sync_in: [["device", "Aygıt", "select", {items: Object.entries(DEVICES).map(([k, l]) => [k, T(l)]), value: ["sigir", "manda"].includes(a.species) ? "cidr" : "sunger"}],
+      sync_in: [["aygit", "Aygıt", "select", {items: Object.entries(DEVICES).map(([k, l]) => [k, T(l)]), value: ["sigir", "manda"].includes(a.species) ? "cidr" : "sunger"}],
         ["days", "Kalış süresi (gün)", "number", {min: 5, max: 21, value: card.syncDays || "", hint: T("Boş bırakılırsa Ayarlar'daki tür süresi kullanılır.")}], ["product", "Ürün", "text"], ["lot", "Parti / seri", "text"],
         ["ecg", "Çıkarırken eCG (PMSG) planlandı", "check", {wide: true}], ["notes", "Notlar", "textarea"]],
       sync_out: [["outcome", "Sonuç", "select", {items: [["cikarildi", T("Çıkarıldı")], ["dustu", T("Düşmüş / kayıp bulundu")]]}], ["ecgIu", "eCG (PMSG) dozu (IU)", "number", {min: 0, max: 2000}],
@@ -964,7 +964,7 @@ export function mountLivestock(root, ctx) {
       ["farm", "İşletme", "select", {items: fl.map(f => [f.id, f.name]), required: true}],
       ["species", "Tür", "select", {items: [["koyun", T("Koyun")], ["keci", T("Keçi")], ["sigir", T("Sığır")], ["manda", T("Manda")]]}],
       ["at", "Tarih ve saat", "datetime-local", {value: nowLocal(), required: true, max: nowLocal()}],
-      ["device", "Aygıt", "select", {items: Object.entries(DEVICES).map(([k, l]) => [k, T(l)])}], ["days", "Kalış süresi (gün)", "number", {min: 5, max: 21}],
+      ["aygit", "Aygıt", "select", {items: Object.entries(DEVICES).map(([k, l]) => [k, T(l)])}], ["days", "Kalış süresi (gün)", "number", {min: 5, max: 21}],
       ["product", "Ürün", "text"], ["lot", "Parti / seri", "text"], ["group", "Grup / koç katımı adı", "text"], ["ecg", "Çıkarırken eCG (PMSG) planlandı", "check", {wide: true}],
       ["html", "", "html", {html: `<div data-pick class="lv-pick"></div>`}]]
       : [["at", "Tarih ve saat", "datetime-local", {value: nowLocal(), required: true, max: nowLocal()}],
@@ -978,7 +978,7 @@ export function mountLivestock(root, ctx) {
       const ids = [...f.querySelectorAll("[data-id]:checked")].map(c => c.dataset.id);
       if (!ids.length) throw new Error(T("En az bir hayvan seçin."));
       const b = {op: "sync.bulk", kind, animals: ids, at: when(v.at)};
-      for (const k of ["device", "days", "product", "lot", "group", "ecg", "outcome", "ecgIu"]) if (v[k] !== undefined && v[k] !== "") b[k] = v[k];
+      for (const k of ["aygit", "days", "product", "lot", "group", "ecg", "outcome", "ecgIu"]) if (v[k] !== undefined && v[k] !== "") b[k] = v[k];
       const r = await post(b, {queue: true});
       if (r?.queued) return r;
       toast(`${r.done} ${T("hayvana kaydedildi")}${r.skipped.length ? ` · ${r.skipped.length} ${T("hayvan atlandı")}: ${r.skipped.slice(0, 5).map(x => `${x.tag} (${x.reason})`).join(", ")}` : ""}`, !!r.skipped.length);
@@ -1061,7 +1061,7 @@ export function mountLivestock(root, ctx) {
         <div class="lv-table-wrap"><table class="lv-table"><thead><tr><th>${T("Ürün")}</th><th>${T("Tür")}</th><th>${T("Yol")}</th><th>${T("Süt (saat)")}</th><th>${T("Et (saat)")}</th><th>${T("Kaynak")}</th></tr></thead><tbody>${pr.flatMap(p => p.rules.map(r => `<tr><td>${esc(p.name)}</td><td>${T(SPECIES[r.species])}</td><td>${esc(r.route || T("Tümü"))}</td><td>${r.milk_h ?? T("bilinmiyor")}</td><td>${r.meat_h ?? T("bilinmiyor")}</td><td>${esc(r.source)}<small class="lv-muted"> · ${esc(r.author)}</small>${+r.lactating_ok ? "" : " · " + chip(T("Sağmalda kullanılmaz"), "warn")}${+r.pregnant_ok ? "" : " · " + chip(T("Gebede kullanılmaz"), "warn")}</td></tr>`)).join("") || `<tr><td colspan="6">${T("Kural yok.")}</td></tr>`}</tbody></table></div>`)}
       ${card("Parti geri çağırma", `<p class="lv-muted lv-pad">${T("Geri çağrılan parti rutin uygulamada seçilemez; bu partinin uygulandığı hayvan ve işletmeler listelenir.")}</p>
         ${recallLots.length ? `<div class="lv-toolbar"><select data-lot>${recallLots.map(([p, l]) => `<option value="${esc(l.id)}">${esc(p.name)} · ${T("Parti")} ${esc(l.serial || "—")} · SKT ${fmtD(l.expiry)}${l.recalled ? " · " + T("geri çağrıldı") : ""}</option>`).join("")}</select>${canWrite ? `<button type="button" class="button" data-recall>${T("Geri çağır")}</button>` : ""}<button type="button" class="button" data-recall-list>${T("Hayvan listesi")}</button></div><div data-recall-out></div>` : `<p class="lv-muted lv-pad">${T("Stokta partisi olan ilaç veya aşı yok.")}</p>`}`)}
-      ${card("Veri dışa aktarma", `<p class="lv-muted lv-pad">${T("Tüm büyükbaş kayıtları (işletme, hayvan, küpe geçmişi, vaka, muayene, plan, uygulama, olay, laboratuvar, tank, ziyaret) bağlantılarıyla JSON olarak indirilir.")}</p><button type="button" class="button" data-export>${T("Dışa aktar")}</button>`)}`;
+      ${card("Veri dışa aktarma", `<p class="lv-muted lv-pad">${T("Tüm büyükbaş kayıtları (işletme, hayvan, küpe geçmişi, vaka, muayene, plan, uygulama, olay, laboratuvar, tank, ziyaret) bağlantılarıyla JSON olarak indirilir.")}</p><div class="lv-toolbar"><button type="button" class="button" data-export>${T("Dışa aktar")}</button>${canWrite && ctx.role === "dealer" ? `<label class="button">${T("Geri yükle")}<input type="file" accept="application/json,.json" data-restore hidden></label>` : ""}</div><p class="lv-muted lv-pad">${T("Geri yüklemede kimlikler korunur; var olan kayıtların üzerine yazılmaz, aynı dosya ikinci kez yüklenirse çift kayıt oluşmaz.")}</p><div data-restore-out></div>`)}`;
     body.querySelector("[data-sp]").onsubmit = async e => { e.preventDefault(); const o = {}; new FormData(e.target).forEach((v, k) => { const [sp, key] = k.split("."); (o[sp] ||= {})[key] = Number(v); }); try { await post({op: "settings.save", settings: o}); toast(T("Kaydedildi.")); } catch (x) { toast(x.message, true); } };
     body.querySelectorAll("[data-keep]").forEach(b => b.onclick = () => post({op: "admin.review", id: b.dataset.keep, decision: "keep"}).then(viewSettings).catch(e => toast(e.message, true)));
     body.querySelectorAll("[data-drop]").forEach(b => b.onclick = () => ask(T("Mükerrer kaydı iptal et"), [["note", "Not", "text", {wide: true}]], d => post({op: "admin.review", id: b.dataset.drop, decision: "void", note: d.note}).then(r => { productsCache = null; return r; })));
@@ -1090,6 +1090,32 @@ export function mountLivestock(root, ctx) {
     const showRecall = r => out.innerHTML = `<p><b>${r.animals.length}</b> ${T("uygulama")}${r.recall ? ` · ${T("geri çağrıldı")} ${fmtDT(r.recall.at)}: ${esc(r.recall.reason)}` : ""}</p>${r.animals.length ? `<div class="lv-table-wrap"><table class="lv-table"><tbody>${r.animals.map(x => `<tr><td>${esc(x.farm)}</td><td><a href="#buyukbas/hayvan/${esc(x.animal_id)}">${esc(x.tag || x.name || "—")}</a></td><td>${fmtDT(x.at)}</td><td>${esc(x.product_name)}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
     if (recallLots.length) body.querySelector("[data-recall-list]").onclick = () => get({view: "recall", lot: body.querySelector("[data-lot]").value}).then(showRecall).catch(e => toast(e.message, true));
     body.querySelector("[data-recall]")?.addEventListener("click", () => ask(T("Parti geri çağırma"), [["reason", "Neden", "text", {required: true, wide: true}]], d => post({op: "lot.recall", lot: body.querySelector("[data-lot]").value, reason: d.reason}).then(r => { productsCache = null; setTimeout(() => showRecall(r)); return r; })));
+    body.querySelector("[data-restore]")?.addEventListener("change", async e => {
+      const file = e.target.files?.[0]; e.target.value = ""; if (!file) return;
+      const out = body.querySelector("[data-restore-out]");
+      let dump; try { dump = JSON.parse(await file.text()); } catch { toast(T("Dosya okunamadı veya geçerli bir dışa aktarım değil."), true); return; }
+      if (dump?.format !== "vetzimo-livestock-1" || typeof dump.data !== "object") { toast(T("Dosya okunamadı veya geçerli bir dışa aktarım değil."), true); return; }
+      const order = ["farms", "animals", "tagHistory", "cases", "exams", "plans", "batches", "applications", "events", "labs", "releases", "tank", "visits"];
+      const RL = {farms: "İşletmeler", animals: "Hayvanlar", tagHistory: "Küpe geçmişi", cases: "Vakalar", exams: "Muayeneler", plans: "Tedavi planları", batches: "Toplu uygulama", applications: "Uygulamalar", events: "Olaylar", labs: "Laboratuvar", releases: "Serbest bırakma", tank: "Tank sütü", visits: "Saha ziyareti"};
+      const sum = {added: 0, existing: 0, problems: []};
+      out.innerHTML = `<p class="lv-muted lv-pad">${T("Yükleniyor")}…</p>`;
+      try {
+        for (const set of order) {
+          const rows = Array.isArray(dump.data[set]) ? dump.data[set] : [];
+          // Parçalar 400 KB sınırının altında tutulur; sıra korunur (önce işletme, sonra hayvan, sonra bağlı kayıtlar).
+          for (let i = 0; i < rows.length;) {
+            let part = [], size = 0;
+            while (i < rows.length && part.length < 500) { const n = JSON.stringify(rows[i]).length; if (part.length && size + n > 300000) break; part.push(rows[i]); size += n; i++; }
+            const r = await post({op: "data.restore", set, rows: part});
+            sum.added += r.added; sum.existing += r.existing; sum.problems.push(...r.problems.map(x => `${T(RL[set])} · ${T("Satır")} ${x.row}: ${T(x.msg.split(": ")[0])}${x.msg.includes(": ") ? ": " + x.msg.split(": ")[1] : ""}`));
+            out.innerHTML = `<p class="lv-muted lv-pad">${T("Yükleniyor")}… ${T(RL[set])} ${i}/${rows.length}</p>`;
+          }
+        }
+        out.innerHTML = `<p class="lv-pad"><b>${sum.added}</b> ${T("kayıt eklendi")} · <b>${sum.existing}</b> ${T("zaten vardı")} · <b>${sum.problems.length}</b> ${T("sorun")}</p>` +
+          (sum.problems.length ? `<ul class="lv-pad">${sum.problems.slice(0, 50).map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "");
+        toast(T("Geri yükleme tamamlandı."));
+      } catch (x) { out.innerHTML = `<p class="lv-pad">${esc(x.message)}</p>`; toast(x.message, true); }
+    });
     body.querySelector("[data-export]").onclick = async () => { const x = await get({view: "export"}); const u = URL.createObjectURL(new Blob([JSON.stringify(x, null, 1)], {type: "application/json"})); const l = Object.assign(document.createElement("a"), {href: u, download: `vetzimo-buyukbas-${today()}.json`}); document.body.append(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); };
   }
 

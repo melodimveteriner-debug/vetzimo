@@ -109,7 +109,7 @@ final class Livestock
             partner_id CHAR(32) NOT NULL, id CHAR(24) NOT NULL, op_key VARCHAR(64) NOT NULL, animal_id CHAR(24) NOT NULL, farm_id CHAR(24) NOT NULL,
             kind VARCHAR(12) NOT NULL, at DATETIME NOT NULL, data TEXT NULL, num DECIMAL(10,2) NULL, author VARCHAR(120) NOT NULL DEFAULT '', device VARCHAR(64) NOT NULL DEFAULT '',
             voided TINYINT(1) NOT NULL DEFAULT 0, void_reason VARCHAR(300) NOT NULL DEFAULT '', created_at DATETIME NOT NULL,
-            PRIMARY KEY(partner_id,id), UNIQUE KEY lv_event_op(partner_id,op_key), KEY lv_event_a(partner_id,animal_id,kind,at), KEY lv_event_f(partner_id,farm_id,kind,at)) $t");
+            PRIMARY KEY(partner_id,id), UNIQUE KEY lv_event_op(partner_id,op_key), KEY lv_event_a(partner_id,animal_id,kind,at), KEY lv_event_f(partner_id,farm_id,kind,at), KEY lv_event_k(partner_id,kind,at)) $t");
         $this->db->exec("CREATE TABLE IF NOT EXISTS lv_tank (
             partner_id CHAR(32) NOT NULL, id CHAR(24) NOT NULL, farm_id CHAR(24) NOT NULL, day DATE NOT NULL, session VARCHAR(8) NOT NULL DEFAULT 'gun',
             liters DECIMAL(9,1) NOT NULL, fat DECIMAL(4,2) NULL, protein DECIMAL(4,2) NULL, scc INT NULL, source VARCHAR(12) NOT NULL DEFAULT 'manuel', author VARCHAR(120) NOT NULL DEFAULT '',
@@ -131,7 +131,8 @@ final class Livestock
             detail VARCHAR(600) NOT NULL DEFAULT '', KEY lv_audit_p(partner_id,at)) $t");
         $this->db->exec("CREATE TABLE IF NOT EXISTS lv_settings (partner_id CHAR(32) NOT NULL PRIMARY KEY, data TEXT NOT NULL) $t");
         $this->db->exec("CREATE TABLE IF NOT EXISTS lv_meta (k VARCHAR(40) NOT NULL PRIMARY KEY, v VARCHAR(200) NOT NULL) $t");
-        if ($this->db->query("SELECT v FROM lv_meta WHERE k='schema'")->fetchColumn() !== '2') {
+        $schema = (int)$this->db->query("SELECT v FROM lv_meta WHERE k='schema'")->fetchColumn();
+        if ($schema < 2) {
             // Birden çok uygulama yolu (ör. "IM, SC") için yol alanı genişletildi; kayıtlar değişmez.
             // Bakanlık kataloğundan seçilen ilacın kimliği plan, toplu işlem ve uygulamada saklanır.
             foreach (['lv_plan', 'lv_admin', 'lv_batch'] as $tb) {
@@ -141,6 +142,12 @@ final class Livestock
                 if (!(int)$has->fetchColumn()) $this->db->exec("ALTER TABLE $tb ADD COLUMN catalog_id VARCHAR(40) NOT NULL DEFAULT ''");
             }
             $this->db->exec("REPLACE INTO lv_meta(k,v) VALUES ('schema','2')");
+        }
+        if ($schema < 3) {
+            // Rapor ve özetteki tür + tarih aralığı sorguları için dizin (yük altında tüm olay tablosunu taramasın).
+            $has = $this->db->query("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='lv_event' AND INDEX_NAME='lv_event_k'")->fetchColumn();
+            if (!(int)$has) $this->db->exec('ALTER TABLE lv_event ADD KEY lv_event_k(partner_id,kind,at)');
+            $this->db->exec("REPLACE INTO lv_meta(k,v) VALUES ('schema','3')");
         }
         // Sürü Zekâsı tabloları da işlem (transaction) açılmadan kurulur.
         (new LivestockHerd($this->db, $this))->ensure();
@@ -303,7 +310,26 @@ final class Livestock
         $at ??= self::now();
         $rows = $this->all('SELECT id,product_name,at,milk_h,meat_h,milk_until,meat_until FROM lv_admin WHERE partner_id=? AND animal_id=? AND voided=0 AND skipped=0 ORDER BY at', [$p, $animal]);
         $rel = $this->all('SELECT kind,MAX(at) at FROM lv_release WHERE partner_id=? AND animal_id=? GROUP BY kind', [$p, $animal]);
-        $released = array_column($rel, 'at', 'kind');
+        return self::withdrawalFrom($rows, array_column($rel, 'at', 'kind'), $at);
+    }
+
+    /** Çok hayvanın arınma durumu tek seferde (liste ve panolarda hayvan başına sorgu atılmaz). Sonuç withdrawal() ile birebir aynıdır. */
+    public function withdrawalMany(string $p, array $ids, ?string $at = null): array
+    {
+        $at ??= self::now();
+        $out = [];
+        foreach (array_chunk(array_values(array_unique(array_map('strval', $ids))), 500) as $ch) {
+            $in = implode(',', array_fill(0, count($ch), '?'));
+            $rows = []; $rel = [];
+            foreach ($this->all("SELECT animal_id,id,product_name,at,milk_h,meat_h,milk_until,meat_until FROM lv_admin WHERE partner_id=? AND animal_id IN ($in) AND voided=0 AND skipped=0 ORDER BY at", [$p, ...$ch]) as $r) $rows[$r['animal_id']][] = $r;
+            foreach ($this->all("SELECT animal_id,kind,MAX(at) at FROM lv_release WHERE partner_id=? AND animal_id IN ($in) GROUP BY animal_id,kind", [$p, ...$ch]) as $r) $rel[$r['animal_id']][$r['kind']] = $r['at'];
+            foreach ($ch as $id) $out[$id] = self::withdrawalFrom($rows[$id] ?? [], $rel[$id] ?? [], $at);
+        }
+        return $out;
+    }
+
+    private static function withdrawalFrom(array $rows, array $released, string $at): array
+    {
         $out = [];
         foreach (['milk', 'meat'] as $k) {
             $until = null; $unknown = []; $from = [];
@@ -460,7 +486,7 @@ final class Livestock
     private function animals(string $p, array $a, ?string $branch, array $q): array
     {
         [$w, $args] = $this->branchSql($branch);
-        $sql = " FROM lv_animal a JOIN lv_farm f ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE a.partner_id=?$w";
+        $sql = " FROM lv_animal a JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE a.partner_id=?$w";
         $args = [$p, ...$args];
         if (($farm = (string)($q['farm'] ?? '')) !== '') { $sql .= ' AND a.farm_id=?'; $args[] = $farm; }
         if (($sp = (string)($q['species'] ?? '')) !== '' && isset(self::SPECIES[$sp])) { $sql .= ' AND a.species=?'; $args[] = $sp; }
@@ -483,25 +509,38 @@ final class Livestock
         if ($ids) {
             $in = implode(',', array_fill(0, count($ids), '?'));
             foreach ($this->all("SELECT animal_id, COUNT(*) n FROM lv_case WHERE partner_id=? AND status<>'kapandi' AND animal_id IN ($in) GROUP BY animal_id", [$p, ...$ids]) as $r) $flags[$r['animal_id']]['cases'] = (int)$r['n'];
-            foreach ($this->all("SELECT DISTINCT animal_id FROM lv_admin WHERE partner_id=? AND voided=0 AND skipped=0 AND animal_id IN ($in) AND (milk_h IS NULL OR meat_h IS NULL OR milk_until>? OR meat_until>?)", [$p, ...$ids, $now, $now]) as $r) {
-                $wd = $this->withdrawal($p, $r['animal_id'], $now);
-                $flags[$r['animal_id']]['milk'] = $wd['milk']['active']; $flags[$r['animal_id']]['meat'] = $wd['meat']['active'];
-            }
-            foreach ($ids as $id) $flags[$id]['repro'] = $this->reproState($p, $id)['label'] ?? '';
+            $wdIds = array_column($this->all("SELECT DISTINCT animal_id FROM lv_admin WHERE partner_id=? AND voided=0 AND skipped=0 AND animal_id IN ($in) AND (milk_h IS NULL OR meat_h IS NULL OR milk_until>? OR meat_until>?)", [$p, ...$ids, $now, $now]), 'animal_id');
+            foreach ($this->withdrawalMany($p, $wdIds, $now) as $aid => $wd) { $flags[$aid]['milk'] = $wd['milk']['active']; $flags[$aid]['meat'] = $wd['meat']['active']; }
+            $evs = $this->reproEventsMany($p, $ids); $set = $this->settings($p); $byId = array_column($rows, null, 'id');
+            foreach ($ids as $id) $flags[$id]['repro'] = $this->reproState($p, $id, ['species' => $byId[$id]['species'], 'sex' => $byId[$id]['sex'], 'birth' => $byId[$id]['birth']], false, $evs[$id] ?? [], $set)['label'] ?? '';
         }
         foreach ($rows as &$r) { $r['flags'] = $flags[$r['id']] ?? []; $r['speciesLabel'] = self::SPECIES[$r['species']] ?? $r['species']; }
-        $groups = array_column($this->all('SELECT DISTINCT a.grp FROM lv_animal a JOIN lv_farm f ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE a.partner_id=? AND a.grp<>\'\''.$w.' ORDER BY a.grp', [$p, ...($branch === null ? [] : [$branch])]), 'grp');
+        $groups = array_column($this->all('SELECT DISTINCT a.grp FROM lv_animal a JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE a.partner_id=? AND a.grp<>\'\''.$w.' ORDER BY a.grp', [$p, ...($branch === null ? [] : [$branch])]), 'grp');
         return ['animals' => $rows, 'total' => $total, 'groups' => $groups];
     }
 
     /** Üreme durumu, olaylardan hesaplanır (sağlık ve üretimden bağımsız). */
-    public function reproState(string $p, string $animal, ?array $animalRow = null, bool $locked = false): array
+    private const REPRO_KINDS = "'heat','insemination','pregcheck','calving','abort','dryoff','sync_in','sync_out'";
+
+    /** Çok hayvanın üreme olayları tek sorguda (pano ve listelerde hayvan başına sorgu yerine). */
+    public function reproEventsMany(string $p, array $ids): array
+    {
+        $out = [];
+        foreach (array_chunk(array_values(array_unique(array_map('strval', $ids))), 500) as $ch) {
+            $in = implode(',', array_fill(0, count($ch), '?'));
+            foreach ($this->all("SELECT animal_id,kind,at,data FROM lv_event WHERE partner_id=? AND animal_id IN ($in) AND voided=0 AND kind IN (".self::REPRO_KINDS.") ORDER BY at", [$p, ...$ch]) as $r) $out[$r['animal_id']][] = $r;
+        }
+        return $out;
+    }
+
+    /** $events/$settings verilirse (toplu okuma) yeniden sorgulanmaz; hesap aynıdır. */
+    public function reproState(string $p, string $animal, ?array $animalRow = null, bool $locked = false, ?array $events = null, ?array $settings = null): array
     {
         // $locked: yazma kontrolünde kilitli okuma; eşzamanlı işlemde eski anlık görüntü yerine son kayıt görülür.
-        $ev = $this->all("SELECT kind,at,data FROM lv_event WHERE partner_id=? AND animal_id=? AND voided=0 AND kind IN ('heat','insemination','pregcheck','calving','abort','dryoff','sync_in','sync_out') ORDER BY at".($locked ? ' LOCK IN SHARE MODE' : ''), [$p, $animal]);
+        $ev = ($events !== null && !$locked) ? $events : $this->all("SELECT kind,at,data FROM lv_event WHERE partner_id=? AND animal_id=? AND voided=0 AND kind IN (".self::REPRO_KINDS.") ORDER BY at".($locked ? ' LOCK IN SHARE MODE' : ''), [$p, $animal]);
         $animalRow ??= $this->one('SELECT species,sex,birth FROM lv_animal WHERE partner_id=? AND id=?', [$p, $animal]);
         $sp = $animalRow['species'] ?? 'sigir';
-        $set = $this->settings($p)[$sp] ?? self::DEFAULTS['sigir'];
+        $set = ($settings ?? $this->settings($p))[$sp] ?? self::DEFAULTS['sigir'];
         $st = ['state' => 'bos', 'label' => '', 'lastCalving' => null, 'lastInsem' => null, 'pregnant' => false, 'expected' => null, 'dry' => false, 'insemCount' => 0, 'dim' => null, 'pregCheckDue' => null, 'dryOffDue' => null, 'nextHeat' => null, 'sync' => null, 'heatWindow' => null];
         if (($animalRow['sex'] ?? 'D') !== 'D') return ['state' => 'erkek', 'label' => ''] + $st;
         foreach ($ev as $e) {
@@ -612,29 +651,34 @@ final class Livestock
         $now = self::now();
         $today = substr($now, 0, 10);
         $farmCount = (int)$this->one("SELECT COUNT(*) n FROM lv_farm f WHERE f.partner_id=? AND f.archived=0$w", [$p, ...$bargs])['n'];
-        $animalCounts = $this->all("SELECT a.species, COUNT(*) n FROM lv_animal a JOIN lv_farm f ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE a.partner_id=? AND a.status='aktif'$w GROUP BY a.species", [$p, ...$bargs]);
-        $open = $this->all("SELECT c.id,c.opened,c.complaint,c.dx_pre,c.dx_final,c.status,c.triage,c.sys,a.id animal_id,a.tag,a.name,f.name farm FROM lv_case c JOIN lv_animal a ON a.partner_id=c.partner_id AND a.id=c.animal_id JOIN lv_farm f ON f.partner_id=c.partner_id AND f.id=c.farm_id WHERE c.partner_id=? AND c.status<>'kapandi'$w ORDER BY c.triage='acil' DESC, c.opened DESC LIMIT 60", [$p, ...$bargs]);
+        $animalCounts = $this->all("SELECT a.species, COUNT(*) n FROM lv_animal a JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE a.partner_id=? AND a.status='aktif'$w GROUP BY a.species", [$p, ...$bargs]);
+        $open = $this->all("SELECT c.id,c.opened,c.complaint,c.dx_pre,c.dx_final,c.status,c.triage,c.sys,a.id animal_id,a.tag,a.name,f.name farm FROM lv_case c JOIN lv_animal a ON a.partner_id=c.partner_id AND a.id=c.animal_id JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=c.partner_id AND f.id=c.farm_id WHERE c.partner_id=? AND c.status<>'kapandi'$w ORDER BY c.triage='acil' DESC, c.opened DESC LIMIT 60", [$p, ...$bargs]);
         // Aktif arınma: süresi bilinmeyen veya bitişi gelecekte olan uygulamalar.
-        $wdIds = $this->all("SELECT DISTINCT d.animal_id FROM lv_admin d JOIN lv_farm f ON f.partner_id=d.partner_id AND f.id=d.farm_id WHERE d.partner_id=? AND d.voided=0 AND d.skipped=0 AND (d.milk_h IS NULL OR d.meat_h IS NULL OR d.milk_until>? OR d.meat_until>?)$w LIMIT 400", [$p, $now, $now, ...$bargs]);
+        $wdIds = $this->all("SELECT DISTINCT d.animal_id FROM lv_admin d JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=d.partner_id AND f.id=d.farm_id WHERE d.partner_id=? AND d.voided=0 AND d.skipped=0 AND (d.milk_h IS NULL OR d.meat_h IS NULL OR d.milk_until>? OR d.meat_until>?)$w LIMIT 400", [$p, $now, $now, ...$bargs]);
         $withdrawals = [];
-        foreach ($wdIds as $r) {
-            $wd = $this->withdrawal($p, $r['animal_id'], $now);
-            if (!$wd['milk']['active'] && !$wd['meat']['active']) continue;
-            $an = $this->one('SELECT a.id,a.tag,a.name,a.sex,f.name farm FROM lv_animal a JOIN lv_farm f ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE a.partner_id=? AND a.id=?', [$p, $r['animal_id']]);
-            $withdrawals[] = $an + ['wd' => $wd];
-        }
+        $wdAll = $this->withdrawalMany($p, array_column($wdIds, 'animal_id'), $now);
+        $wdAct = array_keys(array_filter($wdAll, static fn($wd) => $wd['milk']['active'] || $wd['meat']['active']));
+        $anInfo = [];
+        foreach (array_chunk($wdAct, 500) as $ch) foreach ($this->all('SELECT a.id,a.tag,a.name,a.sex,f.name farm FROM lv_animal a JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE a.partner_id=? AND a.id IN ('.implode(',', array_fill(0, count($ch), '?')).')', [$p, ...$ch]) as $r) $anInfo[$r['id']] = $r;
+        foreach ($wdIds as $r) if (isset($anInfo[$r['animal_id']])) $withdrawals[] = $anInfo[$r['animal_id']] + ['wd' => $wdAll[$r['animal_id']]];
         // Geciken / bugünkü dozlar.
-        $plans = $this->all("SELECT pl.*, a.tag, a.name, f.name farm FROM lv_plan pl JOIN lv_animal a ON a.partner_id=pl.partner_id AND a.id=pl.animal_id JOIN lv_farm f ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE pl.partner_id=? AND pl.status='onayli' AND pl.starts<=?$w", [$p, $today.' 23:59:59', ...$bargs]);
+        $plans = $this->all("SELECT pl.*, a.tag, a.name, f.name farm FROM lv_plan pl JOIN lv_animal a ON a.partner_id=pl.partner_id AND a.id=pl.animal_id JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE pl.partner_id=? AND pl.status='onayli' AND pl.starts<=?$w", [$p, $today.' 23:59:59', ...$bargs]);
         $doses = [];
+        // Plan başına doz sayısı tek gruplu sorguyla (N+1 yerine).
+        $given = [];
+        foreach (array_chunk(array_column($plans, 'id'), 500) as $ch) {
+            $in = implode(',', array_fill(0, count($ch), '?'));
+            foreach ($this->all("SELECT plan_id, COUNT(*) n FROM lv_admin WHERE partner_id=? AND voided=0 AND plan_id IN ($in) GROUP BY plan_id", [$p, ...$ch]) as $r) $given[$r['plan_id']] = (int)$r['n'];
+        }
         foreach ($plans as $pl) {
-            $n = (int)$this->one('SELECT COUNT(*) n FROM lv_admin WHERE partner_id=? AND plan_id=? AND voided=0', [$p, $pl['id']])['n'];
+            $n = $given[$pl['id']] ?? 0;
             if ($n >= (int)$pl['doses']) continue;
             $t = (new \DateTimeImmutable($pl['starts']))->modify('+'.($n * (int)$pl['every_h']).' hours')->format('Y-m-d H:i:s');
             if ($t > $today.' 23:59:59') continue;
             $doses[] = ['plan' => $pl['id'], 'animal' => $pl['animal_id'], 'tag' => $pl['tag'], 'name' => $pl['name'], 'farm' => $pl['farm'], 'product' => $pl['product_name'], 'dose' => $pl['dose'], 'n' => $n + 1, 'of' => (int)$pl['doses'], 'at' => $t, 'late' => $t < $now];
         }
-        $labs = $this->all("SELECT l.id,l.test,l.sample,l.taken,l.status,a.id animal_id,a.tag FROM lv_lab l JOIN lv_animal a ON a.partner_id=l.partner_id AND a.id=l.animal_id JOIN lv_farm f ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE l.partner_id=? AND l.status IN ('bekliyor','karantina')$w ORDER BY l.taken LIMIT 50", [$p, ...$bargs]);
-        $visits = $this->all("SELECT v.*, f.name farm, f.address FROM lv_visit v JOIN lv_farm f ON f.partner_id=v.partner_id AND f.id=v.farm_id WHERE v.partner_id=? AND v.day=?$w ORDER BY v.tm", [$p, $today, ...$bargs]);
+        $labs = $this->all("SELECT l.id,l.test,l.sample,l.taken,l.status,a.id animal_id,a.tag FROM lv_lab l JOIN lv_animal a ON a.partner_id=l.partner_id AND a.id=l.animal_id JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE l.partner_id=? AND l.status IN ('bekliyor','karantina')$w ORDER BY l.taken LIMIT 50", [$p, ...$bargs]);
+        $visits = $this->all("SELECT v.*, f.name farm, f.address FROM lv_visit v JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=v.partner_id AND f.id=v.farm_id WHERE v.partner_id=? AND v.day=?$w ORDER BY v.tm", [$p, $today, ...$bargs]);
         $board = $this->reproBoard($p, $a, $branch);
         $post = array_values(array_filter($board['rows'], static fn($r) => $r['dim'] !== null && $r['dim'] <= 21 && $r['state'] !== 'erkek'));
         $reviews = $this->reviews($p, $branch);
@@ -646,8 +690,12 @@ final class Livestock
         if ($spDue) $alerts[] = ['level' => 'warn', 'text' => $spDue.' hayvanda sünger / CIDR çıkarma günü geldi veya geçti.', 'source' => 'Senkronizasyon kayıtları'];
         $unknownWd = count(array_filter($withdrawals, static fn($x) => $x['wd']['milk']['unknown'] || $x['wd']['meat']['unknown']));
         if ($unknownWd) $alerts[] = ['level' => 'danger', 'text' => $unknownWd.' hayvanda arınma süresi bilinmiyor; doğrulanana kadar kısıt sürer.', 'source' => 'Ürün arınma kuralı eksik'];
+        // Veri akışı kesintisi: düzenli gelen ölçüm (tank sütü, bireysel süt kaydı) 2 günden uzun süredir gelmiyorsa uyarı verilir;
+        // gelmeyen ölçüm "sorun yok" sayılmaz. Düzenli akış = son 30 günde en az 5 farklı günde kayıt.
+        foreach ($this->feedGaps($p, $branch, $now) as $g)
+            $alerts[] = ['level' => 'warn', 'text' => $g['farm'].': '.$g['label'].' verisi gelmiyor (son kayıt '.$g['last'].'). Eksik ölçüm sağlıklı / sorunsuz sayılmaz.', 'source' => 'Veri akışı denetimi', 'feed' => $g];
         // Kümelenme: son 7 günde aynı işletme + aynı sistemde 3 veya daha fazla yeni vaka "inceleme gerekli" uyarısı üretir (kesin tanı değildir).
-        foreach ($this->all("SELECT c.farm_id, f.name, c.sys, COUNT(*) n FROM lv_case c JOIN lv_farm f ON f.partner_id=c.partner_id AND f.id=c.farm_id WHERE c.partner_id=? AND c.opened>=DATE_SUB(?, INTERVAL 7 DAY)$w GROUP BY c.farm_id, f.name, c.sys HAVING n>=3", [$p, $now, ...$bargs]) as $c) {
+        foreach ($this->all("SELECT c.farm_id, f.name, c.sys, COUNT(*) n FROM lv_case c JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=c.partner_id AND f.id=c.farm_id WHERE c.partner_id=? AND c.opened>=DATE_SUB(?, INTERVAL 7 DAY)$w GROUP BY c.farm_id, f.name, c.sys HAVING n>=3", [$p, $now, ...$bargs]) as $c) {
             $alerts[] = ['level' => 'warn', 'text' => $c['name'].': son 7 günde '.$c['n'].' yeni '.(self::SYSTEMS[$c['sys']] ?? $c['sys']).' vakası. İnceleme gerekli (kesin salgın tanısı değildir).', 'source' => 'Vaka kümelenmesi'];
         }
         return ['farms' => $farmCount, 'animals' => $animalCounts, 'openCases' => $open, 'withdrawals' => $withdrawals, 'doses' => $doses, 'labs' => $labs, 'visits' => $visits,
@@ -658,12 +706,13 @@ final class Livestock
     public function reproBoard(string $p, array $a, ?string $branch): array
     {
         [$w, $bargs] = $this->branchSql($branch);
-        $rows = $this->all("SELECT a.id,a.tag,a.name,a.species,a.sex,a.birth,a.grp,f.name farm FROM lv_animal a JOIN lv_farm f ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE a.partner_id=? AND a.status='aktif' AND a.sex='D'$w AND EXISTS (SELECT 1 FROM lv_event e WHERE e.partner_id=a.partner_id AND e.animal_id=a.id AND e.voided=0 AND e.kind IN ('calving','insemination','pregcheck','heat','dryoff','sync_in','sync_out')) LIMIT 3000", [$p, ...$bargs]);
+        $rows = $this->all("SELECT a.id,a.tag,a.name,a.species,a.sex,a.birth,a.grp,f.name farm FROM lv_animal a JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE a.partner_id=? AND a.status='aktif' AND a.sex='D'$w AND EXISTS (SELECT 1 FROM lv_event e WHERE e.partner_id=a.partner_id AND e.animal_id=a.id AND e.voided=0 AND e.kind IN ('calving','insemination','pregcheck','heat','dryoff','sync_in','sync_out')) LIMIT 3000", [$p, ...$bargs]);
         $today = (new \DateTimeImmutable('today', new \DateTimeZone(self::TZ)))->format('Y-m-d');
         $in21 = (new \DateTimeImmutable('+21 days', new \DateTimeZone(self::TZ)))->format('Y-m-d');
         $out = []; $calving = []; $preg = []; $dry = []; $sync = [];
+        $evs = $this->reproEventsMany($p, array_column($rows, 'id')); $set = $this->settings($p);
         foreach ($rows as $r) {
-            $st = $this->reproState($p, $r['id'], $r);
+            $st = $this->reproState($p, $r['id'], $r, false, $evs[$r['id']] ?? [], $set);
             $row = $r + $st;
             $out[] = $row;
             if ($st['expected'] && $st['expected'] <= $in21) $calving[] = $row;
@@ -679,7 +728,7 @@ final class Livestock
     private function batches(string $p, array $a, ?string $branch): array
     {
         [$w, $bargs] = $this->branchSql($branch);
-        $rows = $this->all("SELECT b.id,b.title,b.product_name,b.dose,b.status,b.created_at,b.farm_id,f.name farm, (SELECT COUNT(*) FROM lv_admin d WHERE d.partner_id=b.partner_id AND d.batch_id=b.id AND d.voided=0 AND d.skipped=0) applied, JSON_LENGTH(b.snapshot) candidates FROM lv_batch b JOIN lv_farm f ON f.partner_id=b.partner_id AND f.id=b.farm_id WHERE b.partner_id=?$w ORDER BY b.created_at DESC LIMIT 200", [$p, ...$bargs]);
+        $rows = $this->all("SELECT b.id,b.title,b.product_name,b.dose,b.status,b.created_at,b.farm_id,f.name farm, (SELECT COUNT(*) FROM lv_admin d WHERE d.partner_id=b.partner_id AND d.batch_id=b.id AND d.voided=0 AND d.skipped=0) applied, JSON_LENGTH(b.snapshot) candidates FROM lv_batch b JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=b.partner_id AND f.id=b.farm_id WHERE b.partner_id=?$w ORDER BY b.created_at DESC LIMIT 200", [$p, ...$bargs]);
         return $rows;
     }
 
@@ -702,14 +751,14 @@ final class Livestock
         [$w, $bargs] = $this->branchSql($branch);
         if (!preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $from)) $from = (new \DateTimeImmutable('-7 days'))->format('Y-m-d');
         if (!preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $to)) $to = (new \DateTimeImmutable('+30 days'))->format('Y-m-d');
-        return $this->all("SELECT v.*, f.name farm, f.address, f.lat, f.lng, f.phone FROM lv_visit v JOIN lv_farm f ON f.partner_id=v.partner_id AND f.id=v.farm_id WHERE v.partner_id=? AND v.day BETWEEN ? AND ?$w ORDER BY v.day, v.tm", [$p, $from, $to, ...$bargs]);
+        return $this->all("SELECT v.*, f.name farm, f.address, f.lat, f.lng, f.phone FROM lv_visit v JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=v.partner_id AND f.id=v.farm_id WHERE v.partner_id=? AND v.day BETWEEN ? AND ?$w ORDER BY v.day, v.tm", [$p, $from, $to, ...$bargs]);
     }
 
     private function labs(string $p, ?string $branch, string $status): array
     {
         [$w, $bargs] = $this->branchSql($branch);
         $s = in_array($status, ['bekliyor', 'karantina', 'dogrulandi'], true) ? ' AND l.status=?' : '';
-        $rows = $this->all("SELECT l.*, a.tag, a.name, f.name farm FROM lv_lab l JOIN lv_animal a ON a.partner_id=l.partner_id AND a.id=l.animal_id JOIN lv_farm f ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE l.partner_id=?$w$s ORDER BY l.taken DESC LIMIT 300", [$p, ...$bargs, ...($s ? [$status] : [])]);
+        $rows = $this->all("SELECT l.*, a.tag, a.name, f.name farm FROM lv_lab l JOIN lv_animal a ON a.partner_id=l.partner_id AND a.id=l.animal_id JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE l.partner_id=?$w$s ORDER BY l.taken DESC LIMIT 300", [$p, ...$bargs, ...($s ? [$status] : [])]);
         foreach ($rows as &$r) $r['result'] = json_decode((string)$r['result'], true) ?: [];
         return $rows;
     }
@@ -717,13 +766,13 @@ final class Livestock
     private function reviews(string $p, ?string $branch): array
     {
         [$w, $bargs] = $this->branchSql($branch);
-        return $this->all("SELECT d.id,d.animal_id,d.product_name,d.at,d.review_note,d.author,d.device,a.tag FROM lv_admin d JOIN lv_animal a ON a.partner_id=d.partner_id AND a.id=d.animal_id JOIN lv_farm f ON f.partner_id=d.partner_id AND f.id=d.farm_id WHERE d.partner_id=? AND d.review=1$w ORDER BY d.at DESC LIMIT 200", [$p, ...$bargs]);
+        return $this->all("SELECT d.id,d.animal_id,d.product_name,d.at,d.review_note,d.author,d.device,a.tag FROM lv_admin d JOIN lv_animal a ON a.partner_id=d.partner_id AND a.id=d.animal_id JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=d.partner_id AND f.id=d.farm_id WHERE d.partner_id=? AND d.review=1$w ORDER BY d.at DESC LIMIT 200", [$p, ...$bargs]);
     }
 
     private function recallList(string $p, array $a, string $lot): array
     {
         if ($lot === '') throw new RuntimeException('Parti seçin.', 422);
-        $rows = $this->all('SELECT d.animal_id,d.at,d.product_name,d.lot_serial,d.qty,a.tag,a.name,f.name farm,f.id farm_id FROM lv_admin d JOIN lv_animal a ON a.partner_id=d.partner_id AND a.id=d.animal_id JOIN lv_farm f ON f.partner_id=d.partner_id AND f.id=d.farm_id WHERE d.partner_id=? AND d.lot_id=? AND d.voided=0 AND d.skipped=0 ORDER BY f.name, a.tag', [$p, $lot]);
+        $rows = $this->all('SELECT d.animal_id,d.at,d.product_name,d.lot_serial,d.qty,a.tag,a.name,f.name farm,f.id farm_id FROM lv_admin d JOIN lv_animal a ON a.partner_id=d.partner_id AND a.id=d.animal_id JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=d.partner_id AND f.id=d.farm_id WHERE d.partner_id=? AND d.lot_id=? AND d.voided=0 AND d.skipped=0 ORDER BY f.name, a.tag', [$p, $lot]);
         if (($a['role'] ?? '') !== 'dealer') $rows = array_values(array_filter($rows, fn($r) => $this->one('SELECT branch FROM lv_farm WHERE partner_id=? AND id=?', [$p, $r['farm_id']])['branch'] === (string)$a['branch_id']));
         return ['lot' => $lot, 'recall' => $this->one('SELECT * FROM lv_recall WHERE partner_id=? AND lot_id=?', [$p, $lot]), 'animals' => $rows];
     }
@@ -741,19 +790,20 @@ final class Livestock
         if ($farm !== '') { $this->farm($p, $a, $farm); $fw = ' AND f.id=?'; $fargs = [$farm]; }
         $F = $from.' 00:00:00'; $T = $to.' 23:59:59';
         $days = max(1, (int)(new \DateTimeImmutable($from))->diff(new \DateTimeImmutable($to))->days + 1);
-        $base = "FROM lv_animal a JOIN lv_farm f ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE a.partner_id=?$w$fw";
+        $base = "FROM lv_animal a JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE a.partner_id=?$w$fw";
         $args = [$p, ...$bargs, ...$fargs];
         // Risk altındaki hayvan-gün: dönem içinde aktif olduğu günler (giriş/çıkış tarihleriyle sınırlı).
         $atRisk = (float)($this->one("SELECT COALESCE(SUM(GREATEST(0, DATEDIFF(LEAST(?, COALESCE(DATE(a.status_at), ?)), GREATEST(?, COALESCE(a.arrived, a.birth, DATE(a.created_at)))) + 1)),0) d $base AND (a.status='aktif' OR a.status_at>=?)", [$to, $to, $from, ...$args, $F])['d'] ?? 0);
         $population = (int)$this->one("SELECT COUNT(*) n $base AND a.status='aktif'", $args)['n'];
-        $newCases = $this->all("SELECT c.sys, COUNT(*) n FROM lv_case c JOIN lv_animal a ON a.partner_id=c.partner_id AND a.id=c.animal_id JOIN lv_farm f ON f.partner_id=c.partner_id AND f.id=c.farm_id WHERE c.partner_id=? AND c.opened BETWEEN ? AND ?$w$fw GROUP BY c.sys", [$p, $F, $T, ...$bargs, ...$fargs]);
-        $activeNow = (int)$this->one("SELECT COUNT(DISTINCT c.animal_id) n FROM lv_case c JOIN lv_animal a ON a.partner_id=c.partner_id AND a.id=c.animal_id JOIN lv_farm f ON f.partner_id=c.partner_id AND f.id=c.farm_id WHERE c.partner_id=? AND c.status<>'kapandi' AND a.status='aktif'$w$fw", [$p, ...$bargs, ...$fargs])['n'];
-        $relapse = (int)$this->one("SELECT COUNT(*) n FROM lv_case c JOIN lv_farm f ON f.partner_id=c.partner_id AND f.id=c.farm_id WHERE c.partner_id=? AND c.relapse_of IS NOT NULL AND c.opened BETWEEN ? AND ?$w$fw", [$p, $F, $T, ...$bargs, ...$fargs])['n'];
+        $newCases = $this->all("SELECT c.sys, COUNT(*) n FROM lv_case c JOIN lv_animal a ON a.partner_id=c.partner_id AND a.id=c.animal_id JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=c.partner_id AND f.id=c.farm_id WHERE c.partner_id=? AND c.opened BETWEEN ? AND ?$w$fw GROUP BY c.sys", [$p, $F, $T, ...$bargs, ...$fargs]);
+        $activeNow = (int)$this->one("SELECT COUNT(DISTINCT c.animal_id) n FROM lv_case c JOIN lv_animal a ON a.partner_id=c.partner_id AND a.id=c.animal_id JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=c.partner_id AND f.id=c.farm_id WHERE c.partner_id=? AND c.status<>'kapandi' AND a.status='aktif'$w$fw", [$p, ...$bargs, ...$fargs])['n'];
+        $relapse = (int)$this->one("SELECT COUNT(*) n FROM lv_case c JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=c.partner_id AND f.id=c.farm_id WHERE c.partner_id=? AND c.relapse_of IS NOT NULL AND c.opened BETWEEN ? AND ?$w$fw", [$p, $F, $T, ...$bargs, ...$fargs])['n'];
         // Tedavi uyumu = dönemde zamanı gelen planlı dozlardan uygulanan veya gerekçeyle atlanan.
-        $plans = $this->all("SELECT pl.id,pl.starts,pl.doses,pl.every_h FROM lv_plan pl JOIN lv_animal a ON a.partner_id=pl.partner_id AND a.id=pl.animal_id JOIN lv_farm f ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE pl.partner_id=? AND pl.status='onayli' AND pl.starts<=?$w$fw", [$p, $T, ...$bargs, ...$fargs]);
-        $dueN = 0; $doneN = 0;
+        $plans = $this->all("SELECT pl.id,pl.starts,pl.doses,pl.every_h FROM lv_plan pl JOIN lv_animal a ON a.partner_id=pl.partner_id AND a.id=pl.animal_id JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE pl.partner_id=? AND pl.status='onayli' AND pl.starts<=?$w$fw", [$p, $T, ...$bargs, ...$fargs]);
+        $dueN = 0; $doneN = 0; $givenBy = [];
+        foreach (array_chunk(array_column($plans, 'id'), 500) as $ch) foreach ($this->all('SELECT plan_id, COUNT(*) n FROM lv_admin WHERE partner_id=? AND voided=0 AND plan_id IN ('.implode(',', array_fill(0, count($ch), '?')).') GROUP BY plan_id', [$p, ...$ch]) as $g) $givenBy[$g['plan_id']] = (int)$g['n'];
         foreach ($plans as $pl) {
-            $given = (int)$this->one('SELECT COUNT(*) n FROM lv_admin WHERE partner_id=? AND plan_id=? AND voided=0', [$p, $pl['id']])['n'];
+            $given = $givenBy[$pl['id']] ?? 0;
             for ($i = 0; $i < (int)$pl['doses']; $i++) {
                 $t = (new \DateTimeImmutable($pl['starts']))->modify('+'.($i * (int)$pl['every_h']).' hours')->format('Y-m-d H:i:s');
                 if ($t < $F || $t > min($T, self::now())) continue;
@@ -761,18 +811,18 @@ final class Livestock
             }
         }
         $deaths = $this->all("SELECT a.status, COUNT(*) n $base AND a.status IN ('oldu','kesim','satildi') AND a.status_at BETWEEN ? AND ? GROUP BY a.status", [...$args, $F, $T]);
-        $ev = fn(string $kind) => (int)$this->one("SELECT COUNT(*) n FROM lv_event e JOIN lv_farm f ON f.partner_id=e.partner_id AND f.id=e.farm_id WHERE e.partner_id=? AND e.kind=? AND e.voided=0 AND e.at BETWEEN ? AND ?$w$fw", [$p, $kind, $F, $T, ...$bargs, ...$fargs])['n'];
-        $mastitisQ = (int)$this->one("SELECT COUNT(*) n FROM lv_event e JOIN lv_farm f ON f.partner_id=e.partner_id AND f.id=e.farm_id WHERE e.partner_id=? AND e.kind='mastitis' AND e.voided=0 AND e.at BETWEEN ? AND ? AND JSON_EXTRACT(e.data,'$.clinical')=true$w$fw", [$p, $F, $T, ...$bargs, ...$fargs])['n'];
-        $lactating = (int)$this->one("SELECT COUNT(DISTINCT e.animal_id) n FROM lv_event e JOIN lv_farm f ON f.partner_id=e.partner_id AND f.id=e.farm_id WHERE e.partner_id=? AND e.kind='milk' AND e.voided=0 AND e.at BETWEEN ? AND ?$w$fw", [$p, $F, $T, ...$bargs, ...$fargs])['n'];
-        $pregchecks = $this->all("SELECT JSON_UNQUOTE(JSON_EXTRACT(e.data,'$.result')) r, COUNT(*) n FROM lv_event e JOIN lv_farm f ON f.partner_id=e.partner_id AND f.id=e.farm_id WHERE e.partner_id=? AND e.kind='pregcheck' AND e.voided=0 AND e.at BETWEEN ? AND ?$w$fw GROUP BY r", [$p, $F, $T, ...$bargs, ...$fargs]);
-        $calves = $this->one("SELECT COUNT(*) n, SUM(JSON_EXTRACT(e.data,'$.alive')) alive, SUM(JSON_LENGTH(e.data,'$.calves')) born FROM lv_event e JOIN lv_farm f ON f.partner_id=e.partner_id AND f.id=e.farm_id WHERE e.partner_id=? AND e.kind='calving' AND e.voided=0 AND e.at BETWEEN ? AND ?$w$fw", [$p, $F, $T, ...$bargs, ...$fargs]);
-        $milk = $this->one("SELECT COUNT(*) n, SUM(e.num) l, SUM(CASE WHEN JSON_EXTRACT(e.data,'$.discard')=true THEN e.num ELSE 0 END) discarded, SUM(CASE WHEN JSON_EXTRACT(e.data,'$.source')='tahmini' THEN 1 ELSE 0 END) est FROM lv_event e JOIN lv_farm f ON f.partner_id=e.partner_id AND f.id=e.farm_id WHERE e.partner_id=? AND e.kind='milk' AND e.voided=0 AND e.at BETWEEN ? AND ?$w$fw", [$p, $F, $T, ...$bargs, ...$fargs]);
-        $tank = $this->one("SELECT COUNT(*) n, SUM(t.liters) l FROM lv_tank t JOIN lv_farm f ON f.partner_id=t.partner_id AND f.id=t.farm_id WHERE t.partner_id=? AND t.day BETWEEN ? AND ?$w$fw", [$p, $from, $to, ...$bargs, ...$fargs]);
+        $ev = fn(string $kind) => (int)$this->one("SELECT COUNT(*) n FROM lv_event e JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=e.partner_id AND f.id=e.farm_id WHERE e.partner_id=? AND e.kind=? AND e.voided=0 AND e.at BETWEEN ? AND ?$w$fw", [$p, $kind, $F, $T, ...$bargs, ...$fargs])['n'];
+        $mastitisQ = (int)$this->one("SELECT COUNT(*) n FROM lv_event e JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=e.partner_id AND f.id=e.farm_id WHERE e.partner_id=? AND e.kind='mastitis' AND e.voided=0 AND e.at BETWEEN ? AND ? AND JSON_EXTRACT(e.data,'$.clinical')=true$w$fw", [$p, $F, $T, ...$bargs, ...$fargs])['n'];
+        $lactating = (int)$this->one("SELECT COUNT(DISTINCT e.animal_id) n FROM lv_event e JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=e.partner_id AND f.id=e.farm_id WHERE e.partner_id=? AND e.kind='milk' AND e.voided=0 AND e.at BETWEEN ? AND ?$w$fw", [$p, $F, $T, ...$bargs, ...$fargs])['n'];
+        $pregchecks = $this->all("SELECT JSON_UNQUOTE(JSON_EXTRACT(e.data,'$.result')) r, COUNT(*) n FROM lv_event e JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=e.partner_id AND f.id=e.farm_id WHERE e.partner_id=? AND e.kind='pregcheck' AND e.voided=0 AND e.at BETWEEN ? AND ?$w$fw GROUP BY r", [$p, $F, $T, ...$bargs, ...$fargs]);
+        $calves = $this->one("SELECT COUNT(*) n, SUM(JSON_EXTRACT(e.data,'$.alive')) alive, SUM(JSON_LENGTH(e.data,'$.calves')) born FROM lv_event e JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=e.partner_id AND f.id=e.farm_id WHERE e.partner_id=? AND e.kind='calving' AND e.voided=0 AND e.at BETWEEN ? AND ?$w$fw", [$p, $F, $T, ...$bargs, ...$fargs]);
+        $milk = $this->one("SELECT COUNT(*) n, SUM(e.num) l, SUM(CASE WHEN JSON_EXTRACT(e.data,'$.discard')=true THEN e.num ELSE 0 END) discarded, SUM(CASE WHEN JSON_EXTRACT(e.data,'$.source')='tahmini' THEN 1 ELSE 0 END) est FROM lv_event e JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=e.partner_id AND f.id=e.farm_id WHERE e.partner_id=? AND e.kind='milk' AND e.voided=0 AND e.at BETWEEN ? AND ?$w$fw", [$p, $F, $T, ...$bargs, ...$fargs]);
+        $tank = $this->one("SELECT COUNT(*) n, SUM(t.liters) l FROM lv_tank t JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=t.partner_id AND f.id=t.farm_id WHERE t.partner_id=? AND t.day BETWEEN ? AND ?$w$fw", [$p, $from, $to, ...$bargs, ...$fargs]);
         // Eksik veri: aktif hayvanlardan doğum tarihi veya küpesi olmayan ve dönemde hiç kaydı olmayan.
         $noBirth = (int)$this->one("SELECT COUNT(*) n $base AND a.status='aktif' AND a.birth IS NULL", $args)['n'];
         $noTag = (int)$this->one("SELECT COUNT(*) n $base AND a.status='aktif' AND a.tag IS NULL", $args)['n'];
         $hoof = $ev('hoof'); $weights = $ev('weight');
-        $cost = $this->one("SELECT COUNT(*) n, SUM(d.qty) q FROM lv_admin d JOIN lv_farm f ON f.partner_id=d.partner_id AND f.id=d.farm_id WHERE d.partner_id=? AND d.voided=0 AND d.skipped=0 AND d.at BETWEEN ? AND ?$w$fw", [$p, $F, $T, ...$bargs, ...$fargs]);
+        $cost = $this->one("SELECT COUNT(*) n, SUM(d.qty) q FROM lv_admin d JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=d.partner_id AND f.id=d.farm_id WHERE d.partner_id=? AND d.voided=0 AND d.skipped=0 AND d.at BETWEEN ? AND ?$w$fw", [$p, $F, $T, ...$bargs, ...$fargs]);
         $nc = array_sum(array_map(static fn($r) => (int)$r['n'], $newCases));
         $pct = static fn($n, $d) => $d > 0 ? round($n * 100 / $d, 1) : null;
         return [
@@ -794,6 +844,21 @@ final class Livestock
         ];
     }
 
+    /** Düzenli gelen ölçüm akışlarından kesilenleri döndürür (işletme başına tank sütü ve bireysel süt kaydı). */
+    public function feedGaps(string $p, ?string $branch, string $now): array
+    {
+        [$w, $bargs] = $this->branchSql($branch);
+        $out = [];
+        $sources = [
+            ['Tank sütü', "SELECT t.farm_id, f.name, MAX(t.day) last, COUNT(DISTINCT t.day) days FROM lv_tank t JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=t.partner_id AND f.id=t.farm_id WHERE t.partner_id=? AND f.archived=0 AND t.day>=DATE_SUB(?, INTERVAL 30 DAY)$w GROUP BY t.farm_id, f.name"],
+            ['Süt kaydı', "SELECT e.farm_id, f.name, DATE(MAX(e.at)) last, COUNT(DISTINCT DATE(e.at)) days FROM lv_event e JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=e.partner_id AND f.id=e.farm_id WHERE e.partner_id=? AND e.kind='milk' AND e.voided=0 AND f.archived=0 AND e.at>=DATE_SUB(?, INTERVAL 30 DAY)$w GROUP BY e.farm_id, f.name"],
+        ];
+        $limit = (new \DateTimeImmutable(substr($now, 0, 10)))->modify('-2 days')->format('Y-m-d');
+        foreach ($sources as [$label, $sql]) foreach ($this->all($sql, [$p, $now, ...$bargs]) as $r)
+            if ((int)$r['days'] >= 5 && (string)$r['last'] < $limit) $out[] = ['farmId' => $r['farm_id'], 'farm' => $r['name'], 'label' => $label, 'last' => (string)$r['last'], 'days' => (int)$r['days']];
+        return $out;
+    }
+
     /** Veri sahibi kendi kayıtlarını dışa aktarır (CSV/JSON için ham satırlar). */
     private function export(string $p, array $a, ?string $branch, string $farm): array
     {
@@ -803,15 +868,74 @@ final class Livestock
         $sets = [];
         $sets['farms'] = $this->all("SELECT f.* FROM lv_farm f WHERE f.partner_id=?$w$fw", [$p, ...$bargs, ...$fargs]);
         foreach (['animals' => 'lv_animal', 'cases' => 'lv_case', 'exams' => 'lv_exam', 'plans' => 'lv_plan', 'applications' => 'lv_admin', 'events' => 'lv_event', 'labs' => 'lv_lab', 'tagHistory' => 'lv_tag_history', 'releases' => 'lv_release'] as $k => $tb) {
-            $sets[$k] = $this->all("SELECT x.* FROM $tb x JOIN lv_animal a ON a.partner_id=x.partner_id AND a.id=".($tb === 'lv_animal' ? 'x.id' : 'x.animal_id')." JOIN lv_farm f ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE x.partner_id=?$w$fw LIMIT 200000", [$p, ...$bargs, ...$fargs]);
+            $sets[$k] = $this->all("SELECT x.* FROM $tb x JOIN lv_animal a ON a.partner_id=x.partner_id AND a.id=".($tb === 'lv_animal' ? 'x.id' : 'x.animal_id')." JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE x.partner_id=?$w$fw LIMIT 200000", [$p, ...$bargs, ...$fargs]);
         }
-        $sets['tank'] = $this->all("SELECT t.* FROM lv_tank t JOIN lv_farm f ON f.partner_id=t.partner_id AND f.id=t.farm_id WHERE t.partner_id=?$w$fw", [$p, ...$bargs, ...$fargs]);
-        $sets['visits'] = $this->all("SELECT v.* FROM lv_visit v JOIN lv_farm f ON f.partner_id=v.partner_id AND f.id=v.farm_id WHERE v.partner_id=?$w$fw", [$p, ...$bargs, ...$fargs]);
+        $sets['batches'] = $this->all("SELECT bt.* FROM lv_batch bt JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=bt.partner_id AND f.id=bt.farm_id WHERE bt.partner_id=?$w$fw", [$p, ...$bargs, ...$fargs]);
+        $sets['tank'] = $this->all("SELECT t.* FROM lv_tank t JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=t.partner_id AND f.id=t.farm_id WHERE t.partner_id=?$w$fw", [$p, ...$bargs, ...$fargs]);
+        $sets['visits'] = $this->all("SELECT v.* FROM lv_visit v JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=v.partner_id AND f.id=v.farm_id WHERE v.partner_id=?$w$fw", [$p, ...$bargs, ...$fargs]);
         foreach ($sets as &$rows) foreach ($rows as &$r) unset($r['partner_id']);
         return ['format' => 'vetzimo-livestock-1', 'exported' => self::now(), 'data' => $sets];
     }
 
     /* ----------------------------------------------------------- yazma */
+
+    /** Geri yükleme sırası: önce işletme, sonra hayvan, sonra hayvana/işletmeye bağlı kayıtlar. */
+    public const RESTORE_SETS = ['farms' => 'lv_farm', 'animals' => 'lv_animal', 'tagHistory' => 'lv_tag_history', 'cases' => 'lv_case', 'exams' => 'lv_exam',
+        'plans' => 'lv_plan', 'batches' => 'lv_batch', 'applications' => 'lv_admin', 'events' => 'lv_event', 'labs' => 'lv_lab', 'releases' => 'lv_release',
+        'tank' => 'lv_tank', 'visits' => 'lv_visit'];
+
+    /**
+     * Dışa aktarılan büyükbaş verisini parça parça geri yükler. Kimlikler aynen korunur, böylece hayvan-işletme, vaka-uygulama,
+     * plan-doz ve toplu işlem bağları bozulmaz. Var olan kayıt üzerine yazılmaz (tekrar yükleme güvenlidir); benzersiz alan
+     * çakışması (ör. başka hayvanda kayıtlı küpe) sessizce yutulmaz, satır numarasıyla raporlanır. Yalnız klinik yöneticisi.
+     */
+    private function dataRestore(string $p, array $a, object $b): array
+    {
+        if (($a['role'] ?? '') !== 'dealer') throw new RuntimeException('Geri yükleme yalnız klinik yöneticisi tarafından yapılabilir.', 403);
+        $set = (string)($b->set ?? '');
+        $tb = self::RESTORE_SETS[$set] ?? null;
+        if ($tb === null) throw new RuntimeException('Geri yükleme bölümü geçersiz.', 422);
+        $rows = $b->rows ?? null;
+        if (!is_array($rows) || count($rows) > 1000) throw new RuntimeException('Geri yükleme parçası 1–1000 satır olmalı.', 422);
+        $st = $this->db->prepare('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? ORDER BY ORDINAL_POSITION');
+        $st->execute([$tb]);
+        $cols = array_values(array_diff($st->fetchAll(PDO::FETCH_COLUMN), ['partner_id']));
+        $hasId = in_array('id', $cols, true);
+        $added = 0; $existing = 0; $problems = [];
+        foreach ($rows as $i => $r) {
+            $n = $i + 1;
+            if (!is_object($r)) { $problems[] = ['row' => $n, 'msg' => 'Biçim geçersiz.']; continue; }
+            $vals = [];
+            foreach ($cols as $c) {
+                if (!property_exists($r, $c)) continue;
+                $v = $r->$c;
+                if ($v !== null && !is_scalar($v)) { $problems[] = ['row' => $n, 'msg' => 'Alan geçersiz: '.$c]; continue 2; }
+                $vals[$c] = is_bool($v) ? (int)$v : $v;
+            }
+            if ($hasId && !is_string($vals['id'] ?? null)) { $problems[] = ['row' => $n, 'msg' => 'Kimlik yok.']; continue; }
+            // Bağ denetimi: üst kayıt bu klinikte yoksa satır eklenmez (yetim kayıt oluşmaz).
+            if (isset($vals['animal_id']) && !$this->one('SELECT id FROM lv_animal WHERE partner_id=? AND id=?', [$p, (string)$vals['animal_id']])) { $problems[] = ['row' => $n, 'msg' => 'Bağlı hayvan bulunamadı (önce hayvanlar yüklenmeli).']; continue; }
+            if (!isset($vals['animal_id']) && isset($vals['farm_id']) && !$this->one('SELECT id FROM lv_farm WHERE partner_id=? AND id=?', [$p, (string)$vals['farm_id']])) { $problems[] = ['row' => $n, 'msg' => 'Bağlı işletme bulunamadı (önce işletmeler yüklenmeli).']; continue; }
+            if ($tb === 'lv_tag_history') {
+                $dup = $this->one('SELECT animal_id FROM lv_tag_history WHERE partner_id=? AND animal_id=? AND kind=? AND old_value=? AND new_value=? AND at=? LIMIT 1',
+                    [$p, (string)$vals['animal_id'], (string)($vals['kind'] ?? ''), (string)($vals['old_value'] ?? ''), (string)($vals['new_value'] ?? ''), (string)($vals['at'] ?? '')]);
+                if ($dup) { $existing++; continue; }
+            } elseif ($hasId && $this->one("SELECT id FROM $tb WHERE partner_id=? AND id=?", [$p, (string)$vals['id']])) { $existing++; continue; }
+            $vals = ['partner_id' => $p] + $vals;
+            $names = array_keys($vals);
+            try {
+                $this->db->prepare("INSERT INTO $tb(".implode(',', $names).') VALUES ('.implode(',', array_fill(0, count($names), '?')).')')->execute(array_values($vals));
+                $added++;
+            } catch (\PDOException $e) {
+                $code = (int)($e->errorInfo[1] ?? 0);
+                $problems[] = ['row' => $n, 'msg' => ($code === 1062 ? (str_contains($e->getMessage(), 'tag') ? 'Bu küpe numarası başka bir hayvanda kayıtlı.' : (str_contains($e->getMessage(), 'rfid') ? 'Bu RFID başka bir hayvanda kayıtlı.' : 'Benzersiz alan çakışması.'))
+                    : 'Değer geçersiz.')];
+            }
+        }
+        $this->audit($p, $a, 'data.restore', $set, "$added eklendi, $existing zaten vardı, ".count($problems).' sorun');
+        return ['set' => $set, 'added' => $added, 'existing' => $existing, 'problems' => array_slice($problems, 0, 50), 'problemCount' => count($problems)];
+    }
+
 
     public function post(array $a, object $b): array
     {
@@ -851,6 +975,7 @@ final class Livestock
                 'lab.result' => $this->labResult($p, $a, $b),
                 'visit.save' => $this->visitSave($p, $a, $b),
                 'settings.save' => $this->settingsSave($p, $a, $b),
+                'data.restore' => $this->dataRestore($p, $a, $b),
                 default => str_starts_with($op, 'herd.') ? (new LivestockHerd($this->db, $this))->post($p, $a, substr($op, 5), $b) : throw new RuntimeException('İşlem bulunamadı.', 404),
             };
             if ($own) $this->db->commit();
@@ -1080,12 +1205,18 @@ final class Livestock
         if (!is_object($f)) throw new RuntimeException('Bulgular geçersiz.', 422);
         $clean = [];
         foreach (['anamnez', 'feces', 'sindirim', 'solunum', 'ureme', 'meme', 'hareket', 'diger', 'plan', 'kardiyo', 'goz', 'deri'] as $k) if (isset($f->$k)) $clean[$k] = mb_substr(trim((string)$f->$k), 0, 2000);
+        $clean = array_filter($clean, static fn($v) => $v !== '');
         $ws = (string)($b->weightSrc ?? '');
+        $vals = [self::num($b, 'temp', 30, 45, 'Vücut sıcaklığı'), self::num($b, 'pulse', 10, 300, 'Nabız'), self::num($b, 'resp', 4, 200, 'Solunum'),
+            self::num($b, 'rumen', 0, 10, 'Geviş/rumen hareketi'), self::num($b, 'bcs', 1, 5, 'BCS'), self::num($b, 'weight', 1, 2500, 'Canlı ağırlık')];
+        $words = [self::str($b, 'appetite', 20), self::str($b, 'hydration', 20), self::str($b, 'mucosa', 20)];
+        // İçi boş muayene kaydı geçmişi kirletir: en az bir ölçüm veya bulgu gerekir.
+        if (!array_filter($vals, static fn($v) => $v !== null) && !array_filter($words, static fn($v) => $v !== '') && !$clean)
+            throw new RuntimeException('Muayene için en az bir ölçüm veya bulgu girin.', 422);
         $id = self::id();
         $this->db->prepare('INSERT INTO lv_exam(partner_id,id,case_id,animal_id,at,temp,pulse,resp,rumen,bcs,weight,weight_src,appetite,hydration,mucosa,findings,author,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-            ->execute([$p, $id, $case ?: null, $an['id'], self::when($b, 'at', false) ?? self::now(), self::num($b, 'temp', 30, 45, 'Vücut sıcaklığı'), self::num($b, 'pulse', 10, 300, 'Nabız'),
-                self::num($b, 'resp', 4, 200, 'Solunum'), self::num($b, 'rumen', 0, 10, 'Geviş/rumen hareketi'), self::num($b, 'bcs', 1, 5, 'BCS'), self::num($b, 'weight', 1, 2500, 'Canlı ağırlık'),
-                in_array($ws, ['tarti', 'serit', 'tahmini'], true) ? $ws : '', self::str($b, 'appetite', 20), self::str($b, 'hydration', 20), self::str($b, 'mucosa', 20),
+            ->execute([$p, $id, $case ?: null, $an['id'], self::when($b, 'at', false) ?? self::now(), ...$vals,
+                in_array($ws, ['tarti', 'serit', 'tahmini'], true) ? $ws : '', ...$words,
                 json_encode($clean, JSON_UNESCAPED_UNICODE), self::who($a), self::now()]);
         return ['id' => $id];
     }
@@ -1195,6 +1326,11 @@ final class Livestock
             } else {
                 $milkH = self::hours($b, 'milkH', 'Süt arınması'); $meatH = self::hours($b, 'meatH', 'Et arınması');
                 if ($milkH !== null || $meatH !== null) $src = self::str($b, 'wdSource', 300, true, 'Arınma bilgisinin kaynağı');
+                elseif ($pl) {
+                    // Planın sonraki dozu: hekimin ilk dozda girdiği (ve onayladığı) arınma süresi aynı ürün için geçerlidir; "bilinmiyor"a düşmez.
+                    $pv = $this->one('SELECT milk_h,meat_h,wd_source FROM lv_admin WHERE partner_id=? AND plan_id=? AND voided=0 AND skipped=0 AND (milk_h IS NOT NULL OR meat_h IS NOT NULL) ORDER BY at DESC LIMIT 1', [$p, $pl['id']]);
+                    if ($pv) { $milkH = $pv['milk_h'] !== null ? (int)$pv['milk_h'] : null; $meatH = $pv['meat_h'] !== null ? (int)$pv['meat_h'] : null; $src = mb_substr('Aynı planın önceki dozu: '.$pv['wd_source'], 0, 300); }
+                }
                 // Bakanlık ÜÖÖ'den otomatik okunan süre, hekim prospektüs metniyle karşılaştırdığını onaylamadan kullanılmaz.
                 if ($catalog !== '' && ($milkH !== null || $meatH !== null) && str_starts_with($src, 'Bakanlık ÜÖÖ') && empty($b->wdConfirmed))
                     throw new RuntimeException('Prospektüsten okunan arınma süresini metinle karşılaştırıp onaylayın.', 422);
@@ -1307,15 +1443,19 @@ final class Livestock
         $maxAge = isset($crit->maxAgeDays) && is_numeric($crit->maxAgeDays) ? (int)$crit->maxAgeDays : null;
         $today = new \DateTimeImmutable('today', new \DateTimeZone(self::TZ));
         $snap = [];
+        $ids = array_column($rows, 'id');
+        $evs = $this->reproEventsMany($p, $ids); $set = $this->settings($p); $wds = $this->withdrawalMany($p, $ids);
+        $openCase = [];
+        foreach (array_chunk($ids, 500) as $ch) foreach ($this->all("SELECT animal_id, COUNT(*) n FROM lv_case WHERE partner_id=? AND status<>'kapandi' AND animal_id IN (".implode(',', array_fill(0, count($ch), '?')).") GROUP BY animal_id", [$p, ...$ch]) as $c) $openCase[$c['animal_id']] = (int)$c['n'];
         foreach ($rows as $r) {
             $flags = [];
             $age = $r['birth'] ? (int)$today->diff(new \DateTimeImmutable($r['birth']))->days : null;
             if ($age === null && ($minAge !== null || $maxAge !== null)) $flags[] = 'Yaşı bilinmiyor';
             elseif ($age !== null && (($minAge !== null && $age < $minAge) || ($maxAge !== null && $age > $maxAge))) $flags[] = 'Yaş sınırı dışında';
-            if ((int)$this->one("SELECT COUNT(*) n FROM lv_case WHERE partner_id=? AND animal_id=? AND status<>'kapandi'", [$p, $r['id']])['n']) $flags[] = 'Açık vaka';
-            $rs = $this->reproState($p, $r['id'], $r);
+            if ($openCase[$r['id']] ?? 0) $flags[] = 'Açık vaka';
+            $rs = $this->reproState($p, $r['id'], $r, false, $evs[$r['id']] ?? [], $set);
             if ($rs['pregnant'] && !empty($crit->excludePregnant)) $flags[] = 'Gebe';
-            $wd = $this->withdrawal($p, $r['id']);
+            $wd = $wds[$r['id']];
             if ($wd['milk']['active'] || $wd['meat']['active']) $flags[] = 'Arınmada';
             if (!empty($crit->needsWeight)) {
                 $w = $this->one("SELECT at FROM lv_event WHERE partner_id=? AND animal_id=? AND kind='weight' AND voided=0 ORDER BY at DESC LIMIT 1", [$p, $r['id']]);
@@ -1479,7 +1619,9 @@ final class Livestock
                 $this->one('SELECT id FROM lv_animal WHERE partner_id=? AND id=? FOR UPDATE', [$p, $an['id']]);
                 if ($this->reproState($p, $an['id'], $an, true)['sync']) throw new RuntimeException('Bu hayvanda takılı sünger / CIDR zaten var; önce çıkarma kaydı girin.', 409);
                 $days = self::num($b, 'days', 5, 21, 'Kalış süresi') ?? ($this->settings($p)[$an['species']]['sponge'] ?? 12);
-                $d = ['device' => in_array($b->device ?? '', ['sunger', 'cidr', 'diger'], true) ? $b->device : ($an['species'] === 'sigir' || $an['species'] === 'manda' ? 'cidr' : 'sunger'),
+                // Aygıt (sünger/CIDR) 'aygit' alanıyla gelir; 'device' istemci cihaz kimliğidir ve aygıt seçimini ezmemelidir.
+                $ayg = (string)($b->aygit ?? $b->device ?? '');
+                $d = ['device' => in_array($ayg, ['sunger', 'cidr', 'diger'], true) ? $ayg : ($an['species'] === 'sigir' || $an['species'] === 'manda' ? 'cidr' : 'sunger'),
                     'product' => self::str($b, 'product', 160), 'lot' => self::str($b, 'lot', 60), 'days' => (int)$days, 'ecg' => !empty($b->ecg),
                     'due' => (new \DateTimeImmutable(substr($at, 0, 10)))->modify('+'.(int)$days.' days')->format('Y-m-d'), 'group' => self::str($b, 'group', 80), 'notes' => self::str($b, 'notes', 300)];
                 break;
@@ -1737,7 +1879,7 @@ final class Livestock
         $f1 = $P(['op' => 'farm.save', 'branch' => $branch, 'name' => 'Örnek Yayla Süt Çiftliği', 'kind' => 'sut', 'ownerName' => 'Örnek Yetiştirici', 'phone' => '', 'address' => 'Örnek köy (kurgusal)', 'notes' => 'Örnek veri: ücretli pakete geçişte silinir.'])['id'];
         $f2 = $P(['op' => 'farm.save', 'branch' => $branch, 'name' => 'Örnek Kekik Ağılı', 'kind' => 'koyun', 'ownerName' => 'Örnek Çoban', 'phone' => '', 'address' => 'Örnek mera (kurgusal)', 'notes' => 'Örnek veri: ücretli pakete geçişte silinir.'])['id'];
         $this->patchSettings($p, static fn(array $keep) => ['demoFarms' => [$f1, $f2]] + $keep);
-        $tag = static fn(int $n) => sprintf('TR9900%05d', $n);
+        $tag = static fn(int $n) => sprintf('TR9900000%05d', $n);
         $cows = [];
         $names = ['Sarıkız', 'Benekli', 'Karagöz', 'Papatya', 'Menekşe', 'Ala', 'Yıldız', 'Nazlı', 'Sultan', 'Gülizar', 'Duman', 'Pamuk'];
         foreach ($names as $i => $n) $cows[] = $P(['op' => 'animal.save', 'farm' => $f1, 'species' => 'sigir', 'sex' => 'D', 'tag' => $tag(100 + $i), 'name' => $n, 'breed' => $i % 3 ? 'Holstein' : 'Simental', 'birth' => $d('-'.(3 + $i % 4).' years -'.($i * 17).' days'), 'group' => $i < 8 ? 'Sağmal' : 'Kuru / gebe düve'])['id'];
@@ -1762,11 +1904,11 @@ final class Livestock
         $case = $P(['op' => 'case.open', 'animal' => $cows[2], 'complaint' => 'Sağ arka lobda pıhtılı süt, hafif şişlik', 'sys' => 'meme', 'triage' => 'oncelikli', 'dxPre' => 'Klinik mastitis (hafif)', 'quarter' => 'RA', 'opened' => $at('-1 days 08:00')])['id'];
         $P(['op' => 'exam.save', 'animal' => $cows[2], 'case' => $case, 'at' => $at('-1 days 08:15'), 'temp' => 39.4, 'pulse' => 78, 'resp' => 32, 'rumen' => 2, 'bcs' => 3, 'appetite' => 'azalmış', 'findings' => ['meme' => 'RA lobda pıhtı, CMT 2', 'anamnez' => 'Sabah sağımında fark edildi']]);
         $P(['op' => 'event.add', 'opKey' => $k(), 'animal' => $cows[2], 'kind' => 'mastitis', 'at' => $at('-1 days 08:20'), 'quarters' => ['RA' => ['cmt' => '2', 'milk' => 'pihti', 'grade' => '1'], 'SO' => ['cmt' => 'N'], 'SA' => ['cmt' => 'T'], 'RO' => ['cmt' => 'N']]]);
-        $plan = $P(['op' => 'plan.save', 'animal' => $cows[2], 'case' => $case, 'productName' => 'İntramammer antibiyotik (örnek)', 'route' => 'IMM', 'dose' => '1 enjektör / lob', 'qtyEach' => 0, 'doses' => 3, 'everyH' => 24, 'starts' => $at('-1 days 09:00')])['id'];
+        $plan = $P(['op' => 'plan.save', 'animal' => $cows[2], 'case' => $case, 'productName' => 'Sefapirin intramammer (örnek)', 'route' => 'IMM', 'dose' => '1 enjektör / lob', 'qtyEach' => 0, 'doses' => 3, 'everyH' => 24, 'starts' => $at('-1 days 09:00')])['id'];
         $P(['op' => 'admin.record', 'opKey' => $k(), 'animal' => $cows[2], 'plan' => $plan, 'qty' => 0, 'at' => $at('-1 days 09:05'), 'site' => 'Sağ arka lob', 'milkH' => 96, 'meatH' => 7 * 24, 'wdSource' => 'Örnek değer – gerçek kullanımda prospektüse göre girilir']);
         $c2 = $P(['op' => 'case.open', 'animal' => $cows[5], 'complaint' => 'Sol arka ayakta topallık', 'sys' => 'ayak', 'dxPre' => 'Taban ülseri şüphesi', 'opened' => $at('-3 days 10:00')])['id'];
         $P(['op' => 'event.add', 'opKey' => $k(), 'animal' => $cows[5], 'kind' => 'hoof', 'at' => $at('-3 days 10:30'), 'score' => 3, 'feet' => ['SA' => ['claw' => 'dis', 'lesion' => 'Taban ülseri', 'zone' => '4', 'treatment' => 'Tıraş + blok', 'block' => true]], 'recheck' => $d('+7 days')]);
-        $P(['op' => 'admin.record', 'opKey' => $k(), 'animal' => $cows[5], 'case' => $c2, 'productName' => 'Antiinflamatuvar (örnek)', 'route' => 'IM', 'dose' => '1 mL / 45 kg', 'qty' => 0, 'at' => $at('-3 days 10:40')]);
+        $P(['op' => 'admin.record', 'opKey' => $k(), 'animal' => $cows[5], 'case' => $c2, 'productName' => 'Meloksikam (örnek)', 'route' => 'IM', 'dose' => '1 mL / 45 kg', 'qty' => 0, 'at' => $at('-3 days 10:40')]);
         $P(['op' => 'case.open', 'animal' => $cows[7], 'complaint' => 'Doğum sonrası iştahsızlık, süt düşüşü', 'sys' => 'metabolik', 'dxPre' => 'Subklinik ketozis şüphesi', 'opened' => $at('-2 days 07:30')]);
         $lab = $P(['op' => 'lab.save', 'animal' => $cows[7], 'sample' => 'Kan', 'test' => 'BHBA', 'taken' => $at('-2 days 07:45')])['id'];
         $P(['op' => 'lab.result', 'id' => $lab, 'items' => [['name' => 'BHBA', 'value' => '1.6', 'unit' => 'mmol/L', 'ref' => '< 1.2', 'flag' => 'Y']]]);

@@ -281,4 +281,69 @@ $res4=[]; foreach($procs as $i=>$p){ $res4[]=stream_get_contents($out[$i]); proc
 unlink($cw);
 ok(count(array_filter($res4,fn($x)=>preg_match('/^1751:[1-9]/',$x)))===6,'Eşzamanlı katalog yüklemesi hatalı: '.implode(',',$res4));
 ok((int)$db->query('SELECT COUNT(*) FROM vet_drug')->fetchColumn()===1751,'Katalog satır sayısı hatalı');
+// Boş muayene reddedilir; tek ölçümlü muayene kabul edilir
+$ex=$P(['op'=>'animal.save','farm'=>$farm,'species'=>'sigir','sex'=>'D','tag'=>'TR00094321','birth'=>'2022-02-01'])['id'];
+fails(fn()=>$P(['op'=>'exam.save','animal'=>$ex,'findings'=>['meme'=>'  ']]),'Boş muayene kaydedildi',422);
+ok(!empty($P(['op'=>'exam.save','animal'=>$ex,'temp'=>38.6])['id']),'Tek ölçümlü muayene reddedildi');
+// Planın sonraki dozu ilk dozda girilen arınmayı devralır ("bilinmiyor"a düşmez)
+$pl2=$P(['op'=>'plan.save','animal'=>$ex,'productName'=>'Sefapirin intramammer (test)','route'=>'IMM','dose'=>'1 enjektör','qtyEach'=>0,'doses'=>2,'everyH'=>24,'starts'=>$T('-26 hours')])['id'];
+$P(['op'=>'admin.record','opKey'=>$op(),'animal'=>$ex,'plan'=>$pl2,'qty'=>0,'at'=>$T('-25 hours'),'milkH'=>96,'meatH'=>48,'wdSource'=>'Prospektüs (test)']);
+$r2=$P(['op'=>'admin.record','opKey'=>$op(),'animal'=>$ex,'plan'=>$pl2,'qty'=>0,'at'=>$T('-1 hours')]);
+ok(!$r2['withdrawal']['milk']['unknown'] && $r2['withdrawal']['milk']['until']!==null,'Planın ikinci dozu arınmayı devralmadı');
+ok((int)$db->query("SELECT milk_h FROM lv_admin WHERE plan_id=".$db->quote($pl2)." ORDER BY at DESC LIMIT 1")->fetchColumn()===96,'İkinci doz süt arınması yanlış');
+// Ortak katalog ucu (kedi-köpek ürün kartı): oturum + çalışma alanı doğrulaması zorunlu, yalnız GET
+$ix=file_get_contents(dirname(__DIR__).'/public/index.php');
+$dci=strpos($ix,"'/api/drug-catalog'"); $dcb=$dci===false?'':substr($ix,$dci,900);
+ok($dcb!=='' && str_contains($dcb,"\$method==='GET'") && str_contains($dcb,'->actor($_COOKIE') && str_contains($dcb,'HTTP_X_VETNET_SCOPE'),'Katalog ucu oturum/çalışma alanı denetimi yok');
+$dc=new VetNet\Cpanel\VetDrugCatalog($db); $hit=$dc->search('amoksisilin','',5)['drugs'];
+ok($hit && $dc->get($hit[0]['id'])['name']===$hit[0]['name'],'Katalog arama/getir tutarsız');
+// İstemci cihaz kimliği (device) sünger/CIDR seçimini (aygit) ezmemeli
+$ew2=$P(['op'=>'animal.save','farm'=>$flock,'species'=>'koyun','sex'=>'D','tag'=>'TR00094322','birth'=>'2022-02-01'])['id'];
+$P(['op'=>'event.add','opKey'=>$op(),'animal'=>$ew2,'kind'=>'sync_in','at'=>$T('-1 days'),'device'=>'web-abc123','aygit'=>'cidr','days'=>9]);
+ok(json_decode((string)$db->query("SELECT data FROM lv_event WHERE kind='sync_in' AND animal_id=".$db->quote($ew2))->fetchColumn(),true)['device']==='cidr','Aygıt seçimi istemci cihaz kimliğiyle ezildi');
+// 21) Dışa aktarım → başka klinikte geri yükleme: kimlikler ve bağlar korunur, ikinci yükleme çift kayıt yapmaz, personel yükleyemez
+$dump=$G(['view'=>'export']);
+$a2=$actor; $a2['partner_id']=str_repeat('e',32); $P2=fn(array $b)=>$lv->post($a2,json_decode(json_encode($b)));
+$tot=0;
+for($pass=0;$pass<2;$pass++) foreach(Livestock::RESTORE_SETS as $set=>$tb) {
+  $rows=$dump['data'][$set] ?? [];
+  foreach(array_chunk($rows,400) as $part) { $r=$P2(['op'=>'data.restore','set'=>$set,'rows'=>$part]);
+    ok($r['problemCount']===0,"Geri yükleme sorunu ($set): ".json_encode($r['problems'],JSON_UNESCAPED_UNICODE));
+    if($pass===1) ok($r['added']===0,"İkinci yüklemede çift kayıt ($set)"); else $tot+=$r['added']; }
+}
+foreach(Livestock::RESTORE_SETS as $set=>$tb) {
+  $n1=(int)$db->query("SELECT COUNT(*) FROM $tb WHERE partner_id=".$db->quote($a2['partner_id']))->fetchColumn();
+  ok($n1===count($dump['data'][$set] ?? []),"Geri yüklenen $set sayısı tutmuyor ($n1)");
+}
+ok($tot>50,'Geri yükleme çok az kayıt ekledi');
+$q2=$db->quote($a2['partner_id']);
+ok((int)$db->query("SELECT COUNT(*) FROM lv_admin x LEFT JOIN lv_animal a ON a.partner_id=x.partner_id AND a.id=x.animal_id WHERE x.partner_id=$q2 AND a.id IS NULL")->fetchColumn()===0,'Uygulama-hayvan bağı koptu');
+ok((int)$db->query("SELECT COUNT(*) FROM lv_admin x LEFT JOIN lv_plan pl ON pl.partner_id=x.partner_id AND pl.id=x.plan_id WHERE x.partner_id=$q2 AND x.plan_id IS NOT NULL AND pl.id IS NULL")->fetchColumn()===0,'Uygulama-plan bağı koptu');
+ok((int)$db->query("SELECT COUNT(*) FROM lv_admin x LEFT JOIN lv_batch bt ON bt.partner_id=x.partner_id AND bt.id=x.batch_id WHERE x.partner_id=$q2 AND x.batch_id IS NOT NULL AND bt.id IS NULL")->fetchColumn()===0,'Uygulama-toplu işlem bağı koptu');
+ok((int)$db->query("SELECT COUNT(*) FROM lv_animal a LEFT JOIN lv_farm f ON f.partner_id=a.partner_id AND f.id=a.farm_id WHERE a.partner_id=$q2 AND f.id IS NULL")->fetchColumn()===0,'Hayvan-işletme bağı koptu');
+$w1=$G(['view'=>'animal','id'=>$cow])['withdrawal'] ?? null; $w2=$lv->get($a2,['view'=>'animal','id'=>$cow])['withdrawal'] ?? null;
+ok($w1!==null && json_encode($w1)===json_encode($w2),'Geri yükleme sonrası arınma durumu farklı');
+$orph=$P2(['op'=>'data.restore','set'=>'events','rows'=>[['id'=>'x'.bin2hex(random_bytes(11)),'op_key'=>'k1','animal_id'=>'yok'.bin2hex(random_bytes(10)),'farm_id'=>$farm,'kind'=>'weight','at'=>$T('now'),'created_at'=>$T('now')]]]);
+ok($orph['added']===0 && $orph['problemCount']===1,'Yetim kayıt geri yüklendi');
+$st=$a2; $st['role']='staff'; fails(fn()=>$lv->post($st,(object)['op'=>'data.restore','set'=>'farms','rows'=>[]]),'Personel geri yükleme yaptı',403);
+fails(fn()=>$P2(['op'=>'data.restore','set'=>'lv_audit','rows'=>[]]),'Geçersiz bölüm kabul edildi',422);
+// 12) İki çevrimdışı cihaz aynı hayvana aynı ürünü girer: ikisi de saklanır (kayıp yok), ikincisi sessizce tekrar sayılmaz → inceleme listesine düşer
+$dv=$P(['op'=>'animal.save','farm'=>$farm,'species'=>'sigir','sex'=>'D','tag'=>'TR00094323','birth'=>'2021-01-01'])['id'];
+$d1=$lv->post($actor,(object)['op'=>'admin.record','opKey'=>$op(),'animal'=>$dv,'product'=>'peni','productName'=>'Penisilin-Streptomisin','route'=>'IM','qty'=>1,'lot'=>'L-PS1','at'=>$T('-90 minutes'),'device'=>'tablet-A','milkH'=>72,'meatH'=>720,'wdSource'=>'Prospektüs (test)']);
+$d2=$lv->post($actor,(object)['op'=>'admin.record','opKey'=>$op(),'animal'=>$dv,'product'=>'peni','productName'=>'Penisilin-Streptomisin','route'=>'IM','qty'=>1,'lot'=>'L-PS1','at'=>$T('-60 minutes'),'device'=>'telefon-B','milkH'=>72,'meatH'=>720,'wdSource'=>'Prospektüs (test)']);
+ok($d1['id']!==$d2['id'] && (int)$db->query("SELECT COUNT(*) FROM lv_admin WHERE animal_id=".$db->quote($dv)." AND voided=0")->fetchColumn()===2,'Çevrimdışı iki cihazın kaydından biri kayboldu');
+ok(in_array($d2['id'],array_column($G(['view'=>'reviews'])['reviews'],'id'),true),'İki cihaz çakışması inceleme listesine düşmedi');
+// 13) Çevrimdışı kuyruk: son eşitleme zamanı, bekleyen sayısı ve çakışma ekranı arayüzde var
+$ljs=file_get_contents(dirname(__DIR__).'/public/livestock.js');
+ok(str_contains($ljs,'T("Son eşitleme")') && str_contains($ljs,'T("Gönderilmeyi bekleyen")') && str_contains($ljs,'data-lv-conflicts') && str_contains($ljs,'conflicts.push'),'Çevrimdışı eşitleme göstergesi eksik');
+// 22) Veri akışı kesintisi: düzenli tank verisi 2 günden uzun gelmezse uyarı; yeni kayıt gelince kalkar
+$tf=$P(['op'=>'farm.save','branch'=>'merkez','name'=>'Akış Testi Çiftliği (sentetik)','kind'=>'sut'])['id'];
+for($i=12;$i>=6;$i--) $P(['op'=>'tank.save','farm'=>$tf,'day'=>(new DateTimeImmutable("-$i days",$tz))->format('Y-m-d'),'session'=>'gun','liters'=>800+$i]);
+$gap=array_filter($G(['view'=>'summary'])['alerts'],fn($x)=>($x['feed']['farmId'] ?? '')===$tf);
+ok(count($gap)===1 && str_contains(array_values($gap)[0]['text'],'gelmiyor'),'Kesilen tank verisi için uyarı yok');
+$P(['op'=>'tank.save','farm'=>$tf,'day'=>$day,'session'=>'gun','liters'=>790]);
+ok(!array_filter($G(['view'=>'summary'])['alerts'],fn($x)=>($x['feed']['farmId'] ?? '')===$tf),'Veri gelince akış uyarısı kalkmadı');
+// Yük altında rapor hızı: tür+tarih dizini kurulu olmalı, işletme birleştirmesi birincil anahtarla yapılmalı.
+ok((int)$db->query("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='lv_event' AND INDEX_NAME='lv_event_k'")->fetchColumn()===3,'lv_event_k dizini yok');
+foreach(['Livestock.php','LivestockHerd.php'] as $sf) ok(!preg_match('/JOIN lv_farm f ON/', (string)file_get_contents(dirname(__DIR__).'/src/'.$sf)),$sf.': lv_farm birleştirmesi dizin zorlamasız');
 echo "büyükbaş: tamam\n";

@@ -909,6 +909,16 @@ try {
         if ($method==='GET') reply($livestock->get($lvActor,$_GET));
         reply($livestock->post($lvActor,input(400000)));
     }
+    if ($path==='/api/drug-catalog' && $method==='GET') {
+        // Bakanlık ruhsatlı veteriner ilaç kataloğu: ortak, salt okunur veri. Oturum açmış her klinik (kedi-köpek dahil) ürün kartına ilaç seçebilir.
+        $dcActor=$workspaces->actor($_COOKIE,$now,false);
+        if (!hash_equals((string)$dcActor['membership_id'],(string)($_SERVER['HTTP_X_VETNET_SCOPE'] ?? ''))) throw new RuntimeException('Çalışma alanı oturumu değişti. Sayfayı yenileyin.',409);
+        header('Cache-Control: private, max-age=300');
+        $catalog=new VetNet\Cpanel\VetDrugCatalog($db);
+        $dcId=mb_substr((string)($_GET['id'] ?? ''),0,40);
+        if ($dcId!=='') reply(['drug'=>$catalog->get($dcId)]);
+        reply($catalog->search(mb_substr((string)($_GET['q'] ?? ''),0,80),(string)($_GET['species'] ?? ''),(int)($_GET['limit'] ?? 12)));
+    }
     if ($path==='/api/clinic/pregnancy' && in_array($method,['GET','POST'],true)) {
         $clinicActor=$workspaces->actor($_COOKIE,$now,$method==='POST');
         $grant=ClinicAccess::modules($clinicActor)->patients ?? 'none';
