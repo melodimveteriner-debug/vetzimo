@@ -1346,11 +1346,7 @@ final class LivestockHerd
         if (isset($in->milkPrice)) { if (!is_numeric($in->milkPrice) || $in->milkPrice < 0 || $in->milkPrice > 10000) throw new RuntimeException('Süt fiyatı geçersiz.', 422); $cur['milkPrice'] = (float)$in->milkPrice; }
         if (isset($in->quarantineDays)) { $v = (int)$in->quarantineDays; if ($v < 0 || $v > 120) throw new RuntimeException('Karantina süresi 0–120 gün olmalıdır.', 422); $cur['quarantineDays'] = $v; }
         if (isset($in->vaccines) && is_array($in->vaccines)) $cur['vaccines'] = array_values(array_intersect(array_column(self::VACCINES, 'id'), array_map('strval', $in->vaccines)));
-        $this->lv->one('SELECT partner_id FROM lv_settings WHERE partner_id=? FOR UPDATE', [$p]);
-        $raw = $this->lv->one('SELECT data FROM lv_settings WHERE partner_id=?', [$p]);
-        $keep = $raw ? (json_decode($raw['data'], true) ?: []) : [];
-        $keep['herd'] = $cur;
-        $this->db->prepare('REPLACE INTO lv_settings(partner_id,data) VALUES (?,?)')->execute([$p, json_encode($keep, JSON_UNESCAPED_UNICODE)]);
+        $this->lv->patchSettings($p, static fn(array $keep) => ['herd' => $cur] + $keep);
         $this->lv->audit($p, $a, 'herd.settings', '', 'sürü hedefleri');
         return ['settings' => $cur];
     }

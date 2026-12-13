@@ -51,6 +51,7 @@ market-seo
 market-verification
 merge
 multi-clinic
+no-collisions
 owner-duplicates
 package-features
 package-matrix

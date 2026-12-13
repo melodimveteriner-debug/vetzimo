@@ -226,6 +226,28 @@ final class Livestock
     {
         $this->db->prepare('INSERT INTO lv_audit(partner_id,at,author,action,ref,detail) VALUES (?,NOW(3),?,?,?,?)')->execute([$p, self::who($a), $action, $ref, mb_substr($detail, 0, 600)]);
     }
+    /**
+     * lv_settings tek JSON satırıdır; tür ayarları, sürü hedefleri ve demo işaretleri aynı satırı paylaşır.
+     * Bu satıra YALNIZ bu yöntemle yazılır: satır kilitlenir, güncel içerik okunur, değişiklik birleştirilir.
+     * Böylece aynı anda yapılan iki kayıt birbirinin anahtarını silemez.
+     */
+    public function patchSettings(string $p, callable $change): array
+    {
+        $own = !$this->db->inTransaction();
+        if ($own) $this->db->beginTransaction();
+        try {
+            $this->db->prepare("INSERT IGNORE INTO lv_settings(partner_id,data) VALUES (?,'{}')")->execute([$p]);
+            $raw = $this->one('SELECT data FROM lv_settings WHERE partner_id=? FOR UPDATE', [$p]);
+            $set = json_decode((string)($raw['data'] ?? ''), true);
+            $set = $change(is_array($set) ? $set : []);
+            $this->db->prepare('UPDATE lv_settings SET data=? WHERE partner_id=?')->execute([json_encode($set, JSON_UNESCAPED_UNICODE), $p]);
+            if ($own) $this->db->commit();
+            return $set;
+        } catch (\Throwable $e) {
+            if ($own && $this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
+        }
+    }
     public function one(string $sql, array $args): ?array
     {
         $q = $this->db->prepare($sql); $q->execute($args);
@@ -1690,9 +1712,7 @@ final class Livestock
                 $s[$sp][$k] = $v;
             }
         }
-        $raw = $this->one('SELECT data FROM lv_settings WHERE partner_id=?', [$p]);
-        $keep = $raw ? (json_decode($raw['data'], true) ?: []) : [];
-        $this->db->prepare('REPLACE INTO lv_settings(partner_id,data) VALUES (?,?)')->execute([$p, json_encode(array_replace($keep, $s))]);
+        $this->patchSettings($p, static fn(array $keep) => array_replace($keep, $s));
         $this->audit($p, $a, 'settings.save', '', 'tür ayarları');
         return ['settings' => $s];
     }
@@ -1716,8 +1736,7 @@ final class Livestock
         $P = fn(array $b) => $this->post($a, json_decode(json_encode($b)));
         $f1 = $P(['op' => 'farm.save', 'branch' => $branch, 'name' => 'Örnek Yayla Süt Çiftliği', 'kind' => 'sut', 'ownerName' => 'Örnek Yetiştirici', 'phone' => '', 'address' => 'Örnek köy (kurgusal)', 'notes' => 'Örnek veri: ücretli pakete geçişte silinir.'])['id'];
         $f2 = $P(['op' => 'farm.save', 'branch' => $branch, 'name' => 'Örnek Kekik Ağılı', 'kind' => 'koyun', 'ownerName' => 'Örnek Çoban', 'phone' => '', 'address' => 'Örnek mera (kurgusal)', 'notes' => 'Örnek veri: ücretli pakete geçişte silinir.'])['id'];
-        $set['demoFarms'] = [$f1, $f2];
-        $this->db->prepare('REPLACE INTO lv_settings(partner_id,data) VALUES (?,?)')->execute([$p, json_encode($set)]);
+        $this->patchSettings($p, static fn(array $keep) => ['demoFarms' => [$f1, $f2]] + $keep);
         $tag = static fn(int $n) => sprintf('TR9900%05d', $n);
         $cows = [];
         $names = ['Sarıkız', 'Benekli', 'Karagöz', 'Papatya', 'Menekşe', 'Ala', 'Yıldız', 'Nazlı', 'Sultan', 'Gülizar', 'Duman', 'Pamuk'];
@@ -1799,9 +1818,7 @@ final class Livestock
         LivestockHerd::clearFarms($this->db, $p, $farms);
         foreach (['lv_animal', 'lv_batch', 'lv_tank', 'lv_visit'] as $t) $this->db->prepare("DELETE FROM $t WHERE partner_id=? AND farm_id IN ($in)")->execute([$p, ...$farms]);
         $this->db->prepare("DELETE FROM lv_farm WHERE partner_id=? AND id IN ($in)")->execute([$p, ...$farms]);
-        unset($set['demoFarms']);
-        $set['demoCleared'] = true;
-        $this->db->prepare('REPLACE INTO lv_settings(partner_id,data) VALUES (?,?)')->execute([$p, json_encode($set)]);
+        $this->patchSettings($p, static function (array $keep): array { unset($keep['demoFarms']); $keep['demoCleared'] = true; return $keep; });
         return $n;
     }
 

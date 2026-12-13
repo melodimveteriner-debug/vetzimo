@@ -91,10 +91,9 @@ final class HomeVisit
     /** Merkez › Evde Hizmet Paket Yetkileri değişince paketin "Eve hizmet" özelliğini de aynı değere çeker. */
     public function syncPackageFlag(string $plan,bool $on): void
     {
-        $settings=json_decode((string)$this->web->query('SELECT settings FROM clinic_package_settings WHERE plan_id=?',[$plan])->fetchColumn(),true);
-        if (!is_array($settings) || !is_array($settings['capabilities']??null)) return;
-        $settings['capabilities']['homeVisit']=$on;
-        $this->web->query('UPDATE clinic_package_settings SET settings=? WHERE plan_id=?',[json_encode($settings,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),$plan]);
+        // Tek alan, tek cümle: paketin diğer ayarları (Yazılım Paketleri ekranının kaydı) okunup geri yazılmaz, ezilemez.
+        $this->web->query("UPDATE clinic_package_settings SET settings=JSON_SET(settings,'$.capabilities.homeVisit',JSON_EXTRACT(?,'$'))
+            WHERE plan_id=? AND JSON_TYPE(JSON_EXTRACT(settings,'$.capabilities'))='OBJECT'",[$on?'true':'false',$plan]);
     }
 
     /** Web sitesi Genel Ayarlar'daki tek düğme: Evde Hizmet'i ve web sitesinden (bağlı ortak siteler dahil) başvuruyu birlikte açar/kapatır. */
