@@ -141,6 +141,41 @@ final class Commerce
         } catch (\PDOException) { /* büyükbaş tabloları yoksa temizlenecek örnek de yoktur */ }
     }
 
+    /** Demo (Ücretsiz) paketinin satış maddeleri: yönetim panelinden değiştirilebilir. */
+    private const DEMO_PRO_FEATURES=['Pro paketin tüm kedi-köpek özellikleri','Örnek verilerle hazır klinik','Kart bilgisi gerekmez','Ödeme gerektiren entegrasyonlar ücretli sürümde'];
+    /** Demo süresince ekranda olup ödeme gerektiren (ücretli dönemde açılan) özellikler. */
+    public const PAID_ONLY=['okc','bridge','devices','edocs','phoneGateway'];
+
+    /**
+     * Bir kez çalışır: Ücretsiz (demo) paketinin tickleri, demonun gerçekte açtığı kapsamla eşitlenir (Pro modül ve sınırları,
+     * tüm kedi-köpek özellikleri, büyükbaş kapalı). Bundan sonra demo bu paketin yönetim panelindeki ticklerini izler.
+     */
+    private function demoProTicks(): void
+    {
+        try {
+            $q=$this->db->prepare("SELECT 1 FROM center_management WHERE id=? AND kind='demo_pro_ticks'");
+            $q->execute(['0000000000000000000000000000a007']);
+            if ($q->fetchColumn()) return;
+            if ($this->db->inTransaction()) return;
+            $this->db->beginTransaction();
+            $json=$this->db->query("SELECT settings FROM clinic_package_settings WHERE plan_id='ucretsiz' FOR UPDATE")->fetchColumn();
+            $s=$json===false?null:json_decode((string)$json,true);
+            if (is_array($s)) {
+                $demo=self::demoSettings($this->db,['rank'=>0]);
+                $days=(int)((json_decode((string)$this->db->query("SELECT payload FROM center_management WHERE kind='demo_auto' LIMIT 1")->fetchColumn(),true) ?: [])['days'] ?? 14) ?: 14;
+                $s['modules']=$demo['modules'];
+                $s['capabilities']=$demo['capabilities'];
+                $s['terms']=array_replace((array)($demo['terms'] ?? []),['trial'=>$days,'discount'=>0]);
+                $s['description']='Pro paketin kedi-köpek kliniği özelliklerini örnek verilerle '.$days.' gün ücretsiz deneyin.';
+                $s['features']=self::DEMO_PRO_FEATURES;
+                $s['demoTicks']=true;
+                $this->db->prepare("UPDATE clinic_package_settings SET settings=? WHERE plan_id='ucretsiz'")->execute([json_encode($s,JSON_THROW_ON_ERROR)]);
+            }
+            $this->db->prepare("INSERT IGNORE INTO center_management(id,kind,payload) VALUES (?,'demo_pro_ticks','{\"done\":true}')")->execute(['0000000000000000000000000000a007']);
+            $this->db->commit();
+        } catch (\PDOException) { if ($this->db->inTransaction()) $this->db->rollBack(); }
+    }
+
     /** Bir kez çalışır: büyükbaş paketlerinin kapsamını Plus paketinin modüllerinden kurar (fiyat merkezde girilir, "fiyat sorunuz"). */
     private function seedLivestockPlans(): void
     {
@@ -183,6 +218,7 @@ final class Commerce
         $this->fillLivestockFeatures();
         $this->enterpriseLivestock();
         $this->demoWithoutLivestock();
+        $this->demoProTicks();
         $plans=self::plans();
         foreach ($this->db->query('SELECT plan_id,settings FROM clinic_package_settings') as $row) {
             $id=$row['plan_id'];
@@ -262,6 +298,8 @@ final class Commerce
         $caps=$body->capabilities ?? null;
         $settings['capabilities']=[];
         foreach (array_keys(ClinicAccess::FEATURES) as $key) $settings['capabilities'][$key]=!is_object($caps) || ($caps->$key ?? false)===true;
+        // Ücretsiz paket = demo: yönetim panelindeki tickleri demo hesaplarında aynen uygulanır.
+        if ($id==='ucretsiz') $settings['demoTicks']=true;
         // Silinmiş bir paket kodu yeniden kullanılırsa eski (silindi) kaydının yerine yazılır.
         $reuse=$create && $this->db->query('SELECT 1 FROM clinic_package_settings WHERE plan_id='.$this->db->quote($id))->fetchColumn();
         $this->db->prepare('INSERT INTO clinic_package_settings(plan_id,settings) VALUES (?,?)'.($create && !$reuse?'':' ON DUPLICATE KEY UPDATE settings=VALUES(settings)'))
@@ -304,6 +342,8 @@ final class Commerce
     /** Demo paketi: Pro paketin modül ve sınırları (deneme paketi Pro'dan üstse onunki), tüm kedi-köpek özellikleri açık, büyükbaş kapalı. */
     private static function demoSettings(PDO $db,array $own): array
     {
+        // Ücretsiz (demo) paketi yönetim panelinde düzenlenir: tickleri ne ise demo onu açar.
+        if (($own['demoTicks'] ?? false)===true && isset($own['modules'],$own['capabilities'])) return $own;
         static $pro=null;
         if ($pro===null) { $pro=json_decode((string)$db->query("SELECT settings FROM clinic_package_settings WHERE plan_id='pro'")->fetchColumn(),true); if (!is_array($pro)) $pro=[]; }
         $base=(int)($own['rank'] ?? 0)>(int)($pro['rank'] ?? 1) || !isset($pro['modules']) ? $own : $pro;
@@ -336,6 +376,7 @@ final class Commerce
         if (!$plans) return '<p>Şu anda yayında paket yok.</p>';
         $tick='<span class="pk-yes" aria-label="Var"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M7 12.5l3.2 3.2L17 9"/></svg></span>';
         $cross='<span class="pk-no" aria-label="Yok"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7"/></svg></span>';
+        $paid='<span class="pk-paid"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><small>Ücretli sürümde</small></span>';
         $limit=static function(mixed $v) use($e,$cross): string {
             if ($v==='unlimited' || (is_int($v) && $v>=self::UNLIMITED)) return '<span class="pk-limit unlimited">Sınırsız</span>';
             if ($v===0) return $cross;
@@ -353,7 +394,7 @@ final class Commerce
                 $quote=($plan['id'] ?? '')==='ozel';
                 $amount=$free?'Ücretsiz':($price===null?($quote?'Teklif isteyin':'Fiyat eklenecek'):number_format($price/100,2,',','.').' ₺');
                 $vat=$plan['vat']==='included'?'KDV dahil':'+ KDV';
-                $note=$free?'Süresiz':($price===null?($quote?$label:$label.' · '.$vat):$label.' · '.$vat);
+                $note=$free?'<span>'.max(1,(int)(((array)($plan['terms'] ?? []))['trial'] ?? 14)).'</span> <span>günlük deneme</span>':($price===null?($quote?$label:$label.' · '.$vat):$label.' · '.$vat);
                 $cards.='<div class="pk-price" data-price="'.$key.'"'.($key==='yearly'?' hidden':'').'><strong>'.$amount.'</strong><small>'.$note.'</small></div>';
             }
             if (!empty($plan['features'])) $cards.='<ul class="pk-points"><li>'.implode('</li><li>',array_map($e,$plan['features'])).'</li></ul>';
@@ -386,11 +427,16 @@ final class Commerce
         $body.=$section('Özellikler');
         foreach (ClinicAccess::FEATURES as $k=>$label) {
             $row++; $body.='<tr style="--r:'.$row.'"><th scope="row">'.$e($label).'</th>';
-            foreach ($plans as $plan) $body.='<td>'.((($plan['capabilities'][$k] ?? true)!==false)?$tick:$cross).'</td>';
+            foreach ($plans as $plan) {
+                $on=($plan['capabilities'][$k] ?? true)!==false;
+                // Demo sütunu: ödeme gerektiren entegrasyonlar ekranda görünür ama ücretli sürümde çalışır.
+                $body.='<td>'.($on && ($plan['id'] ?? '')==='ucretsiz' && in_array($k,self::PAID_ONLY,true)?$paid:($on?$tick:$cross)).'</td>';
+            }
             $body.='</tr>';
         }
-        $legend='<p class="pk-legend">'.$tick.' Pakette var '.$cross.' Pakette yok · Sınırlar aylık gönderim ve toplam kayıt sayısıdır.</p>';
-        return '<link rel="stylesheet" href="/market-plans.css?v=2"><div class="pk-cards">'.$cards.'</div>'
+        $legend='<p class="pk-legend">'.$tick.' Pakette var '.$cross.' Pakette yok · Sınırlar aylık gönderim ve toplam kayıt sayısıdır.</p>'
+            .'<p class="pk-legend">'.$paid.' Demoda ekranı görünür; ödeme gerektiren entegrasyonlar ücretli sürümde çalışır.</p>';
+        return '<link rel="stylesheet" href="/market-plans.css?v=3"><div class="pk-cards">'.$cards.'</div>'
             .'<section class="pk-compare"><h2 class="sub-title">Paketleri karşılaştırın</h2>'.$legend
             .'<div class="table-scroll pk-table" tabindex="0" role="region" aria-label="Paket karşılaştırması"><table>'.$head.'<tbody>'.$body.'</tbody></table></div></section>';
     }

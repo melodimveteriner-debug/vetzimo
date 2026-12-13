@@ -44,3 +44,9 @@
 /* Satın Alın altındaki ikincil bağlantı */
 .pk-card .pk-secondary{display:block;margin-top:10px;text-align:center;font-size:.88rem;color:inherit;opacity:.75;text-decoration:underline;text-underline-offset:3px}
 .pk-card .pk-secondary:hover{opacity:1}
+.pk-paid{display:inline-flex;align-items:center;gap:5px;padding:3px 9px 3px 6px;border-radius:999px;background:color-mix(in srgb,#d97706 12%,transparent);color:#b45309;font-weight:600;white-space:nowrap;vertical-align:middle}
+.pk-paid svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.pk-paid small{font-size:.78em}
+.pk-legend .pk-paid{margin-inline-end:4px}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .pk-paid{color:#fbbf24}}
+:root[data-theme=dark] .pk-paid{color:#fbbf24}
