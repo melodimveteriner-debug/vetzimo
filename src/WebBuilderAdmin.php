@@ -270,7 +270,9 @@ final class WebBuilderAdmin
                 $booking['providers'][$branch]=$provider;
                 if (is_array($post['staffSet']??null) && isset($post['staffSet'][$branch])) {
                     $picked=is_array($post['staff'][$branch]??null)?array_map('strval',$post['staff'][$branch]):[];
-                    $booking['staff'][$branch]=array_values(array_filter(array_map('strval',array_keys($this->web->roster($site['partner_id'],$branch))),static fn($id)=>in_array($id,$picked,true)));
+                    $ids=array_map('strval',array_keys($this->web->roster($site['partner_id'],$branch)));
+                    $booking['staff'][$branch]=array_values(array_filter($ids,static fn($id)=>in_array($id,$picked,true)));
+                    $booking['staffOff'][$branch]=array_values(array_diff($ids,$booking['staff'][$branch]));
                 }
                 foreach (WebBuilder::DAYS as $day=>$label) {
                     $booking['hours'][$branch][$day]=self::hours(WebBuilder::text($post['hours'][$branch][$day]??'',160));
@@ -370,7 +372,7 @@ final class WebBuilderAdmin
         return '<!doctype html><html lang="tr"'.($palette!==''?' data-theme="'.$palette.'" class="builder-surface"':'').'><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'.
             '<meta name="robots" content="noindex,nofollow"><title>'.self::e($title).' · VetZimo</title><link rel="stylesheet" href="/web-builder-admin.css?v=41">'.
             ($palette!==''?'<link rel="stylesheet" href="/themes.css?v=20261126-r10"><link rel="stylesheet" href="/surface-themes.css?v=20261126-r5">':'').
-            '<script src="/web-builder-admin.js?v=39" defer></script></head>'.
+            '<script src="/web-builder-admin.js?v=40" defer></script></head>'.
             '<body class="'.self::e(trim($class.(self::embedded()?' builder-embedded':''))).'">'.$contents.'</body></html>';
     }
     public function render(array $actor,?array $site,string $tab,array $get,?string $error=null,array $submitted=[]): string
@@ -511,14 +513,15 @@ final class WebBuilderAdmin
                     $fields.='<label>'.$label.'<input name="hours['.$branchId.']['.$day.']" value="'.self::e($hours).'" placeholder="09:00-13:00, 14:00-18:00"></label>';
                 }
                 $roster=$this->web->roster($site['partner_id'],$branch->id);
-                $chosen=$booking['staff'][$branch->id]??null;
+                $chosen=WebBooking::picked($booking,$branch->id,$roster,$this->web->roster($site['partner_id'],$branch->id,true));
+                $where=$this->web->rosterBranches($site['partner_id']);
                 $fields.='<fieldset class="wide staff-pick"><legend>Randevuda seçilebilecek hekim / personel</legend><input type="hidden" name="staffSet['.$branchId.']" value="1">';
                 foreach ($roster as $id=>$name) $fields.='<label class="check"><input type="checkbox" name="staff['.$branchId.'][]" value="'.self::e((string)$id).'"'.
-                    (!is_array($chosen)||in_array((string)$id,$chosen,true)?' checked':'').'><span data-ui-preserve>'.self::e($name).'</span></label>';
+                    (in_array((string)$id,$chosen,true)?' checked':'').'><span data-ui-preserve>'.self::e($name).(isset($where[$id])?' <small>('.self::e($where[$id]).')</small>':'').'</span></label>';
                 $fields.=($roster?'':'<p class="hint">Bu şubede aktif personel hesabı yok.</p>').'<p class="hint">Ziyaretçi randevu alırken işaretli kişilerden birini seçer ya da “Fark etmez” der; her kişinin takvimi ayrı tutulur ve aynı saate iki randevu verilmez. İzindeki personele randevu açılmaz.</p></fieldset>';
                 $fields.='<details class="wide"><summary>Tek görevli ve özel saatler</summary><div class="branch-hours"><label class="wide">Randevu görevlisi<select name="provider['.$branchId.']"><option value="">Yukarıdaki personel listesi</option>';
                 foreach ($this->web->roster($site['partner_id'],$branch->id) as $id=>$name) {
-                    $fields.='<option value="'.self::e($id).'"'.(($booking['providers'][$branch->id]??'')===$id?' selected':'').'>'.self::e($name).'</option>';
+                    $fields.='<option value="'.self::e($id).'"'.(($booking['providers'][$branch->id]??'')===(string)$id?' selected':'').'>'.self::e($name.(isset($where[$id])?' ('.$where[$id].')':'')).'</option>';
                 }
                 $fields.='</select></label>';
                 foreach (WebBuilder::DAYS as $day=>$label) {

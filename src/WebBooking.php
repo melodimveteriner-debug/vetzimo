@@ -188,8 +188,21 @@ final class WebBooking
         $rules=$draft['booking']??[];
         if (($rules['providers'][$branch]??'')!=='') return [];
         $roster=$this->web->roster($site['partner_id'],$branch);
+        return array_intersect_key($roster,array_flip(self::picked($rules,$branch,$roster,$this->web->roster($site['partner_id'],$branch,true))));
+    }
+    /**
+     * İşaretli kişiler. Yeni kayıtta kapatılanlar (staffOff) tutulur, böylece sonradan eklenen personel kendiliğinden görünür.
+     * Eski kayıtta (yalnız staff) o şubenin kendi ekibinden işaretlenmeyenler gizli kalır; diğer şubelerin personeli açıktır.
+     */
+    public static function picked(array $rules,string $branch,array $roster,array $home): array
+    {
+        $off=$rules['staffOff'][$branch]??null;
         $chosen=$rules['staff'][$branch]??null;
-        return is_array($chosen)?array_intersect_key($roster,array_flip($chosen)):$roster;
+        $ids=array_map('strval',array_keys($roster));
+        if (is_array($off)) return array_values(array_diff($ids,array_map('strval',$off)));
+        if (!is_array($chosen)) return $ids;
+        $chosen=array_map('strval',$chosen);
+        return array_values(array_filter($ids,static fn($id)=>in_array($id,$chosen,true)||!isset($home[$id])));
     }
     /** Taşınan randevu aynı kişide kalır; kişi artık listede değilse ilk uygun kişiye geçer. */
     public function staffFor(array $site,array $draft,string $branch,string $name): string
@@ -226,6 +239,12 @@ final class WebBooking
         if ($provider!=='' && !isset($roster[$provider])) return [];
         $providerHours=$rules['providerHours'][$branch][$start->format('N')]??[];
         $busy=array_filter($state->appointments??[],static fn($row)=>$row->branch===$dataBranch && $row->date===$day && self::booked($row) && ($ignore==='' || ($row->id??'')!==$ignore));
+        // Başka şubelerden de seçilebilen personel: o gün diğer şubelerdeki kendi randevuları da dolu sayılır (iki şubeye aynı saat verilmez).
+        $elsewhere=[];
+        foreach ($state->appointments??[] as $row) if ($row->branch!==$dataBranch && $row->date===$day && self::booked($row) && ($ignore==='' || ($row->id??'')!==$ignore)) {
+            $who=self::person($row->clinician??'');
+            if ($who!=='') $elsewhere[]=[$who,(object)['id'=>$row->id??'','branch'=>$dataBranch,'date'=>$day,'time'=>$row->time??'','endTime'=>$row->endTime??'','status'=>$row->status??'']];
+        }
         $team=$provider===''?$this->staffOptions($site,$draft,$branch):[];
         if ($staff!=='' && !isset($team[$staff])) return [];
         if ($team) {
@@ -242,9 +261,13 @@ final class WebBooking
                 if ($day===$now->format('Y-m-d') && $time<=$now->format('H:i')) continue;
                 $end=self::clock($minute+$duration);
                 if ($provider!=='' && !array_filter($providerHours,static fn($range)=>$range[0]<=$time && $end<=$range[1])) continue;
+                $taken=[];
+                foreach ($elsewhere as [$who,$other]) if (self::overlap((object)['id'=>'','branch'=>$dataBranch,'date'=>$day,'time'=>$time,'endTime'=>$end],$other)) $taken[$who]=true;
+                if ($provider!=='' && isset($taken[self::person($roster[$provider])])) continue;
                 $slot=(object)['id'=>'','branch'=>$dataBranch,'date'=>$day,'time'=>$time,'endTime'=>$end,'clinician'=>$roster[$provider]??'Klinik ataması bekleniyor'];
                 if ($team) {
                     $free=$team;$shared=0;
+                    foreach ($keys as $member=>$who) if (isset($taken[$who])) unset($free[$member]);
                     foreach ($busy as $other) if (self::overlap($slot,$other)) {
                         $who=self::person($other->clinician??'');
                         $hit=$who===''?false:array_search($who,$keys,true);

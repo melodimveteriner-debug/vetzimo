@@ -355,11 +355,35 @@ final class WebBuilder
         ];
     }
 
-    public function roster(string $partner,string $branch): array
+    /**
+     * Randevu ekibi [üyelik => ad]: bayi yöneticisi ile tüm aktif şubelerin şube yöneticisi ve personeli
+     * (ziyaretçi her şubeden hekimi seçebilir). $home=true eski davranış: yalnız bayi + o şubenin kendi ekibi.
+     * Sıra: bayi yöneticisi, o şubenin ekibi, diğer şubeler; her grupta ada göre.
+     */
+    public function roster(string $partner,string $branch,bool $home=false): array
     {
-        return array_column($this->query("SELECT m.id,m.name FROM identity_membership m JOIN identity_account a ON a.id=m.account_id
-            WHERE m.partner_id=? AND m.status='active' AND a.blocked=0 AND
-              (m.role='dealer' OR (m.branch_id=? AND m.role IN ('branch','staff'))) ORDER BY m.name,m.id",[$partner,$branch])->fetchAll(),'name','id');
+        $rows=array_filter($this->team($partner),static fn($m)=>$m['role']==='dealer'||$m['branch_id']===$branch||(!$home&&$m['active']));
+        usort($rows,static fn($a,$b)=>[$a['role']!=='dealer',$a['branch_id']!==$branch,$a['order']]<=>[$b['role']!=='dealer',$b['branch_id']!==$branch,$b['order']]);
+        return array_column($rows,'name','id');
+    }
+    /** Üyeliğin şube adı [üyelik => şube adı]; bayi yöneticisi ve tek şubeli klinikte boş. */
+    public function rosterBranches(string $partner): array
+    {
+        $names=array_column(array_map(static fn($b)=>['id'=>$b->id,'name'=>(string)($b->name??'')],$this->branches($partner)),'name','id');
+        if (count($names)<2) return [];
+        $out=[];
+        foreach ($this->team($partner) as $m) if ($m['role']!=='dealer' && ($names[$m['branch_id']]??'')!=='') $out[$m['id']]=$names[$m['branch_id']];
+        return $out;
+    }
+    private array $teams=[];
+    private function team(string $partner): array
+    {
+        if (isset($this->teams[$partner])) return $this->teams[$partner];
+        $active=array_flip(array_map(static fn($b)=>(string)$b->id,$this->branches($partner)));
+        $rows=$this->query("SELECT m.id,m.name,m.role,COALESCE(m.branch_id,'') branch_id FROM identity_membership m JOIN identity_account a ON a.id=m.account_id
+            WHERE m.partner_id=? AND m.status='active' AND a.blocked=0 AND m.role IN ('dealer','branch','staff') ORDER BY m.name,m.id",[$partner])->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as $i=>&$row) {$row['id']=(string)$row['id'];$row['order']=$i;$row['active']=isset($active[$row['branch_id']]);}
+        return $this->teams[$partner]=$rows;
     }
     public function domain(array $row,string $host): void
     {

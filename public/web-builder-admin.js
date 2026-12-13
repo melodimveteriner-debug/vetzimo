@@ -4,7 +4,19 @@ if (window.parent !== window) {
     try {
         if (window.parent.location.origin === location.origin) {
             document.body.classList.add("builder-embedded");
-            const sendHeight = () => window.parent.postMessage({type: "clinic-module-height", height: Math.ceil(document.documentElement.scrollHeight)}, location.origin);
+            // documentElement.scrollHeight çerçeve yüksekliğinin altına inmez; kısa bölümlere geçince çerçeve küçülmez ve
+            // altta boş beyaz alan kalırdı. İçeriğin gerçek alt kenarı ölçülür.
+            const contentHeight = () => {
+                const body = document.body, style = getComputedStyle(body);
+                let bottom = 0;
+                for (const el of body.children) {
+                    if (el.tagName === "SCRIPT" || getComputedStyle(el).position === "fixed") continue;
+                    const r = el.getBoundingClientRect();
+                    if (r.width || r.height) bottom = Math.max(bottom, r.bottom);
+                }
+                return Math.ceil(bottom + window.scrollY + (parseFloat(style.marginBottom) || 0) + (parseFloat(style.paddingBottom) || 0));
+            };
+            const sendHeight = () => window.parent.postMessage({type: "clinic-module-height", height: contentHeight()}, location.origin);
             new ResizeObserver(sendHeight).observe(document.body);
             addEventListener("load", sendHeight);
             document.addEventListener("click", event => {

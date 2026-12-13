@@ -394,7 +394,8 @@ final class WebBuilderPublic
         $staffField='';
         if ($team) {
             $staffField='<label>Hekim / personel<select name="staff"><option value="">Fark etmez · ilk uygun kişi</option>';
-            foreach ($team as $id=>$name) $staffField.='<option value="'.self::e((string)$id).'"'.((string)$id===$staff?' selected':'').' data-ui-preserve>'.self::e($name).'</option>';
+            $where=$this->web->rosterBranches($site['partner_id']);
+            foreach ($team as $id=>$name) $staffField.='<option value="'.self::e((string)$id).'"'.((string)$id===$staff?' selected':'').' data-ui-preserve>'.self::e($name.(isset($where[$id])?' ('.$where[$id].')':'')).'</option>';
             $staffField.='</select></label>';
         }
         $html.='<form class="public-form slot-form" method="get" action="'.$url.'">'.
