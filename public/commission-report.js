@@ -15,8 +15,9 @@ const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())
 export function parseRules(text) {
   try {
     const r = JSON.parse(text || "{}");
-    return {service: num(r.service), product: num(r.product), basis: r.basis === "collected" ? "collected" : "sales", staff: r.staff && typeof r.staff === "object" ? r.staff : {}};
-  } catch { return {service: 0, product: 0, basis: "sales", staff: {}}; }
+    const exclude = Array.isArray(r.exclude) ? r.exclude.filter(n => typeof n === "string" && n.trim()).slice(0, 300) : [];
+    return {service: num(r.service), product: num(r.product), basis: r.basis === "collected" ? "collected" : "sales", staff: r.staff && typeof r.staff === "object" ? r.staff : {}, exclude};
+  } catch { return {service: 0, product: 0, basis: "sales", staff: {}, exclude: []}; }
 }
 
 export function mountCommissionReport(root, api) {
@@ -34,6 +35,7 @@ export function mountCommissionReport(root, api) {
     const products = api.productIndex();
     const collected = api.collectedBySale();
     const staff = new Map();
+    const skip = new Set(rules.exclude || []);
     for (const sale of api.sales()) {
       const date = String(sale.date || "");
       if (date < from || date > to) continue;
@@ -42,6 +44,7 @@ export function mountCommissionReport(root, api) {
       if (amount <= 0) continue;
       const assigned = (sale.clinician || "").trim();
       const name = assigned || tr("Atanmamış");
+      if (assigned && skip.has(assigned)) continue; // Prime dahil edilmeyen personel raporda yer almaz.
       const lines = api.lines(sale);
       const gross = lines.map(l => Math.max(0, num(l.price) * (num(l.quantity) || 1) - num(l.discountAmount)));
       const sum = gross.reduce((a, b) => a + b, 0);
@@ -93,7 +96,7 @@ export function mountCommissionReport(root, api) {
     basis.append(el("span", tr("Hesaplama")), sel);
     base.append(field("Hizmet primi (%)", state.rules.service, "service"), field("Ürün primi (%)", state.rules.product, "product"), basis);
     const table = el("table", "", {className: "cr-staff-rates"});
-    const h = el("tr"); for (const l of ["Personel", "Hizmet primi (%)", "Ürün primi (%)"]) h.append(el("th", tr(l)));
+    const h = el("tr"); for (const l of ["Prime dahil", "Personel", "Hizmet primi (%)", "Ürün primi (%)"]) h.append(el("th", tr(l)));
     table.append(h);
     for (const n of names) {
       const r = el("tr"), rate = state.rules.staff[n] || {};
@@ -101,19 +104,23 @@ export function mountCommissionReport(root, api) {
       const s = el("input", "", {value: rate.service ?? "", placeholder: tr("Genel"), inputMode: "decimal"}); s.dataset.staff = n; s.dataset.kind = "service";
       const p = el("input", "", {value: rate.product ?? "", placeholder: tr("Genel"), inputMode: "decimal"}); p.dataset.staff = n; p.dataset.kind = "product";
       const ts = el("td"); ts.append(s); const tp = el("td"); tp.append(p);
-      r.append(c, ts, tp); table.append(r);
+      const inc = el("input", "", {type: "checkbox", checked: !state.rules.exclude.includes(n), className: "cr-include"}); inc.dataset.include = n;
+      inc.setAttribute("aria-label", tr("Prime dahil") + ": " + n);
+      const ti = el("td"); ti.append(inc);
+      r.append(ti, c, ts, tp); table.append(r);
     }
     const error = el("p", "", {className: "form-error", role: "alert"});
     const save = el("button", tr("Oranları kaydet"), {type: "submit", className: "button primary"});
     const cancel = el("button", tr("Vazgeç"), {type: "button", className: "button"});
     cancel.addEventListener("click", () => { state.editing = false; draw(); });
     const actions = el("div", "", {className: "cr-actions"}); actions.append(save, cancel);
-    form.append(base, el("p", tr("Boş bırakılan personel oranlarında genel oran uygulanır."), {className: "cr-muted"}), el("div", "", {className: "cr-table"}), error, actions);
+    form.append(base, el("p", tr("Boş bırakılan personel oranlarında genel oran uygulanır.") + " " + tr("İşareti kaldırılan personel prim raporuna dahil edilmez."), {className: "cr-muted"}), el("div", "", {className: "cr-table"}), error, actions);
     form.querySelector(".cr-table").append(table);
     form.addEventListener("submit", async e => {
       e.preventDefault();
       const valid = v => v === "" || (/^\d{1,2}([.,]\d{1,2})?$/.test(v) && num(v) <= 100);
-      const next = {service: form.elements.service.value.trim(), product: form.elements.product.value.trim(), basis: sel.value, staff: {}};
+      const next = {service: form.elements.service.value.trim(), product: form.elements.product.value.trim(), basis: sel.value, staff: {}, exclude: []};
+      for (const i of form.querySelectorAll("input[data-include]")) if (!i.checked) next.exclude.push(i.dataset.include);
       if (![next.service, next.product].every(valid)) { error.textContent = tr("Oranlar 0 ile 100 arasında olmalı."); return; }
       for (const i of form.querySelectorAll("input[data-staff]")) {
         const v = i.value.trim();
@@ -164,7 +171,8 @@ export function mountCommissionReport(root, api) {
     const tile = (label, value) => { const d = el("div", "", {className: "cr-tile"}); d.append(el("strong", value), el("span", tr(label))); tiles.append(d); };
     tile("Toplam ciro", money(totals.total)); tile("Toplam prim", money(totals.commission)); tile("Satış sayısı", String(totals.count)); tile("Personel", String(rows.length));
     const unassigned = rows.find(r => r.name === tr("Atanmamış"));
-    const rateNote = el("p", (unassigned ? tr("Personeli girilmemiş satışlara prim hesaplanmaz.") + " " : "") + tr("Genel oran") + ": " + tr("Hizmet") + " %" + state.rules.service + " · " + tr("Ürün") + " %" + state.rules.product + " · " + tr(state.rules.basis === "collected" ? "Yalnız tahsil edilen tutar üzerinden" : "Satış tutarı üzerinden"), {className: "cr-muted"});
+    const excl = state.rules.exclude || [];
+    const rateNote = el("p", (excl.length ? tr("Prime dahil olmayan") + ": " + excl.join(", ") + ". " : "") + (unassigned ? tr("Personeli girilmemiş satışlara prim hesaplanmaz.") + " " : "") + tr("Genel oran") + ": " + tr("Hizmet") + " %" + state.rules.service + " · " + tr("Ürün") + " %" + state.rules.product + " · " + tr(state.rules.basis === "collected" ? "Yalnız tahsil edilen tutar üzerinden" : "Satış tutarı üzerinden"), {className: "cr-muted"});
 
     const card = el("section", "", {className: "cr-card"});
     if (!rows.length) card.append(el("p", tr("Bu dönemde satış yok."), {className: "cr-empty"}));

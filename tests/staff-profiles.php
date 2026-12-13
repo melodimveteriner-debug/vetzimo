@@ -54,7 +54,10 @@ ok(fails(fn()=>$s->act($other,'publish',(object)['account'=>'a-ayse'],$now),404)
 ok(!array_filter($s->overview($other,$now)['members'],fn($m)=>$m['account']==='a-ayse'),'başka bayi ekibi gördü');
 // Görünürlük: yıl yalnız kendisine ve yöneticiye
 $row=fn($ov,$a)=>array_values(array_filter($ov['members'],fn($m)=>$m['account']===$a))[0];
-ok($row($s->overview($can,$now),'a-ayse')['birthday']==='12-14','ekip arkadaşı doğum yılını gördü');
+// Ekip sayfası yalnız bayi yöneticisine: personel yalnız kendi profilini görür, sıralama/kurallar gelmez (sağ üst menü › Profili düzenle).
+$canOv=$s->overview($can,$now);
+ok(count($canOv['members'])===1 && $canOv['members'][0]['account']==='a-can' && $canOv['members'][0]['self'] && $canOv['board']===null && $canOv['rules']===null && !$canOv['canManage'],'personel ekip sayfasını/başkalarını gördü');
+ok(!array_filter($s->overview($ayse,$now)['members'],fn($m)=>$m['account']!=='a-ayse'),'personel ekip arkadaşının profilini gördü');
 ok($row($s->overview($boss,$now),'a-ayse')['birthday']==='1990-12-14' && $row($s->overview($boss,$now),'a-ayse')['birthdayTomorrow'],'yönetici tam tarihi/yarın işaretini görmedi');
 // Fotoğraf + yayın
 $s->photo($boss,(object)['account'=>'a-ayse','image'=>jpeg(2)],$now);
@@ -84,6 +87,7 @@ ok(StaffProfiles::matchesDay('02-29',$d('2027-03-01')) && !StaffProfiles::matche
 // Bildirim: yönetici yarın doğum gününü görür; kendisininkini görmez; profili eksik olana hatırlatma
 ok(count(array_filter($s->alerts($boss,$now),fn($i)=>$i['kind']==='birthday'))===1,'yöneticiye doğum günü bildirimi gelmedi');
 ok(!array_filter($s->alerts($ayse,$now),fn($i)=>$i['kind']==='birthday'),'personele yönetici bildirimi gitti');
+ok(array_values(array_filter($s->alerts($boss2,$now),fn($i)=>$i['kind']==='profile'))[0]['href']==='#profilim','profil hatırlatması Profilim sayfasına gitmiyor');
 ok((bool)array_filter($s->alerts($boss2,$now),fn($i)=>$i['kind']==='profile'),'profili eksik olana hatırlatma yok');
 // Şube sıralaması: Merkez (Ayşe 2 satış) ve Kuzey (Can 1 satış); genel + şube içi, üç puan kaynağı
 $login=new DealerLogin($db,str_repeat('p',32)); $identity=new IdentityApi($db); $work=new DealerWorkspace($db); $api=new ClinicApi($work);
@@ -110,7 +114,14 @@ ok(count($kuzey['rows'])===1 && $kuzey['rows'][0]['name']==='Can Demir' && $kuze
 [$o]=$pts('branch'); ok(($o['Ayşe Yılmaz']??0)===200 && ($o['Can Demir']??0)===200,'şube kipi puanı yanlış: '.json_encode($o,JSON_UNESCAPED_UNICODE));
 [$o,$b]=$pts('both'); ok(($o['Ayşe Yılmaz']??0)===400 && ($o['Can Demir']??0)===320 && $b['scope']==='both','ikisi birden puanı yanlış: '.json_encode($o,JSON_UNESCAPED_UNICODE));
 $staffView=$s->overview($can,$now)['board'];
-ok(!isset($staffView['live'][0]['profit']) && !isset($staffView['groups'][0]['rows'][0]['revenue']),'personel tutarları gördü');
+ok($staffView===null,'personel sıralama/tutarları gördü');
+// Katılımcı seçimi: işareti kaldırılan kişi sıralamada yok, puan almaz; geçersiz kimlikler atılır
+$s->saveRules($boss,(object)['rules'=>['profit'=>[100,60,30],'sales'=>[100,60,30],'pointValue'=>1,'scope'=>'both','exclude'=>['a-can','bad id!',str_repeat('x',90)]]],$now);
+$ex=$s->overview($boss,$now);
+ok($ex['rules']['exclude']===['a-can'],'hariç listesi temizlenmedi: '.json_encode($ex['rules']['exclude']));
+ok(!array_filter($ex['board']['live'],fn($r)=>$r['account']==='a-can') && $row($ex,'a-can')['included']===false && $row($ex,'a-ayse')['included']===true,'hariç tutulan sıralamada kaldı');
+ok(!array_filter($ex['board']['groups'],fn($g)=>array_filter($g['rows'],fn($r)=>$r['account']==='a-can')),'hariç tutulan şube sıralamasında kaldı');
+[$o]=$pts('both'); ok(($o['Can Demir']??0)===320,'kurallar yeniden kaydedilince katılım geri gelmedi');
 // Paralel ay kapanışı: 12 süreç, tek kapanış
 // (Kasım, yönetici sayfayı açınca kapandı; Aralık Ocak'ta 12 süreçle aynı anda kapatılır.)
 $jan=(new DateTimeImmutable('2027-01-13 10:00:00',new DateTimeZone('Europe/Istanbul')))->getTimestamp();
@@ -140,4 +151,14 @@ ok(mb_strlen('Yarın Ayşe Yılmaz doğum günü.')<70,'SMS kısa değil');
 // Sil
 $s->act($boss,'delete',(object)['account'=>'a-ayse'],$now);
 ok(!(int)$db->query("SELECT COUNT(*) FROM staff_profile WHERE account_id='a-ayse'")->fetchColumn(),'profil silinmedi');
+// İstemci: Ekip, Ödüller ve Prim yalnız bayi yöneticisine; iki sekme tek sayfa; herkes için sağ üst menü › Profili düzenle (#profilim)
+$app=(string)file_get_contents(dirname(__DIR__).'/public/app.js');
+ok(str_contains($app,'if(e==="ekip-profilleri")return vzTeamMgr();') && str_contains($app,'if(e==="prim-raporu")return vzTeamMgr()&&'),'ekip/prim sayfası yalnız yöneticiye kısıtlı değil');
+ok(str_contains($app,'function vzTeamMgr(){return!!S.php&&!S.preview&&S.role==="dealer"}'),'yönetici koşulu değişti');
+ok(str_contains($app,'k("Profili düzenle"') && str_contains($app,'location.hash="profilim"') && str_contains($app,'if(e==="profilim")return!!S.php'),'sağ üst menüde Profili düzenle yok');
+ok(str_contains($app,'vzTeamHub(v("teamHubMount"),e==="prim-raporu"?"prim":"ekip")') && substr_count($app,'staff-profiles.js?v=2')===1 && substr_count($app,'commission-report.js?v=3')===1,'tek sayfa iki sekme bağlantısı bozuk');
+$cr=(string)file_get_contents(dirname(__DIR__).'/public/commission-report.js');
+ok(str_contains($cr,'skip.has(assigned)') && str_contains($cr,'input[data-include]'),'prim raporu katılımcı seçimi yok');
+$sp=(string)file_get_contents(dirname(__DIR__).'/public/staff-profiles.js');
+ok(str_contains($sp,'exclude: [...pbox.querySelectorAll') && str_contains($sp,'mode === "self"'),'ekip profilleri katılımcı seçimi / profilim yok');
 echo "Ekip profilleri: TAMAM\n";

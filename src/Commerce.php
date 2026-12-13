@@ -589,6 +589,22 @@ final class Commerce
      */
     public function deleteLeads(array $ids,int $now): int
     {
+        // Eşzamanlı toplu silmelerde kilitlenme (1213) olursa işlem kısa beklemeyle yeniden denenir; her başvuru yine tek kez sayılır.
+        for ($try=1;;$try++) {
+            try { $n=$this->deleteLeadsOnce($ids); break; }
+            catch (\PDOException $e) {
+                if ($try>=5 || !in_array((int)($e->errorInfo[1] ?? 0),[1213,1205],true)) throw $e;
+                usleep(random_int(20000,80000)*$try);
+            }
+        }
+        // Eski doğrulama kayıtlarının temizliği ayrı ve kilitsiz: silme işlemlerini birbirine bağlamaz (son 24 saat günlük sınır için kalır).
+        try { $this->db->prepare('DELETE v FROM demo_verification v LEFT JOIN clinic_lead l ON l.id=v.lead_id WHERE l.id IS NULL AND v.sent_at<?')->execute([$now-86400]); }
+        catch (\PDOException) { /* bir sonraki silmede yeniden denenir */ }
+        return $n;
+    }
+
+    private function deleteLeadsOnce(array $ids): int
+    {
         $marks=implode(',',array_fill(0,count($ids),'?'));
         $this->db->beginTransaction();
         try {
@@ -600,11 +616,10 @@ final class Commerce
                 $this->db->prepare("DELETE FROM clinic_lead_review WHERE lead_id IN ($m)")->execute($found);
                 $this->db->prepare("DELETE FROM clinic_lead WHERE id IN ($m)")->execute($found);
             }
-            $this->db->prepare('DELETE v FROM demo_verification v LEFT JOIN clinic_lead l ON l.id=v.lead_id WHERE l.id IS NULL AND v.sent_at<?')->execute([$now-86400]);
             $this->db->commit();
             return count($found);
         } catch (\Throwable $error) {
-            $this->db->rollBack();
+            if ($this->db->inTransaction()) $this->db->rollBack();
             throw $error;
         }
     }

@@ -28,7 +28,7 @@ const CSS = `
 .sp-danger{color:#b91c1c!important;border-color:color-mix(in srgb,#b91c1c 35%,transparent)!important}
 .sp-form{display:grid;gap:14px;padding:18px;border-radius:18px;background:var(--paper,#fff);box-shadow:0 12px 30px rgba(30,20,70,.1)}
 .sp-form .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
-.sp-form label{display:grid;gap:4px;font-weight:600}.sp-form label small{font-weight:400;color:var(--muted,#667)}
+.sp-form label{display:grid;gap:4px;font-weight:600;align-content:start}.sp-form label small{font-weight:400;color:var(--muted,#667)}
 .sp-form input,.sp-form textarea{font:inherit;padding:9px 11px;border-radius:10px;border:1px solid color-mix(in srgb,var(--ink,#223) 18%,transparent);background:transparent;color:inherit;min-width:0}
 .sp-form textarea{min-height:90px;resize:vertical}
 .sp-form fieldset{border:1px dashed color-mix(in srgb,var(--accent,#6a3df0) 40%,transparent);border-radius:14px;padding:12px 14px;display:grid;gap:10px;min-width:0}
@@ -48,13 +48,20 @@ const CSS = `
 .sp-table{width:100%;border-collapse:collapse;font-size:.9rem}.sp-table th,.sp-table td{text-align:left;padding:7px 6px;border-bottom:1px solid color-mix(in srgb,var(--ink,#223) 9%,transparent)}
 .sp-table td.n,.sp-table th.n{text-align:right;font-variant-numeric:tabular-nums}.sp-table td:first-child{min-width:120px}
 .sp-wrap{overflow-x:auto}
+.sp-chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:5px 12px;font-size:.85rem;font-weight:600;background:color-mix(in srgb,#10b981 14%,var(--paper,#fff));border:1px solid color-mix(in srgb,#10b981 35%,transparent)}
+.sp-people{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+.sp-people label{display:flex;align-items:center;gap:10px;font-weight:500;padding:8px 10px;border-radius:12px;border:1px solid color-mix(in srgb,var(--ink,#223) 12%,transparent);cursor:pointer;min-width:0}
+.sp-people label:has(input:checked){border-color:color-mix(in srgb,#10b981 55%,transparent);background:color-mix(in srgb,#10b981 7%,transparent)}
+.sp-people input{width:18px;height:18px;flex:0 0 auto}.sp-people span{overflow-wrap:anywhere}.sp-people small{display:block;color:var(--muted,#667)}
+.sp-self{max-width:860px}
 .sp-gift{display:grid;grid-template-columns:120px 1fr auto;gap:8px;align-items:center}
 @media (max-width:560px){.sp-gift{grid-template-columns:1fr}.sp-hero{padding:18px}}
 `;
 
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
-export function mountStaffProfiles(root, { api, tr, toast, money, readonly = false }) {
+// mode: "full" (eski tek sayfa), "hub" (Ekip, Ödüller ve Prim sayfasının sekmesi; başlık dışarıda) veya "self" (sağ üst menü › Profili düzenle).
+export function mountStaffProfiles(root, { api, tr, toast, money, readonly = false, mode = "full" }) {
   if (!document.getElementById("sp-css")) { const s = h("style"); s.id = "sp-css"; s.textContent = CSS; document.head.append(s); }
   const T = s => (tr ? tr(s) : s);
   const say = m => (toast ? toast(m) : alert(m));
@@ -81,12 +88,26 @@ export function mountStaffProfiles(root, { api, tr, toast, money, readonly = fal
     const i = h("img", "sp-avatar"); i.src = "/api/staff-photo/" + m.photo; i.alt = m.name; i.loading = "lazy"; return i;
   }
 
+  function renderSelf() {
+    root.replaceChildren();
+    root.classList.add("sp-page", "sp-self");
+    const me = data.members.find(m => m.self);
+    const hero = h("section", "sp-hero");
+    hero.append(h("h2", "", T("Profilim")), h("p", "", T("Ekip profilinizi buradan düzenleyin. Doğum tarihiniz ekip içinde doğum günü hatırlatması için kullanılır.")));
+    root.append(hero);
+    if (!me) { root.append(h("p", "sp-note warn", T("Ekip profilleri yüklenemedi."))); return; }
+    root.append(form(me));
+  }
+
   function render() {
+    if (mode === "self") return renderSelf();
     root.replaceChildren();
     root.classList.add("sp-page");
-    const hero = h("section", "sp-hero");
-    hero.append(h("h2", "", T("Ekip Profilleri ve Ödüller")), h("p", "", T("Ekibinizi tanıtın, ayın en çok kâr ve satış yapanlarını ödüllendirin, doğum günlerini kaçırmayın.")));
-    root.append(hero);
+    if (mode !== "hub") {
+      const hero = h("section", "sp-hero");
+      hero.append(h("h2", "", T("Ekip Profilleri ve Ödüller")), h("p", "", T("Ekibinizi tanıtın, ayın en çok kâr ve satış yapanlarını ödüllendirin, doğum günlerini kaçırmayın.")));
+      root.append(hero);
+    }
     const me = data.members.find(m => m.self);
     if (me && !me.birthday) {
       const n = h("div", "sp-note warn"); n.append(h("strong", "", T("Profilinizi tamamlayın:") + " "), document.createTextNode(T("Doğum tarihinizi gün, ay ve yıl olarak eksiksiz girin.")));
@@ -99,6 +120,11 @@ export function mountStaffProfiles(root, { api, tr, toast, money, readonly = fal
     for (const [k, l] of list) {
       const b = h("button", "", l); b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(tab === k));
       b.onclick = () => { tab = k; editing = null; render(); }; tabs.append(b);
+    }
+    if (data.canManage) {
+      const inc = data.members.filter(m => m.included !== false).length;
+      const chip = h("span", "sp-chip", "✔ " + T("Puan ve ödüllere dahil") + ": " + inc + "/" + data.members.length);
+      chip.title = T("Katılımcıları Puan ve hediye kuralları sekmesinden seçin."); tabs.append(chip);
     }
     root.append(tabs);
     if (tab === "team") root.append(editing ? form(data.members.find(m => m.account === editing)) : team());
@@ -122,6 +148,7 @@ export function mountStaffProfiles(root, { api, tr, toast, money, readonly = fal
       if (m.birthdayTomorrow) badges.append(h("span", "sp-badge cake", "🎂 " + T("Yarın doğum günü")));
       else if (m.birthday) badges.append(h("span", "sp-badge", "🎂 " + dayText(m.birthday)));
       if (!m.hasProfile) badges.append(h("span", "sp-badge", T("Profil yok")));
+      if (data.canManage && m.included === false) badges.append(h("span", "sp-badge", "⛔ " + T("Puana dahil değil")));
       card.append(badges);
       if (m.bioShort) card.append(h("p", "sp-bio", m.bioShort));
       if (m.hobbies) card.append(h("p", "sp-bio", "🎯 " + m.hobbies));
@@ -215,7 +242,7 @@ export function mountStaffProfiles(root, { api, tr, toast, money, readonly = fal
     f.append(priv);
     const bar = h("div", "sp-actions");
     const save = h("button", "button primary", T("Kaydet")); save.type = "submit";
-    bar.append(save, btn(T("Vazgeç"), () => { editing = null; render(); }));
+    bar.append(save, btn(T("Vazgeç"), () => { if (mode === "self") history.back(); else { editing = null; render(); } }));
     f.append(bar);
     f.onsubmit = async ev => {
       ev.preventDefault();
@@ -224,6 +251,7 @@ export function mountStaffProfiles(root, { api, tr, toast, money, readonly = fal
       const body = { account: m.account, name: v.name, title: v.title, specialty: v.specialty, birthday: v.birthday, bioShort: v.bioShort, bio: v.bio, hobbies: v.hobbies };
       if (data.canManage) body.position = Number(v.position || 0);
       if (await call("", body)) { say(T("Profil kaydedildi.")); editing = null; render(); }
+      else if (mode === "self") save.disabled = false;
     };
     if (readonly) f.querySelectorAll("input,textarea,button[type=submit]").forEach(x => { x.disabled = true; });
     return f;
@@ -307,6 +335,18 @@ export function mountStaffProfiles(root, { api, tr, toast, money, readonly = fal
     sc.append(sel, h("small", "", T("İki sıralama da her zaman görünür. Tek şubeniz varsa puan bir kez verilir.")));
     r3.append(sc);
     f.append(r1, r2, r3);
+    const people = h("fieldset"); people.append(h("legend", "", "👥 " + T("Sıralama, puan ve ödüllere dahil olanlar")));
+    people.append(h("small", "", T("İşareti kaldırılan kişi sıralamada görünmez ve puan almaz. Yeni eklenen ekip üyeleri otomatik dahil olur.")));
+    const pbox = h("div", "sp-people");
+    for (const m of data.members) {
+      const l = h("label"), c = h("input"); c.type = "checkbox"; c.checked = m.included !== false; c.dataset.account = m.account;
+      const t = h("span"); t.append(document.createTextNode(m.name), h("small", "", m.roles.map(roleName).join(", ")));
+      l.append(c, t); pbox.append(l);
+    }
+    const all = h("div", "sp-actions");
+    all.append(btn(T("Tümünü seç"), () => pbox.querySelectorAll("input").forEach(x => { x.checked = true; })), btn(T("Hiçbirini seçme"), () => pbox.querySelectorAll("input").forEach(x => { x.checked = false; })));
+    people.append(pbox, all);
+    f.append(people);
     const gifts = h("fieldset"); gifts.append(h("legend", "", "🎁 " + T("Yıl sonu hediye basamakları")));
     const rowsBox = h("div", "sp-page");
     const addRow = (g = { points: "", gift: "" }) => {
@@ -324,6 +364,7 @@ export function mountStaffProfiles(root, { api, tr, toast, money, readonly = fal
       ev.preventDefault();
       const v = Object.fromEntries(new FormData(f).entries());
       const body = { rules: { profit: [v.p0, v.p1, v.p2].map(Number), sales: [v.s0, v.s1, v.s2].map(Number), pointValue: Number(v.pointValue || 0), scope: v.scope || "all",
+        exclude: [...pbox.querySelectorAll("input[data-account]")].filter(x => !x.checked).map(x => x.dataset.account),
         gifts: [...rowsBox.children].map(l => ({ points: Number(l.querySelector("[data-k=points]").value || 0), gift: l.querySelector("[data-k=gift]").value })) } };
       if (await call("/rules", body)) { say(T("Kurallar kaydedildi.")); render(); }
     };

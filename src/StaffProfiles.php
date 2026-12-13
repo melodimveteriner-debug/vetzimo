@@ -20,7 +20,7 @@ final class StaffProfiles
 {
     public const PHOTO_BYTES = 3_000_000;
     private const ROLES = ['dealer', 'branch', 'staff'];
-    private const DEFAULT_RULES = ['profit' => [100, 60, 30], 'sales' => [100, 60, 30], 'pointValue' => 0, 'gifts' => [], 'scope' => 'all'];
+    private const DEFAULT_RULES = ['profit' => [100, 60, 30], 'sales' => [100, 60, 30], 'pointValue' => 0, 'gifts' => [], 'scope' => 'all', 'exclude' => []];
     public const SCOPES = ['all', 'branch', 'both'];
 
     public function __construct(private readonly PDO $db) {}
@@ -145,6 +145,12 @@ final class StaffProfiles
             $out['gifts'] = $gifts;
         }
         if (isset($r['scope']) && in_array($r['scope'], self::SCOPES, true)) $out['scope'] = $r['scope'];
+        // Sıralama ve puana katılmayan ekip üyeleri (hesap kimliği). Yeni üyeler varsayılan olarak katılır.
+        if (isset($r['exclude']) && is_array($r['exclude'])) {
+            $ex = [];
+            foreach (array_slice(array_values($r['exclude']), 0, 500) as $a) if (is_string($a) && preg_match('/\A[A-Za-z0-9_-]{1,80}\z/', $a)) $ex[$a] = true;
+            $out['exclude'] = array_keys($ex);
+        }
         return $out;
     }
 
@@ -164,7 +170,10 @@ final class StaffProfiles
         $me = (string)$actor['account_id'];
         $tomorrow = (new \DateTimeImmutable('@'.$now))->setTimezone(self::tz())->modify('+1 day');
         $list = [];
+        $excluded = array_flip($this->rules($partner)['exclude']);
         foreach ($members as $a => $m) {
+            // Ekip sayfası (profiller, sıralama, ödüller) yalnız bayi yöneticisine açıktır; diğer üyeler yalnız kendi profilini görür.
+            if (!$manager && $a !== $me) continue;
             $p = $profiles[$a] ?? null;
             $self = $a === $me;
             $row = ['account' => $a, 'name' => ($p['display_name'] ?? '') ?: $m['name'], 'memberName' => $m['name'], 'roles' => $m['roles'],
@@ -172,7 +181,7 @@ final class StaffProfiles
                 'title' => (string)($p['title'] ?? ''), 'specialty' => (string)($p['specialty'] ?? ''), 'bioShort' => (string)($p['bio_short'] ?? ''),
                 'bio' => (string)($p['bio'] ?? ''), 'hobbies' => (string)($p['hobbies'] ?? ''),
                 'photo' => $p && $p['photo'] ? (string)$p['photo'] : '', 'published' => (bool)($p['published'] ?? false),
-                'position' => (int)($p['position'] ?? 0), 'updatedAt' => (int)($p['updated_at'] ?? 0)];
+                'position' => (int)($p['position'] ?? 0), 'updatedAt' => (int)($p['updated_at'] ?? 0), 'included' => !isset($excluded[$a])];
             // Doğum tarihinin yılı yalnız kişinin kendisine ve bayi yöneticisine görünür; ekip gün/ayı görür.
             $bd = (string)($p['birth_date'] ?? '');
             $row['birthday'] = $bd === '' ? '' : (($self || $manager) ? $bd : substr($bd, 5));
@@ -180,6 +189,7 @@ final class StaffProfiles
             $list[] = $row;
         }
         usort($list, static fn($x, $y) => [$y['self'], $x['position'], $x['name']] <=> [$x['self'], $y['position'], $y['name']]);
+        if (!$manager) return ['canManage' => false, 'me' => $me, 'members' => $list, 'rules' => null, 'board' => null];
         return ['canManage' => $manager, 'me' => $me, 'members' => $list, 'rules' => $this->rules($partner), 'board' => $this->board($actor, $members, $now)];
     }
 
@@ -308,6 +318,7 @@ final class StaffProfiles
      */
     private function compute(string $partner, string $period, array $members, int $now, array $rules): array
     {
+        $members = array_diff_key($members, array_flip($rules['exclude'] ?? []));
         $groups = $this->groups($partner);
         $scope = count($groups) > 1 ? $rules['scope'] : 'all';
         $all = self::award($this->ranking($partner, $period, $members, $now), $rules, $scope !== 'branch');
@@ -539,7 +550,7 @@ final class StaffProfiles
             $bd = $q->fetchColumn();
         } catch (\PDOException) { return $items; }
         if (!$bd) $items[] = ['key' => 'staff-profile:'.$actor['account_id'], 'kind' => 'profile', 'tone' => 'info', 'title' => 'Ekip profilinizi tamamlayın',
-            'body' => 'Doğum tarihinizi (gün, ay, yıl) ve kısa biyografinizi girin.', 'href' => '#ekip-profilleri', 'time' => $now, 'auto' => false];
+            'body' => 'Doğum tarihinizi (gün, ay, yıl) ve kısa biyografinizi girin.', 'href' => '#profilim', 'time' => $now, 'auto' => false];
         return $items;
     }
 
