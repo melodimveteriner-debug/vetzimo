@@ -298,6 +298,11 @@ final class Commerce
         $caps=$body->capabilities ?? null;
         $settings['capabilities']=[];
         foreach (array_keys(ClinicAccess::FEATURES) as $key) $settings['capabilities'][$key]=!is_object($caps) || ($caps->$key ?? false)===true;
+        // Hediye SMS: pakete yeni abonelik açıldığında (hediye açıkken) bayiye bir kez yüklenir.
+        $gift=$body->giftSms ?? 0;
+        if (!is_int($gift) || $gift<0 || $gift>1000000) throw new RuntimeException('Hediye SMS adedi 0 ile 1.000.000 arasında olmalıdır.',422);
+        $settings['giftSms']=$gift;
+        $settings['giftText']=mb_substr(trim(preg_replace('/\s+/u',' ',is_string($body->giftText ?? null)?$body->giftText:'')),0,160);
         // Ücretsiz paket = demo: yönetim panelindeki tickleri demo hesaplarında aynen uygulanır.
         if ($id==='ucretsiz') $settings['demoTicks']=true;
         // Silinmiş bir paket kodu yeniden kullanılırsa eski (silindi) kaydının yerine yazılır.
@@ -355,6 +360,62 @@ final class Commerce
         return $base;
     }
 
+    private const GIFT_ID='0000000000000000000000000000a008';
+
+    /** Hediye SMS genel ayarı: açık/kapalı ve hediyenin türü (VetZimo SMS ya da kendi hattından ek SMS hakkı). */
+    public function giftSettings(): array
+    {
+        try {
+            $q=$this->db->prepare("SELECT payload FROM center_management WHERE id=? AND kind='sms_gift'");
+            $q->execute([self::GIFT_ID]);
+            $s=json_decode((string)$q->fetchColumn(),true) ?: [];
+        } catch (\PDOException) { $s=[]; }
+        return ['enabled'=>($s['enabled'] ?? false)===true,'kind'=>in_array($s['kind'] ?? '',['vsms','sms'],true)?$s['kind']:'vsms',
+            'changedAt'=>(int)($s['changedAt'] ?? 0),'changedBy'=>(string)($s['changedBy'] ?? '')];
+    }
+
+    public function saveGiftSettings(object $body,string $actor,int $now): array
+    {
+        $kind=$body->kind ?? 'vsms';
+        if (!in_array($kind,['vsms','sms'],true)) throw new RuntimeException('Hediye türü geçersiz.',422);
+        $payload=['enabled'=>($body->enabled ?? false)===true,'kind'=>$kind,'changedAt'=>$now,'changedBy'=>mb_substr($actor,0,120)];
+        $this->db->prepare("INSERT INTO center_management(id,kind,payload) VALUES (?,'sms_gift',?) ON DUPLICATE KEY UPDATE payload=VALUES(payload)")
+            ->execute([self::GIFT_ID,json_encode($payload,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)]);
+        return $this->giftSettings();
+    }
+
+    /** Hediye SMS özeti: verilen toplam, bayi sayısı ve son hediyeler (merkez paneli). */
+    public function giftStats(): array
+    {
+        try {
+            $sum=$this->db->query("SELECT COUNT(*) n,COUNT(DISTINCT partner_id) p,COALESCE(SUM(delta),0) s FROM clinic_addon_ledger WHERE ref LIKE 'gift:%'")->fetch(PDO::FETCH_ASSOC) ?: [];
+            $last=$this->db->query("SELECT l.partner_id,p.name,l.kind,l.delta,l.reason,l.created_at FROM clinic_addon_ledger l LEFT JOIN partner_account p ON p.id=l.partner_id WHERE l.ref LIKE 'gift:%' ORDER BY l.id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
+        } catch (\PDOException) { $sum=[]; $last=[]; }
+        return ['grants'=>(int)($sum['n'] ?? 0),'partners'=>(int)($sum['p'] ?? 0),'total'=>(int)($sum['s'] ?? 0),'recent'=>$last];
+    }
+
+    /**
+     * Yeni açılan (yönetici ataması veya ödeme) dönem için paket hediyesini yükler. Hediye kapalıysa ya da pakette hediye yoksa
+     * hiçbir şey yapılmaz; daha önce verilmiş hediyeler kredi defterinde kalır ve kullanılmaya devam eder. Demo dönemine hediye verilmez.
+     */
+    public function grantGift(string $partner,string $planId,int $subscriptionId,string $kind,int $now): int
+    {
+        if (!in_array($kind,['assigned','paid'],true) || $subscriptionId<1) return 0;
+        $g=$this->giftSettings();
+        if (!$g['enabled']) return 0;
+        $plan=$this->catalog()[$planId] ?? null;
+        $amount=(int)($plan['giftSms'] ?? 0);
+        if (!$plan || $amount<1) return 0;
+        $ref='gift:sub:'.$subscriptionId;
+        // Aynı dönem için eşzamanlı iki çağrı çift hediye yüklemesin: işlem içindeyse bayi satırı kilitlenir.
+        if ($this->db->inTransaction()) $this->db->prepare('SELECT id FROM partner_account WHERE id=? FOR UPDATE')->execute([$partner]);
+        // Kilitli okuma: işlem içinde son işlenmiş satırları görür (anlık görüntü değil).
+        $q=$this->db->prepare('SELECT 1 FROM clinic_addon_ledger WHERE partner_id=? AND ref=?'.($this->db->inTransaction()?' FOR UPDATE':''));
+        try { $q->execute([$partner,$ref]); if ($q->fetchColumn()) return 0; } catch (\PDOException $e) { if ($e->getCode()!=='42S02') throw $e; }
+        (new AddonPackages($this->db))->add($partner,$g['kind'],$amount,'Paket hediyesi: '.$plan['name'].' · '.number_format($amount,0,',','.').' SMS',$ref,$now,'Hediye SMS');
+        return $amount;
+    }
+
     public function publishedCatalog(): array
     {
         return array_filter($this->catalog(),static fn(array $plan): bool=>($plan['published'] ?? true)!==false);
@@ -384,6 +445,7 @@ final class Commerce
             return '<span class="pk-limit muted">'.($v===null||$v===''?'—':$e((string)$v)).'</span>';
         };
         $cards='';
+        $gift=$this->giftSettings();
         foreach ($plans as $n=>$plan) {
             $featured=($plan['id'] ?? '')==='plus' ? ' featured' : '';
             $cards.='<article class="pk-card'.$featured.'" style="--i:'.$n.'">'.($featured?'<span class="pk-badge">En çok tercih edilen</span>':'').'<h2>'.$e($plan['name']).'</h2><p>'.$e($plan['description']).'</p>';
@@ -396,6 +458,12 @@ final class Commerce
                 $vat=$plan['vat']==='included'?'KDV dahil':'+ KDV';
                 $note=$free?'<span>'.max(1,(int)(((array)($plan['terms'] ?? []))['trial'] ?? 14)).'</span> <span>günlük deneme</span>':($price===null?($quote?$label:$label.' · '.$vat):$label.' · '.$vat);
                 $cards.='<div class="pk-price" data-price="'.$key.'"'.($key==='yearly'?' hidden':'').'><strong>'.$amount.'</strong><small>'.$note.'</small></div>';
+            }
+            $giftN=(int)($plan['giftSms'] ?? 0);
+            if ($gift['enabled'] && $giftN>0) {
+                $giftText=trim((string)($plan['giftText'] ?? ''));
+                $cards.='<div class="pk-gift"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="9" width="17" height="11.5" rx="2"/><path d="M3.5 13h17M12 9v11.5M12 9c-1.6-3.6-5.6-4.2-5.6-1.7C6.4 9 9.6 9 12 9zm0 0c1.6-3.6 5.6-4.2 5.6-1.7C17.6 9 14.4 9 12 9z"/></svg>'
+                    .($giftText!==''?'<span>'.$e($giftText).'</span>':'<span><strong>'.number_format($giftN,0,',','.').'</strong> <span>SMS hediye</span></span>').'</div>';
             }
             if (!empty($plan['features'])) $cards.='<ul class="pk-points"><li>'.implode('</li><li>',array_map($e,$plan['features'])).'</li></ul>';
             $pid=(string)($plan['id'] ?? '');
@@ -418,6 +486,11 @@ final class Commerce
             foreach ($plans as $plan) $body.='<td>'.$limit(((array)($plan['terms'] ?? []))[$k] ?? null).'</td>';
             $body.='</tr>';
         }
+        if ($gift['enabled'] && array_filter($plans,static fn($p)=>(int)($p['giftSms'] ?? 0)>0)) {
+            $row++; $body.='<tr style="--r:'.$row.'"><th scope="row">'.$e('Hediye SMS (pakete bir kez yüklenir)').'</th>';
+            foreach ($plans as $plan) $body.='<td>'.$limit((int)($plan['giftSms'] ?? 0)>0?(int)$plan['giftSms']:0).'</td>';
+            $body.='</tr>';
+        }
         $body.=$section('Temel modüller');
         foreach (self::MODULE_ROWS as $k=>$label) {
             $row++; $body.='<tr style="--r:'.$row.'"><th scope="row">'.$e($label).'</th>';
@@ -436,7 +509,7 @@ final class Commerce
         }
         $legend='<p class="pk-legend">'.$tick.' Pakette var '.$cross.' Pakette yok · Sınırlar aylık gönderim ve toplam kayıt sayısıdır.</p>'
             .'<p class="pk-legend">'.$paid.' Demoda ekranı görünür; ödeme gerektiren entegrasyonlar ücretli sürümde çalışır.</p>';
-        return '<link rel="stylesheet" href="/market-plans.css?v=3"><div class="pk-cards">'.$cards.'</div>'
+        return '<link rel="stylesheet" href="/market-plans.css?v=4"><div class="pk-cards">'.$cards.'</div>'
             .'<section class="pk-compare"><h2 class="sub-title">Paketleri karşılaştırın</h2>'.$legend
             .'<div class="table-scroll pk-table" tabindex="0" role="region" aria-label="Paket karşılaştırması"><table>'.$head.'<tbody>'.$body.'</tbody></table></div></section>';
     }
@@ -630,6 +703,7 @@ final class Commerce
         }
         $this->db->prepare('INSERT INTO clinic_subscription(partner_id,plan_id,plan_name,kind,starts_on,ends_on) VALUES(?,?,?,?,?,?)')
             ->execute([$partner,$plan['id'],$plan['name'],$kind,$start,$end]);
+        $this->grantGift($partner,(string)$plan['id'],(int)$this->db->lastInsertId(),$kind,time());
         (new PartnerLifecycle($this->db))->reopen($partner);
         // Demo (deneme) açılışında örnek klinik verisi eklenir; ücretli/atanmış döneme geçişte örnek veriler kaldırılır (boş veritabanı).
         try {

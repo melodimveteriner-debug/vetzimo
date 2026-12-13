@@ -1,6 +1,7 @@
 import {waveChart} from './wave-chart.js';
 import {sitePalettes,darkPalette,loadAppearance} from './theme.js?v=2';
 import {paginate} from './paged.js?v=2';
+import {icon,GROUP_ICONS,commandPalette,mountDashboard,mountPackages,packageEditorLayout,capabilityBoard} from './center-pro.js?v=2';
 let opsFeatureFields={};
 export async function opsFetch(path,body,scope){
  const headers=scope?{'X-VeTNet-Scope':scope}:{};
@@ -76,6 +77,7 @@ export async function mountCenterSuite(ui,session){
  try{document.body.classList.toggle('center-compact',localStorage.getItem('vetnet-cpanel-compact')==='1');}catch{}
  applyAppearance(await loadAppearance());
  heading('Merkez Yönetimi');
+ document.body.classList.add('vzp');
  view.firstChild.className='visually-hidden';
  const shell=el('div','',{className:'center-shell'});
  const sidebar=el('aside','',{className:'center-sidebar'});
@@ -88,7 +90,8 @@ export async function mountCenterSuite(ui,session){
  setMenu(!mobile.matches);
  menu.addEventListener('click',()=>setMenu(nav.hidden));
  mobile.addEventListener('change',()=>setMenu(!mobile.matches));
- nav.append(el('p','VetZimo Yönetim',{className:'center-kicker'}),...(department==='support'||department==='dealer'?[el('small',department==='support'?'Destek departmanı':'Bayi departmanı')]:[]));
+ const brand=el('div','',{className:'vzp-brand'});brand.append(el('img','',{src:'/vetzimo-logo.webp',alt:'VetZimo',width:120,height:34}),el('span','Merkez',{className:'vzp-brand-tag'}));
+ nav.append(brand,el('p','VetZimo Yönetim',{className:'center-kicker'}),...(department==='support'||department==='dealer'?[el('small',department==='support'?'Destek departmanı':'Bayi departmanı')]:[]));
  const groups=[
   // Başlıklar: günlük iş → bayiler → satış ve paketler → ödemeler → finans → iletişim → satış sitesi → uygulamalar → sistem.
   ['Panel',['genel','analiz']],
@@ -119,7 +122,8 @@ export async function mountCenterSuite(ui,session){
  for(const [label,keys] of groups){
   const entries=groupEntries(keys);
   if(!entries.length)continue;
-  const item=el('a',label,{href:url(entries.includes(tab[0])?tab[0]:entries[0]),className:'center-nav-item center-nav-section'});
+  const item=el('a','',{href:url(entries.includes(tab[0])?tab[0]:entries[0]),className:'center-nav-item center-nav-section'});
+  item.append(icon(GROUP_ICONS[label]||'dots','vzp-nav-ico'),el('span',label),el('small',String(entries.length),{className:'vzp-nav-count'}));
   if(entries.includes(tab[0])){item.classList.add('active');item.setAttribute('aria-current','true');}
   nav.append(item);
  }
@@ -127,11 +131,17 @@ export async function mountCenterSuite(ui,session){
  const main=el('div','',{className:'center-main'}),top=el('header','',{className:'center-top'});
  const account=el('div','',{className:'center-toolbar'});
  const reauthUrl=url('guvenlik',{returnTab:tab[0]});
- account.append(el('span',session.identifier||session.name||'Merkez yöneticisi'));
+ account.append(commandPalette(tabs,url,groups));
+ const who=session.identifier||session.name||'Merkez yöneticisi';
+ const chip=el('span','',{className:'vzp-user'});chip.append(el('b',(String(session.name||who).trim()[0]||'M').toLocaleUpperCase('tr')),el('span',who));
+ account.append(chip);
  if(session.reauthRequired) account.append(el('a','İşlemler için doğrula',{href:reauthUrl}));
  account.append(logoutButton());
  mountLanguageSelect(account);
- const titleBox=el('div','',{className:'center-title-box'});titleBox.append(el('h2',tab[1],{className:'center-title'}),...(descriptions[tab[0]]?[el('p',descriptions[tab[0]],{className:'center-subtitle'})]:[]));
+ const titleBox=el('div','',{className:'center-title-box'});
+ const crumbGroup=(groups.find(([,keys])=>keys.includes(tab[0]))||['Diğer'])[0];
+ const crumb=el('p','',{className:'vzp-crumb'});crumb.append(el('span','VetZimo Merkez'),el('span',crumbGroup),el('span',tab[1]));
+ titleBox.append(crumb,el('h2',tab[1],{className:'center-title'}),...(descriptions[tab[0]]?[el('p',descriptions[tab[0]],{className:'center-subtitle'})]:[]));
  top.append(titleBox,account);
  const content=el('section','',{className:'center-card'});
  const button=(text,fn)=>{
@@ -195,43 +205,20 @@ export async function mountCenterSuite(ui,session){
   vaccines:'Aşı kayıtları',shares:'Bildirimler',exam:'Muayene özetleri',lab:'Laboratuvar fotoğrafları',xray:'Röntgen fotoğrafları'};
  const number=new Intl.NumberFormat('tr-TR');
  async function overview(){
-  const {metrics,day,daily,stages:stageCounts,attention=[]}=await call('overview');
-  const cards=el('div','',{className:'center-metrics'});
+  const [ov,db]=await Promise.all([call('overview'),call('dashboard').catch(()=>({}))]);
+  mountDashboard(content,{ov,db,url,number,currency,session,stages});
+  // Platform kullanım göstergeleri (önceki ana sayfanın tüm kutuları): her biri ilgili sayfayı açar.
+  const metrics=ov.metrics||{};
+  const cards=el('div','',{className:'center-metrics vzp-metrics'});
   const destinations={partners:'bayiler',active:'bayiler',team:'bayiler',subscriptions:'abonelikler',applications:'basvurular',support:'destek',receipts:'muhasebe'};
   for(const [key,label] of Object.entries(labels)){
    const card=el('a','',{className:'center-metric',href:url(destinations[key])});
-   card.append(el('small',label),el('strong',key==='receipts'?currency(metrics[key]):number.format(metrics[key])));cards.append(card);
+   card.append(el('small',label),el('strong',key==='receipts'?currency(metrics[key]):number.format(metrics[key]||0)));cards.append(card);
   }
-  const counts=new Map(daily.map(row=>[row.day,Number(row.total)]));
-  const days=Array.from({length:30},(_,index)=>{
-   const date=new Date(day+'T12:00:00Z');
-   date.setUTCDate(date.getUTCDate()-29+index);
-   const key=date.toISOString().slice(0,10);
-   return [key,counts.get(key)||0];
-  });
-  const countsByStage=new Map(stageCounts.map(row=>[row.stage,Number(row.total)]));
-  const steps=Object.entries(stages).map(([key,label])=>[label,countsByStage.get(key)||0]);
-  // Dikkat gerektirenler: bekleyen işler önce, sonra eksik kurulumlar; her satır ilgili sayfayı açar.
-  const att=el('section','',{className:'center-attention'});
-  const head=el('header','',{className:'center-attention-head'});
-  const urgent=attention.filter(a=>a.tone!=='setup');
-  head.append(el('h3','Dikkat gerektirenler'),el('span',urgent.length?urgent.length+' bekleyen iş':'Bekleyen iş yok',{className:'center-pill '+(urgent.length?'is-warn':'is-ok')}));
-  att.append(head);
-  if(!attention.length)att.append(el('p','Her şey yolunda: bekleyen onay, başvuru veya eksik kurulum yok.',{className:'muted'}));
-  const grid=el('div','',{className:'center-attention-grid'});
-  for(const a of attention){
-   const item=el('a','',{className:'center-attention-item tone-'+a.tone,href:url(a.tab)});
-   const left=el('div');left.append(el('strong',a.title),el('small',a.detail));
-   item.append(el('span',a.count?number.format(a.count):(a.tone==='setup'?'Kurulum':'!'),{className:'center-attention-count'}),left,el('span','›',{className:'center-attention-go','aria-hidden':'true'}));
-   grid.append(item);
-  }
-  att.append(grid);
-  content.replaceChildren(att,cards);
-  if(Number(metrics.applications)>0){
-   content.append(el('a',number.format(metrics.applications)+' yeni başvuruyu incele',
-    {className:'center-alert center-demo-alert',href:url('basvurular',{stage:'new'})}));
-  }
-  content.append(chart('Son 30 gün · Günlük başvurular',days,'blue'),chart('Değerlendirme aşamalarına göre',steps,'teal'));
+  const box=el('section','',{className:'vzp-panel span-12'});
+  const head=el('header','',{className:'vzp-panel-head'});const t=el('div');t.append(el('h3','Platform kullanımı'),el('p','Bayi, ekip, abonelik, başvuru, destek ve bugünkü klinik tahsilatı'));head.append(t);
+  box.append(head,cards);
+  content.querySelector('.vzp-dash')?.append(box);
  }
  const currency=cents=>new Intl.NumberFormat('tr-TR',{style:'currency',currency:'TRY'}).format(Number(cents)/100);
  const financeLabels={sales:'Satışta alınan ödeme',collections:'Ek tahsilat',sales_void:'Satış iptali',collections_void:'Tahsilat iptali',payments:'Tedarikçi ödemesi',payments_void:'Tedarikçi ödeme iptali',cash_adjust_income:'Kasa gelir düzeltmesi',cash_adjust_expense:'Kasa gider düzeltmesi',expenses:'Gelir / gider',purchases:'Ürün alışı'};
@@ -303,28 +290,26 @@ export async function mountCenterSuite(ui,session){
  async function centerTeam(){
   const m=await import('./center-team.js?v=4');await m.mountCenterTeam(content,{call,el});
  }
+ let paidOnlyKeys=[];
  async function plans(){
-  const {plans:catalog,termFields,featureFields}=await call('plans');opsFeatureFields=featureFields||{};
-  content.replaceChildren(button('Yeni paket',()=>editPackage({name:'',description:'',vat:'included',published:false,modules:{}},termFields)),el('p','Paket fiyatlarını, satış sitesindeki özellikleri ve bayi erişimini buradan yönetin.'),el('a','Satış sitesindeki paketleri aç',{href:'/platform/paketler'}),table(['Paket','İçerik','Aylık','Yıllık','İşlemler'],catalog.map(plan=>[
-   plan.name,plan.description,plan.monthly==null?'Teklif ile':currency(plan.monthly),plan.yearly==null?'Teklif ile':currency(plan.yearly),packageActions(plan,termFields,async()=>{
+  const {plans:catalog,termFields,featureFields,gift={enabled:false,kind:'vsms',stats:{}},paidOnly=[]}=await call('plans');opsFeatureFields=featureFields||{};paidOnlyKeys=paidOnly;
+  const assign=plan=>{
     const picker=partnerPicker('Bayi');
+    content.classList.remove('vzp-plain');
     content.replaceChildren(button('Paketlere dön',plans),el('h3',plan.name),
      el('p','Şube adıyla bağlı bayiyi bulabilirsiniz. Abonelik bayi hesabına uygulanır.'),
      makeForm([picker.wrapper],'Abonelik dönemini aç',values=>subscription(values.partner,plan.id)));
-   })])));
- }
- function packageActions(plan,termFields,assign){
-  const actions=el('div','',{className:'center-package-actions'});
-  const remove=button('Sil',async()=>{
+  };
+  const remove=async plan=>{
    if(!confirm('“'+plan.name+'” paketi silinsin mi? Satış sitesinden ve paket listelerinden kalkar. Süren aboneliği olan paket silinemez.'))return;
    const result=await call('plans',{id:plan.id,delete:true});
    await plans();status.textContent='“'+(result.deleted||plan.name)+'” paketi silindi.';
-  });
-  remove.classList.add('danger');
-  actions.append(button('Düzenle',()=>editPackage(plan,termFields)),button('Bayilere bağla',assign),remove);
-  return actions;
+  };
+  mountPackages(content,{catalog,featureFields,termFields,gift,paidOnly,number,currency,call,status,url,reload:plans,
+   onCreate:()=>editPackage({name:'',description:'',vat:'included',published:false,modules:{}},termFields),
+   onEdit:(plan,focus)=>editPackage(plan,termFields,featureFields,focus),onAssign:assign,onDelete:remove});
  }
- function editPackage(plan,termFields,featureFields=opsFeatureFields){
+ function editPackage(plan,termFields,featureFields=opsFeatureFields,focus=''){
   const create=!plan.id;
   const terms=el('fieldset','',{className:'center-package-permissions'});
   terms.append(el('legend','Paket kapsamı'));
@@ -360,7 +345,14 @@ export async function mountCenterSuite(ui,session){
   caps.append(capTools);
   for(const key of capKeys){const row=el('label',featureFields[key],{className:'center-cap'});row.prepend(el('input','',{type:'checkbox',name:'cap_'+key,checked:plan.capabilities?plan.capabilities[key]!==false:true}));caps.append(row)}
   const price=key=>field(key,(key==='monthly'?'Aylık':'Yıllık')+' fiyat (₺, boşsa teklif)',{type:'number',min:0,max:9999999.99,step:'0.01',required:false,value:plan[key]==null?'':plan[key]/100});
-  const form=makeForm([...(create?[field('id','Paket kodu',{pattern:'[a-z0-9][a-z0-9-]{0,31}',maxLength:32})]:[]),field('name','Paket adı',{value:plan.name,maxLength:120}),description,features,price('monthly'),price('yearly'),vat,published,rank,terms,caps,permissions],
+  const giftAmount=field('giftSms','Bu pakete verilecek hediye SMS adedi (0 = hediye yok)',{type:'number',min:0,max:1000000,step:1,required:false,value:plan.giftSms??0});
+  const giftText=field('giftText','Satış sitesinde görünecek hediye metni (boşsa “1.000 SMS hediye” gibi otomatik yazılır)',{required:false,maxLength:160,value:plan.giftText||'',placeholder:'Örn. Pakete özel 1.000 SMS hediye'});
+  const giftNote=el('p','Hediye, hediye SMS genel anahtarı açıkken bu pakete açılan her yeni ücretli veya yönetici ataması dönemde bayinin hesabına bir kez yüklenir. Anahtar kapalıysa yeni dönemlere gitmez; daha önce verilenler bayide kalır. Demo dönemlerine hediye verilmez.',{className:'muted'});
+  capabilityBoard(caps,paidOnlyKeys);
+  const idField=create?[field('id','Paket kodu',{pattern:'[a-z0-9][a-z0-9-]{0,31}',maxLength:32})]:[];
+  const nameField=field('name','Paket adı',{value:plan.name,maxLength:120});
+  const priceM=price('monthly'),priceY=price('yearly');
+  const form=makeForm([...idField,nameField,description,features,priceM,priceY,vat,published,rank,giftAmount,giftText,terms,caps,permissions],
    'Paketi kaydet',async values=>{
     const scope=Object.fromEntries(Object.entries(termFields).map(([key,[label,max]])=>{
      const value=values['term_'+key].trim();
@@ -375,13 +367,25 @@ export async function mountCenterSuite(ui,session){
      published:values.published==='on',vat:values.vat,rank:values.rank===''?null:Number(values.rank),
      monthly:values.monthly===''?null:Math.round(Number(values.monthly)*100),
      yearly:values.yearly===''?null:Math.round(Number(values.yearly)*100),
+     giftSms:values.giftSms===''?0:Number(values.giftSms),giftText:values.giftText||'',
      modules:Object.fromEntries(options.map(key=>[key,values['module_'+key]])),capabilities:Object.fromEntries(capKeys.map(key=>[key,values['cap_'+key]==='on']))});
     await plans();
     status.textContent='Paket kaydedildi.';
    });
   form.classList.add('center-package-form');
-  content.replaceChildren(button('Paketlere dön',plans),el('h3',plan.name||'Yeni paket'),
-   el('p','Yetki sınırları bu pakete bağlı etkin aboneliklere uygulanır. Personelin kendi rol izinleri de geçerlidir.'),form);
+  const row=(...nodes)=>{const d=el('div','',{className:'vzp-row'});d.append(...nodes);return d;};
+  const general=[...idField,nameField,description,features,row(published,rank)];
+  if(plan.id==='ucretsiz')general.unshift(el('p','Bu paket ücretsiz demodur: buradaki tickler demo hesaplarında aynen uygulanır. Ödeme gerektiren entegrasyonlar (kilit simgeli) demoda görünür, ücretli sürümde çalışır.',{className:'vzp-note'}));
+  const layout=packageEditorLayout(form,[
+   ['genel','Genel ve satış sitesi','globe',general],
+   ['fiyat','Fiyat','money',[row(priceM,priceY,vat)]],
+   ['hediye','Hediye SMS','gift',[giftNote,row(giftAmount,giftText)]],
+   ['kapsam','Kullanım sınırları','chart',[terms]],
+   ['ozellik','Pakette açık özellikler','spark',[caps]],
+   ['modul','Modül yetkileri','shield',[el('p','Yetki sınırları bu pakete bağlı etkin aboneliklere uygulanır. Personelin kendi rol izinleri de geçerlidir.',{className:'muted'}),permissions]]
+  ],{title:plan.name||'Yeni paket',onBack:plans,focus});
+  content.classList.add('vzp-plain');
+  content.replaceChildren(layout);
  }
  async function subscriptions(){
   const {terms}=await call('subscriptions');

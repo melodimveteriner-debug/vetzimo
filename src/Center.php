@@ -430,8 +430,9 @@ final class Center
         try {
             $partner=bin2hex(random_bytes(16));$stamp=gmdate('c',$now);
             $this->db->prepare('INSERT INTO partner_account(id,code,name,email,phone,active,created_at,updated_at) VALUES (?,?,?,?,?,1,?,?)')->execute([$partner,strtoupper(substr($partner,0,12)),$name,$email,$phone,$stamp,$stamp]);
+            // Önce ekle, sonra oku: olmayan satırı FOR UPDATE ile aramak boşluk kilidi alır ve eşzamanlı farklı telefonlarda kilitlenme yaratır.
+            $this->db->prepare("INSERT IGNORE INTO identity_account(id,kind,identifier) VALUES (?,'phone',?)")->execute([bin2hex(random_bytes(16)),$phone]);
             $q=$this->db->prepare("SELECT id FROM identity_account WHERE kind='phone' AND identifier=? FOR UPDATE");$q->execute([$phone]);$account=$q->fetchColumn();
-            if(!$account){$account=bin2hex(random_bytes(16));$this->db->prepare("INSERT INTO identity_account(id,kind,identifier) VALUES (?,'phone',?)")->execute([$account,$phone]);}
             $member=bin2hex(random_bytes(16));
             $this->db->prepare("INSERT INTO identity_membership(id,account_id,partner_id,role,name,modules,status) VALUES (?,?,?,'dealer',?,'{}','pending')")->execute([$member,$account,$partner,$name]);
             (new WorkspaceRepository($this->db))->save('partner:'.$partner, 0, $state);

@@ -50,3 +50,10 @@
 .pk-legend .pk-paid{margin-inline-end:4px}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .pk-paid{color:#fbbf24}}
 :root[data-theme=dark] .pk-paid{color:#fbbf24}
+.pk-gift{display:flex;align-items:center;gap:10px;margin:2px 0 12px;padding:10px 12px;border-radius:14px;background:linear-gradient(120deg,color-mix(in srgb,#db2777 12%,transparent),color-mix(in srgb,#7c3aed 12%,transparent));color:#9d174d;font-weight:600;line-height:1.35;animation:pkGift 3.2s ease-in-out infinite}
+.pk-gift svg{flex:none;width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.pk-gift strong{font-size:1.08em}
+@keyframes pkGift{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,#db2777 0%,transparent)}50%{box-shadow:0 0 0 4px color-mix(in srgb,#db2777 14%,transparent)}}
+@media (prefers-reduced-motion:reduce){.pk-gift{animation:none}}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .pk-gift{color:#f9a8d4}}
+:root[data-theme=dark] .pk-gift{color:#f9a8d4}

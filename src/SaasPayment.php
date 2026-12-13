@@ -328,6 +328,7 @@ final class SaasPayment
         if ($bonus > 0) $end = $end->modify('+'.$bonus.' days');
         $this->db->prepare('INSERT INTO clinic_subscription(partner_id,plan_id,plan_name,kind,starts_on,ends_on) VALUES (?,?,?,?,?,?)')
             ->execute([$row['partner_id'], $row['plan_id'], $row['plan_name'], 'paid', $start->format('Y-m-d'), $end->format('Y-m-d')]);
+        (new Commerce($this->db))->grantGift((string)$row['partner_id'], (string)$row['plan_id'], (int)$this->db->lastInsertId(), 'paid', $now);
         (new PartnerLifecycle($this->db))->reopen((string)$row['partner_id']);
         // Ücretli pakete geçen demo hesabı boş veritabanıyla devam eder: örnek kayıtlar kaldırılır (kullanıcının kendi kayıtları kalır).
         try { (new DemoSeed($this->db))->clear(new WorkspaceRepository($this->db), (string)$row['partner_id']); }
