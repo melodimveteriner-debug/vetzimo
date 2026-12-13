@@ -720,7 +720,7 @@ export async function mountCenterSuite(ui,session){
   }));content.append(add);await draw();
  }
  // ===== Bayi Merkezi: bir bayinin tüm işlemleri tek sayfada (üstte sabit bayi kartı + bölüm sekmeleri). =====
- const hubSections=[['ozet','Özet','📊'],['paket','Paket ve süre','📦'],['ek-paket','Ek paket ve SMS','✉️'],['odemeler','Ödemeler','💳'],['ekip','Ekip ve yetkiler','👥'],['demo','Demo geçmişi','🧪'],['notlar','Notlar','📝'],['hesap','Hesap durumu','🛡️']];
+ const hubSections=[['ozet','Özet','📊'],['finans','Gelir · gider · kâr','📈'],['odemeler','Ödemeler ve tahsilatlar','💳'],['destek','Destek talepleri','🎧'],['islemler','Son işlemler','🕒'],['paketler','Aldığı paketler','🧾'],['paket','Paket ve süre','📦'],['ek-paket','Ek paket ve SMS','✉️'],['ekip','Ekip ve yetkiler','👥'],['demo','Demo geçmişi','🧪'],['notlar','Notlar','📝'],['hesap','Hesap durumu','🛡️']];
  let hubBar=null,hubOpened=false;
  const hubCss=()=>{
   if(document.getElementById('ph-css'))return;
@@ -758,12 +758,61 @@ export async function mountCenterSuite(ui,session){
 .ph-note.due{border-left-color:#f59e0b;background:color-mix(in srgb,#f59e0b 7%,transparent)}.ph-note.done{opacity:.6}.ph-note.done p{text-decoration:line-through}
 .ph-note p{margin:0 0 4px;white-space:pre-wrap;overflow-wrap:anywhere}.ph-note small{color:var(--admin-muted,#4f645a)}
 .ph-note-act{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
-.ph-note-form{display:grid;grid-template-columns:minmax(0,1fr) 220px auto;gap:8px;align-items:end}
+.ph-note-form{display:grid;grid-template-columns:minmax(0,1fr) 200px auto auto;gap:8px;align-items:end}
 .ph-note-form textarea{min-height:44px;resize:vertical}.ph-note-form label{display:grid;gap:4px;font-size:13px}
 .ph-tl{list-style:none;margin:0;padding:0 0 0 14px;border-left:2px solid var(--admin-line,#d9e3dc);display:grid;gap:10px}
 .ph-tl li{position:relative}.ph-tl li:before{content:"";position:absolute;left:-21px;top:5px;width:12px;height:12px;border-radius:50%;background:var(--admin-brand,#215c45);border:2px solid var(--admin-card,#fff)}
 .ph-tl small{color:var(--admin-muted,#4f645a)}
 .ph-addon .ax-intro,.ph-addon .ax-search{display:none}
+.ph-alert{position:relative;display:grid;gap:10px;padding:14px 16px 14px 20px;border-radius:14px;border:2px solid #f97316;background:linear-gradient(120deg,#fff7ed,#fee2e2);color:#7c2d12;box-shadow:0 8px 26px rgba(234,88,12,.18);overflow:hidden}
+.ph-alert:before{content:"";position:absolute;inset:0 auto 0 0;width:6px;background:repeating-linear-gradient(-45deg,#ea580c 0 8px,#facc15 8px 16px)}
+.ph-alert-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.ph-alert-head strong{display:inline-flex;align-items:center;gap:8px;font-size:15px;letter-spacing:.02em;text-transform:uppercase}
+.ph-alert-icon{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#ea580c;color:#fff;font-size:16px;animation:ph-pulse 1.8s ease-in-out infinite}
+@keyframes ph-pulse{0%,100%{box-shadow:0 0 0 0 rgba(234,88,12,.55)}50%{box-shadow:0 0 0 9px rgba(234,88,12,0)}}
+@media(prefers-reduced-motion:reduce){.ph-alert-icon{animation:none}}
+.ph-alert-item{padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.72);border:1px solid rgba(234,88,12,.28)}
+.ph-alert-item p{margin:0 0 4px;font-weight:600;white-space:pre-wrap;overflow-wrap:anywhere;color:#431407}.ph-alert-item small{color:#9a3412}
+.ph-alert-act{display:flex;flex-wrap:wrap;gap:6px}.ph-alert-act button{min-height:32px;padding:5px 12px;border-radius:9px;border:1px solid #ea580c;background:#fff;color:#9a3412;font:600 12px/1 inherit;cursor:pointer}
+.ph-alert-act button.primary{background:#ea580c;color:#fff}
+.center-dark .ph-alert{background:linear-gradient(120deg,#431407,#450a0a);color:#fed7aa;border-color:#fb923c}.center-dark .ph-alert-item{background:rgba(0,0,0,.25);border-color:rgba(251,146,60,.35)}
+.center-dark .ph-alert-item p{color:#ffedd5}.center-dark .ph-alert-item small{color:#fdba74}.center-dark .ph-alert-act button{background:transparent;color:#fed7aa}.center-dark .ph-alert-act button.primary{background:#ea580c;color:#fff}
+.ph-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ph-chips button{min-height:34px;padding:6px 12px;border-radius:999px;border:1px solid var(--admin-line,#d9e3dc);background:transparent;color:var(--admin-ink,#142c25);font:600 13px/1 inherit;cursor:pointer}
+.ph-chips button[aria-pressed="true"]{background:var(--admin-ink,#142c25);color:var(--admin-card,#fff);border-color:var(--admin-ink,#142c25)}
+.ph-toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;justify-content:space-between;margin:0 0 12px}.ph-toolbar label{display:grid;gap:4px;font-size:13px}
+.ph-range{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:0 0 12px}.ph-range label{display:grid;gap:4px;font-size:13px}
+.ph-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:10px;margin:0 0 14px}
+.ph-stat{padding:12px 14px;border-radius:14px;border:1px solid var(--admin-line,#d9e3dc);background:var(--admin-card,#fff);min-width:0}
+.ph-stat span{display:block;font-size:12px;color:var(--admin-muted,#4f645a)}.ph-stat b{display:block;margin:3px 0;font-size:clamp(17px,2vw,22px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ph-stat small{font-size:12px;color:var(--admin-muted,#4f645a)}.ph-stat small.up{color:#15803d}.ph-stat small.down{color:#b91c1c}
+.ph-stat.inc{border-top:3px solid var(--ph-inc)}.ph-stat.exp{border-top:3px solid var(--ph-exp)}.ph-stat.net{border-top:3px solid var(--admin-brand,#215c45)}
+.ph-stat b.neg{color:#b91c1c}.center-dark .ph-stat b.neg{color:#fca5a5}.center-dark .ph-stat small.up{color:#86efac}.center-dark .ph-stat small.down{color:#fca5a5}
+.ph-bars{--ph-inc:#15803d;--ph-exp:#c2410c}.center-dark .ph-bars,.center-dark .ph-stats{--ph-inc:#4ade80;--ph-exp:#fb923c}
+.ph-stats{--ph-inc:#15803d;--ph-exp:#c2410c}
+.ph-chart{width:100%;height:auto;display:block}.ph-chart .g{stroke:var(--admin-line,#d9e3dc);stroke-width:1}.ph-chart text{fill:var(--admin-muted,#4f645a);font-size:11px}
+.ph-chart .i{fill:var(--ph-inc)}.ph-chart .e{fill:var(--ph-exp)}.ph-chart rect.hit{fill:transparent}.ph-chart g.col:hover rect.hit{fill:color-mix(in srgb,var(--admin-ink,#142c25) 6%,transparent)}
+.ph-legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--admin-muted,#4f645a);margin:4px 0 8px}.ph-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.ph-share{display:grid;gap:3px}.ph-share i{display:block;height:6px;border-radius:3px;background:var(--admin-brand,#215c45);min-width:2px}
+.ph-seg{display:inline-flex;flex-wrap:wrap;gap:4px;padding:4px;border-radius:12px;background:color-mix(in srgb,var(--admin-ink,#142c25) 6%,transparent);margin:0 0 12px}
+.ph-seg button{min-height:34px;padding:6px 12px;border-radius:9px;border:0;background:transparent;color:var(--admin-ink,#142c25);font:600 13px/1 inherit;cursor:pointer}.ph-seg button[aria-pressed="true"]{background:var(--admin-card,#fff);box-shadow:0 1px 4px rgba(0,0,0,.12)}
+.ph-chip{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:color-mix(in srgb,var(--admin-ink,#142c25) 8%,transparent)}
+.ph-chip.ok{background:color-mix(in srgb,#16a34a 15%,transparent);color:#15803d}.ph-chip.warn{background:color-mix(in srgb,#f59e0b 20%,transparent);color:#b45309}.ph-chip.bad{background:color-mix(in srgb,#dc2626 14%,transparent);color:#b91c1c}
+.center-dark .ph-chip.ok{color:#86efac}.center-dark .ph-chip.warn{color:#fcd34d}.center-dark .ph-chip.bad{color:#fca5a5}
+.ph-thread{display:grid;gap:8px;margin:8px 0 4px;padding:10px;border-radius:12px;background:color-mix(in srgb,var(--admin-ink,#142c25) 4%,transparent)}
+.ph-msg{max-width:min(640px,92%);padding:9px 12px;border-radius:12px;border:1px solid var(--admin-line,#d9e3dc);background:var(--admin-card,#fff)}.ph-msg.me{justify-self:end;border-color:color-mix(in srgb,var(--admin-brand,#215c45) 40%,transparent)}
+.ph-msg p{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}.ph-msg small{color:var(--admin-muted,#4f645a)}
+.ph-ticket{border:1px solid var(--admin-line,#d9e3dc);border-radius:12px;padding:10px 12px;display:grid;gap:6px}
+.ph-ticket-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}.ph-ticket-top button.t{background:none;border:0;padding:0;font:700 15px/1.3 inherit;color:var(--admin-ink,#142c25);cursor:pointer;text-align:left}
+.ph-ticket-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--admin-muted,#4f645a)}
+.ph-day{margin:14px 0 6px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--admin-muted,#4f645a)}
+.ph-act{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 10px;border-radius:10px;border:1px solid var(--admin-line,#d9e3dc);margin:0 0 6px}
+.ph-act .ic{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:color-mix(in srgb,var(--admin-brand,#215c45) 10%,transparent)}
+.ph-act b{display:block;font-size:14px;overflow-wrap:anywhere}.ph-act small{color:var(--admin-muted,#4f645a)}.ph-act time{font-size:12px;color:var(--admin-muted,#4f645a);white-space:nowrap;font-variant-numeric:tabular-nums}
+.ph-note.pin{border-left-color:#ea580c;background:color-mix(in srgb,#f97316 8%,transparent)}.ph-note .pinb{display:inline-block;margin:0 0 4px;padding:1px 8px;border-radius:999px;background:#ea580c;color:#fff;font-size:11px;font-weight:700}
+.ph-note>form{grid-column:1/-1}.ph-note-edit{display:grid;gap:8px}.ph-note-edit textarea{min-height:70px}
+.ph-check{display:flex!important;gap:8px;align-items:center;font-size:13px}.ph-check input{width:18px;height:18px}
+@media(max-width:640px){.ph-act{grid-template-columns:30px minmax(0,1fr)}.ph-act time{grid-column:2}.ph-alert{padding:12px 12px 12px 16px}}
 .ph-empty{padding:18px;border:1px dashed var(--admin-line,#d9e3dc);border-radius:12px;text-align:center;color:var(--admin-muted,#4f645a)}
 @media(max-width:640px){.ph-contact a,.ph-contact button{min-height:34px;padding:5px 10px;font-size:12px}.ph-nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;margin:0 -2px}.ph-bar{padding:14px}.ph-note-form{grid-template-columns:1fr}.ph-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ph-av{width:44px;height:44px;font-size:18px}}`;
   document.head.append(st);
@@ -775,6 +824,85 @@ export async function mountCenterSuite(ui,session){
  const hubClose=()=>{hubBar?.remove();hubBar=null;hubUrl('');};
  const dateTr=v=>{if(!v)return'—';const d=typeof v==='number'?new Date(v*1000):new Date(String(v).length===10?v+'T00:00:00':String(v).replace(' ','T'));return isNaN(d)?String(v):d.toLocaleDateString('tr-TR',{day:'numeric',month:'short',year:'numeric'});};
  const orderLabels={pending:'Ödeme bekleniyor',review:'Havale kontrolü',paid:'Ödendi',failed:'Başarısız',rejected:'Reddedildi'};
+
+ const dateTimeTr=v=>{if(!v)return'—';const d=typeof v==='number'?new Date(v*1000):new Date(String(v).replace(' ','T'));return isNaN(d)?String(v):d.toLocaleString('tr-TR',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Europe/Istanbul'});};
+ const hidePinned=new Set();
+ let paySub='vetzimo',finState={period:'month',group:'',from:'',to:''};
+ const moneyShort=c=>new Intl.NumberFormat('tr-TR',{notation:'compact',compactDisplay:'long',maximumFractionDigits:1}).format(Number(c)/100)+' ₺';
+ const change=(cur,prev,invert=false)=>{if(prev===null||prev===undefined)return null;if(!prev)return cur?{text:'önceki dönemde hareket yok',tone:''}:null;const p=Math.round((cur-prev)*1000/Math.abs(prev))/10;return {text:(p>=0?'▲ %':'▼ %')+Math.abs(p).toLocaleString('tr-TR')+' önceki döneme göre',tone:(p>=0)!==invert?'up':'down'};};
+ const bucketLabel=(key,group,long=false)=>{
+  if(group==='year')return key;
+  if(group==='month'){const [y,m]=key.split('-').map(Number);return new Date(y,m-1,1).toLocaleDateString('tr-TR',long?{month:'long',year:'numeric'}:{month:'short',year:'2-digit'});}
+  const d=new Date(key+'T00:00:00');
+  if(group==='week'){const e=new Date(d);e.setDate(e.getDate()+6);return long?d.toLocaleDateString('tr-TR',{day:'numeric',month:'short'})+' – '+e.toLocaleDateString('tr-TR',{day:'numeric',month:'short',year:'numeric'}):d.toLocaleDateString('tr-TR',{day:'numeric',month:'short'});}
+  return d.toLocaleDateString('tr-TR',long?{day:'numeric',month:'long',year:'numeric',weekday:'short'}:{day:'numeric',month:'short'});
+ };
+ const groupNames={day:'günlük',week:'haftalık',month:'aylık',year:'yıllık'};
+ // Gelir (yeşil) ve gider (turuncu) yan yana çubuklar; tek eksen, üzerine gelince dönem ayrıntısı.
+ const financeChart=(series,group)=>{
+  const W=760,H=250,L=62,R=10,T=12,B=30,n=Math.max(1,series.length);
+  const max=Math.max(1,...series.map(r=>Math.max(r.income,r.expense)));
+  const pow=Math.pow(10,Math.floor(Math.log10(max))),top=Math.ceil(max/pow/(max/pow>5?2:1))*pow*(max/pow>5?2:1);
+  const y=v=>T+(H-T-B)*(1-v/top),slot=(W-L-R)/n,bw=Math.max(1.5,Math.min(16,(slot-4)/2));
+  let g='';
+  for(let i=0;i<=4;i++){const v=top*i/4,yy=y(v).toFixed(1);g+=`<line class="g" x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}"/><text x="${L-6}" y="${(+yy+4).toFixed(1)}" text-anchor="end">${moneyShort(v)}</text>`;}
+  const every=Math.ceil(n/10);let bars='';
+  series.forEach((r,i)=>{
+   const cx=L+slot*i+slot/2,hi=Math.max(r.income?1:0,(H-B)-y(r.income)),he=Math.max(r.expense?1:0,(H-B)-y(r.expense));
+   const tip=bucketLabel(r.key,group,true)+'\nGelir: '+currency(r.income)+'\nGider: '+currency(r.expense)+'\nNet: '+currency(r.income-r.expense);
+   bars+=`<g class="col"><title>${tip}</title><rect class="hit" x="${(L+slot*i).toFixed(1)}" y="${T}" width="${slot.toFixed(1)}" height="${H-T-B}"/>`+
+    `<rect class="i" x="${(cx-bw-1).toFixed(1)}" y="${(H-B-hi).toFixed(1)}" width="${bw.toFixed(1)}" height="${hi.toFixed(1)}" rx="${Math.min(3,bw/2).toFixed(1)}"/>`+
+    `<rect class="e" x="${(cx+1).toFixed(1)}" y="${(H-B-he).toFixed(1)}" width="${bw.toFixed(1)}" height="${he.toFixed(1)}" rx="${Math.min(3,bw/2).toFixed(1)}"/></g>`;
+   if(i%every===0)bars+=`<text x="${cx.toFixed(1)}" y="${H-10}" text-anchor="middle">${bucketLabel(r.key,group)}</text>`;
+  });
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('class','ph-chart');svg.setAttribute('role','img');
+  svg.setAttribute('aria-label',(groupNames[group]||'')+' gelir ve gider grafiği');svg.innerHTML=g+`<line class="g" x1="${L}" x2="${W-R}" y1="${H-B}" y2="${H-B}"/>`+bars;
+  return svg;
+ };
+ const csvDownload=(name,head,rows)=>{
+  const esc=v=>{const t=String(v??'');return /[";\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t;};
+  const blob=new Blob(['﻿'+[head,...rows].map(r=>r.map(esc).join(';')).join('\n')],{type:'text/csv;charset=utf-8'});
+  const a=el('a','',{href:URL.createObjectURL(blob),download:name});document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
+ };
+ const statCard=(label,value,cls='',sub=null,neg=false)=>{const c=el('div','',{className:'ph-stat'+(cls?' '+cls:'')});const b=el('b',value);if(neg)b.className='neg';c.append(el('span',label),b);if(sub)c.append(el('small',sub.text,{className:sub.tone||''}));return c;};
+ // Kasa/muhasebe hareketleri: özet kartlar, grafik ve (tam görünümde) dönem, hareket türü ve şube kırılımları.
+ const financeView=(f,full,branchNames)=>{
+  const t=f.totals,p=f.previous,net=t.income-t.expense;
+  const stats=el('div','',{className:'ph-stats'});
+  stats.append(statCard('Gelir',currency(t.income),'inc',change(t.income,p?.income)),statCard('Gider',currency(t.expense),'exp',p?change(t.expense,p.expense,true):null),
+   statCard('Net kâr',currency(net),'net',p?change(net,p.net):null,net<0),statCard('Kâr marjı',t.margin===null?'—':'%'+Number(t.margin).toLocaleString('tr-TR'),'',{text:t.margin===null?'gelir yok':net>=0?'kârlı':'zararda',tone:net>=0?'up':'down'}),
+   statCard('İşlem sayısı',Number(t.count).toLocaleString('tr-TR')),statCard('Günlük ortalama gelir',currency(Math.round(t.income/Math.max(1,f.days)))));
+  const caption=dateTr(f.from)+' – '+dateTr(f.to)+' · '+groupNames[f.group]+' kırılım';
+  const chartCard=el('section','',{className:'ph-card ph-bars'});
+  const legend=el('div','',{className:'ph-legend'});
+  for(const [cls,label] of [['i','Gelir'],['e','Gider']]){const s=el('span');const i=el('i');i.style.background=cls==='i'?'var(--ph-inc)':'var(--ph-exp)';s.append(i,label);legend.append(s);}
+  chartCard.append(el('h4','Gelir ve gider · '+caption),legend,t.count?financeChart(f.series,f.group):el('p','Bu dönemde kasa hareketi yok.',{className:'ph-empty'}));
+  if(!full)return [stats,chartCard];
+  const rows=[...f.series].reverse().filter(r=>r.income||r.expense);
+  const periodTable=paginate(rows,page=>table(['Dönem','Gelir','Gider','Net','Marj'],page.map(r=>{const n=r.income-r.expense;return [bucketLabel(r.key,f.group,true),currency(r.income),currency(r.expense),currency(n),r.income?'%'+(Math.round(n*1000/r.income)/10).toLocaleString('tr-TR'):'—'];})));
+  const totalMove=f.sources.reduce((a,r)=>a+r.income+r.expense,0)||1;
+  const sourceTable=table(['Hareket türü','Gelir','Gider','Adet','Pay'],f.sources.map(r=>{const share=el('div','',{className:'ph-share'});const bar=el('i');bar.style.width=Math.round((r.income+r.expense)*100/totalMove)+'%';share.append(el('small','%'+Math.round((r.income+r.expense)*100/totalMove)),bar);return [r.label,currency(r.income),currency(r.expense),r.count,share];}));
+  const branchTable=table(['Şube','Gelir','Gider','Net'],f.branches.map(r=>[branchNames.get(r.branch)||r.branch,currency(r.income),currency(r.expense),currency(r.income-r.expense)]));
+  const exportBtn=button('⬇︎ Excel için indir (CSV)',()=>csvDownload('bayi-gelir-gider-'+f.from+'_'+f.to+'.csv',['Tarih','Şube','Hareket türü','Tutar (TL)'],f.entries.map(r=>[r.entry_date,branchNames.get(r.branch_id)||r.branch_id,financeLabels[r.source_type]||r.source_type,(r.amount_cents/100).toFixed(2).replace('.',',')])));
+  const grid=el('div','',{className:'ph-grid'});
+  const c1=el('section','',{className:'ph-card'});c1.append(el('h4','Hareket türlerine göre'),sourceTable);
+  const c2=el('section','',{className:'ph-card'});c2.append(el('h4','Şubelere göre'),branchTable);
+  grid.append(c1,c2);
+  const periods=el('section','',{className:'ph-card'});periods.append(el('h4','Dönem dönem kârlılık ('+groupNames[f.group]+')'),rows.length?periodTable:el('p','Hareket yok.',{className:'ph-empty'}));
+  const last=el('section','',{className:'ph-card'});
+  last.append(el('div','',{className:'ph-sec-title'}),f.entries.length?paginate(f.entries,page=>table(['Tarih','Kayıt saati','Şube','Hareket türü','Tutar'],page.map(r=>[dateTr(r.entry_date),dateTimeTr(r.created),branchNames.get(r.branch_id)||r.branch_id,financeLabels[r.source_type]||r.source_type,currency(r.amount_cents)]))):el('p','Hareket yok.',{className:'ph-empty'}));
+  last.firstChild.append(el('h4','Tüm hareketler ('+f.entries.length+(f.entries.length>=500?'+, en yeni 500':'')+')'),exportBtn);
+  return [stats,chartCard,periods,grid,last];
+ };
+ const periodChips=(state,onChange)=>{
+  const wrap=el('div','',{className:'ph-chips',role:'group'});wrap.setAttribute('aria-label','Dönem');
+  for(const [key,label] of [['day','Bugün'],['week','Bu hafta'],['month','Bu ay'],['year','Bu yıl'],['all','Tüm zamanlar'],['custom','Tarih aralığı']]){
+   const b=el('button',label,{type:'button'});b.setAttribute('aria-pressed',String(state.period===key));
+   b.addEventListener('click',()=>{state.period=key;for(const x of wrap.children)x.setAttribute('aria-pressed',String(x===b));onChange(key);});wrap.append(b);
+  }
+  return wrap;
+ };
  async function detail(id,section='ozet'){
   if(!hubSections.some(([key])=>key===section))section='ozet';
   // Başka sayfadan (Gelişmiş Panel, Abonelikler) açılırsa Bayiler sayfasındaki Bayi Merkezi'ne geçilir.
@@ -786,6 +914,9 @@ export async function mountCenterSuite(ui,session){
   const cur=hub.current||null,left=typeof hub.daysLeft==='number'?hub.daysLeft:null;
   const notes=hub.notes||[],today=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Istanbul'});
   const dueNotes=notes.filter(n=>!n.done&&n.remind_on&&n.remind_on<=today).length;
+  const pinnedNotes=notes.filter(n=>n.pinned&&!n.done);
+  const sections=hubSections.filter(([key])=>key!=='destek'||hub.canSupport);
+  if(!sections.some(([key])=>key===section))section='ozet';
   // --- Sabit bayi kartı ---
   const bar=el('section','',{className:'ph-bar'});bar.setAttribute('aria-label','Bayi kartı');
   const topRow=el('div','',{className:'ph-top'});
@@ -816,8 +947,8 @@ export async function mountCenterSuite(ui,session){
    kpi(counts.pending,'Bekleyen üyelik',counts.pending?'warn':''),kpi(currency(hub.paidTotal||0),'Toplam ödeme'),
    kpi(hub.openOrders||0,'Bekleyen ödeme',hub.openOrders?'warn':''),kpi(dueNotes,'Hatırlatması gelen not',dueNotes?'bad':''));
   const nav=el('nav','',{className:'ph-nav'});nav.setAttribute('aria-label','Bayi bölümleri');
-  const badges={odemeler:hub.openOrders||0,notlar:dueNotes};
-  for(const [key,label,icon] of hubSections){
+  const badges={odemeler:hub.openOrders||0,notlar:dueNotes+pinnedNotes.length,destek:hub.support?.open||0};
+  for(const [key,label,icon] of sections){
    const b=el('button','',{type:'button'});b.dataset.section=key;
    b.append(el('span',icon,{ariaHidden:'true'}),el('span',label));
    if(badges[key])b.append(el('span',String(badges[key]),{className:'n'}));
@@ -825,7 +956,19 @@ export async function mountCenterSuite(ui,session){
    b.addEventListener('click',async()=>{b.disabled=true;status.textContent='';delete status.dataset.tone;try{await detail(id,key);}catch(error){status.dataset.tone='error';status.textContent=error.message;}finally{b.disabled=false;}});
    nav.append(b);
   }
-  bar.append(topRow,kpis,nav);
+  // Özel notlar: bayi açılır açılmaz göze çarpan uyarı (bu oturumda gizlenebilir).
+  if(pinnedNotes.length&&!hidePinned.has(id)){
+   const alert=el('div','',{className:'ph-alert',role:'alert'});
+   const head=el('div','',{className:'ph-alert-head'});
+   const ttl=el('strong');ttl.append(el('span','!',{className:'ph-alert-icon',ariaHidden:'true'}),pinnedNotes.length>1?pinnedNotes.length+' özel not · dikkat':'Özel not · dikkat');
+   const acts=el('div','',{className:'ph-alert-act'});
+   const toNotes=el('button','Notları aç',{type:'button',className:'primary'});toNotes.addEventListener('click',()=>detail(id,'notlar').catch(e=>{status.textContent=e.message;}));
+   const hide=el('button','Bu oturumda gizle',{type:'button'});hide.addEventListener('click',()=>{hidePinned.add(id);alert.remove();});
+   acts.append(toNotes,hide);head.append(ttl,acts);alert.append(head);
+   for(const n of pinnedNotes.slice(0,4)){const item=el('div','',{className:'ph-alert-item'});item.append(el('p',n.body),el('small','📅 '+dateTimeTr(n.created_at)+(n.actor?' · ✍️ '+n.actor:'')+(n.updated_at?' · düzenlendi '+dateTimeTr(n.updated_at):'')+(n.remind_on?' · ⏰ '+dateTr(n.remind_on):'')));alert.append(item);}
+   if(pinnedNotes.length>4)alert.append(el('small','+'+(pinnedNotes.length-4)+' özel not daha · Notlar sekmesinde'));
+   bar.append(topRow,alert,kpis,nav);
+  } else bar.append(topRow,kpis,nav);
   if(hub.error)bar.append(el('p','Bayi özeti yüklenemedi: '+hub.error,{className:'muted'}));
   if(hubBar?.isConnected)hubBar.replaceWith(bar);else content.before(bar);
   hubBar=bar;
@@ -842,6 +985,31 @@ export async function mountCenterSuite(ui,session){
    return;
   }
   if(section==='odemeler'){
+   const seg=el('div','',{className:'ph-seg',role:'group'});seg.setAttribute('aria-label','Ödeme türü');
+   for(const [key,label] of [['vetzimo','VetZimo’ya ödemeleri'],['tahsilat','Kliniğin tahsilatları'],['gider','Kliniğin ödemeleri ve giderleri']]){
+    const b=el('button',label,{type:'button'});b.setAttribute('aria-pressed',String(paySub===key));b.addEventListener('click',()=>{paySub=key;detail(id,'odemeler').catch(e=>{status.textContent=e.message;});});seg.append(b);
+   }
+   if(paySub!=='vetzimo'){
+    // Gelir-gider raporuyla aynı kural (sunucu PartnerHub::INCOME / EXPENSE): toplamlar iki ekranda birebir tutar.
+    const inc=r=>(r.amount_cents>0&&!['purchases','payments_void','cash_adjust_expense'].includes(r.source_type))||['sales_void','collections_void','cash_adjust_income'].includes(r.source_type)?r.amount_cents:0;
+    const exp=r=>(r.amount_cents<0&&!['sales_void','collections_void','cash_adjust_income'].includes(r.source_type))||['payments_void','cash_adjust_expense'].includes(r.source_type)?-r.amount_cents:0;
+    const collectTypes=['sales','collections','sales_void','collections_void'];
+    const st=finState,out=el('div');
+    const names=new Map(data.branches.map(b=>[b.id,b.name]));
+    const load=async()=>{
+     if(st.period==='custom'&&(!st.from||!st.to)){out.replaceChildren(el('p','Tarih aralığını Gelir · gider sekmesinden seçin ya da başka bir dönem seçin.',{className:'ph-empty'}));return;}
+     out.replaceChildren(el('p','Yükleniyor…',{className:'muted'}));
+     const f=await call('partner-hub?'+new URLSearchParams({id,part:'finance',period:st.period,from:st.period==='custom'?st.from:'',to:st.period==='custom'?st.to:''}));
+     const value=r=>paySub==='tahsilat'?inc(r):exp(r);
+     const rows=f.entries.filter(r=>value(r)!==0&&(paySub!=='tahsilat'||collectTypes.includes(r.source_type)));
+     const total=rows.reduce((a,r)=>a+value(r),0);
+     const stats=el('div','',{className:'ph-stats'});
+     stats.append(statCard(paySub==='tahsilat'?'Toplam tahsilat':'Toplam ödeme / gider',currency(Math.abs(total)),paySub==='tahsilat'?'inc':'exp'),statCard('Hareket sayısı',String(rows.length)),statCard('Ortalama',currency(rows.length?Math.round(Math.abs(total)/rows.length):0)),statCard('Dönem',dateTr(f.from)+' – '+dateTr(f.to)));
+     out.replaceChildren(stats,rows.length?paginate(rows,page=>table(['Tarih','Kayıt saati','Şube','Hareket türü','Tutar'],page.map(r=>[dateTr(r.entry_date),dateTimeTr(r.created),names.get(r.branch_id)||r.branch_id,financeLabels[r.source_type]||r.source_type,currency(value(r))]))):el('p','Bu dönemde hareket yok.',{className:'ph-empty'}));
+    };
+    content.replaceChildren(title('Ödemeler ve tahsilatlar'),seg,periodChips(st,()=>load().catch(e=>{out.textContent=e.message;})),el('div','',{className:'ph-day'}),out);
+    await load();return;
+   }
    const orders=hub.orders||[],notices=hub.notices||[];
    const orderTable=orders.length?paginate(orders,rows=>table(['Tarih','Paket','Tutar','Yöntem','Durum','Dönem','İşlem'],rows.map(r=>[
     new Date(r.created_at*1000).toLocaleString('tr-TR'),r.plan_name+(r.period==='addon'?' · Ek paket':' · '+(r.period==='yearly'?'Yıllık':'Aylık')),currency(r.amount),
@@ -854,10 +1022,97 @@ export async function mountCenterSuite(ui,session){
    const noticeTable=notices.length?paginate(notices,rows=>table(['Kayıt','Referans','Tutar','Paket','Dönem','Not'],rows.map(r=>[
     dateTr(r.updated),r.reference||'—',r.amount?r.amount+' ₺':'—',r.plan||'—',r.starts_on?r.starts_on+' → '+(r.ends_on||''):'—',r.note||'—'
    ]))):el('p','Elle girilmiş ödeme bildirimi yok.',{className:'ph-empty'});
-   content.replaceChildren(title('Kart ve havale siparişleri',orders.length+' kayıt · ödenen toplam '+currency(hub.paidTotal||0)),
+   content.replaceChildren(title('Ödemeler ve tahsilatlar'),seg,title('Kart ve havale siparişleri',orders.length+' kayıt · ödenen toplam '+currency(hub.paidTotal||0)),
     el('p','Havale siparişlerinde tutarı bankada doğrulayıp buradan onaylayın; onayla birlikte paket dönemi açılır veya ek paket kredisi tanımlanır. Kartla ödemeler otomatik onaylanır.',{className:'muted'}),orderTable,
     title('Elle girilen ödeme bildirimleri'),noticeTable,
     el('a','Tüm ödeme onaylarını aç →',{href:url('odemeler'),className:'button secondary'}));
+   return;
+  }
+  if(section==='finans'){
+   const st=finState,out=el('div');
+   const groupSel=selectField('group','Kırılım',[['','Otomatik'],['day','Günlük'],['week','Haftalık'],['month','Aylık'],['year','Yıllık']]);
+   groupSel.querySelector('select').value=st.group;
+   const from=field('from','Başlangıç',{type:'date',required:false}),to=field('to','Bitiş',{type:'date',required:false});
+   from.querySelector('input').value=st.from;to.querySelector('input').value=st.to;
+   const range=el('div','',{className:'ph-range'});range.hidden=st.period!=='custom';
+   const load=async()=>{
+    if(st.period==='custom'&&(!st.from||!st.to)){out.replaceChildren(el('p','Başlangıç ve bitiş tarihlerini seçip “Raporu göster”e basın.',{className:'ph-empty'}));return;}
+    out.replaceChildren(el('p','Rapor hazırlanıyor…',{className:'muted'}));
+    try{const f=await call('partner-hub?'+new URLSearchParams({id,part:'finance',period:st.period,group:st.group,from:st.period==='custom'?st.from:'',to:st.period==='custom'?st.to:''}));out.replaceChildren(...financeView(f,true,new Map(data.branches.map(b=>[b.id,b.name]))));}
+    catch(error){out.replaceChildren(el('p',error.message,{className:'ph-empty'}));}
+   };
+   range.append(from,to,button('Raporu göster',async()=>{st.from=from.querySelector('input').value;st.to=to.querySelector('input').value;await load();}));
+   const chips=periodChips(st,key=>{range.hidden=key!=='custom';if(key!=='custom')load();else load();});
+   groupSel.addEventListener('change',()=>{st.group=groupSel.querySelector('select').value;load();});
+   const bar2=el('div','',{className:'ph-toolbar'});bar2.append(chips,groupSel);
+   content.replaceChildren(title('Gelir · gider · kârlılık','kliniğin kasa ve muhasebe hareketleri'),bar2,range,out);
+   await load();return;
+  }
+  if(section==='destek'){
+   const r=await call('partner-hub?'+new URLSearchParams({id,part:'support'}));
+   const tickets=r.tickets||[];
+   const waiting=tickets.filter(t=>t.status==='Açık'&&t.last_side!=='Yönetim').length;
+   const stats=el('div','',{className:'ph-stats'});
+   stats.append(statCard('Toplam talep',String(r.total)),statCard('Açık talep',String(r.open),r.open?'exp':''),statCard('Yanıt bekleyen',String(waiting),waiting?'exp':''),statCard('Çözülen',String(r.total-r.open),'inc'));
+   const search=field('q','Konu veya şube ara',{type:'search',required:false,maxLength:80});
+   const state=selectField('state','Durum',[['','Tümü'],['Açık','Açık'],['Çözüldü','Çözüldü']]);
+   const bar2=el('div','',{className:'ph-toolbar'});bar2.append(search,state);
+   const listBox=el('div','',{className:'ph-notes'});
+   const draw=()=>{
+    const q=search.querySelector('input').value.trim().toLocaleLowerCase('tr'),s=state.querySelector('select').value;
+    const rows=tickets.filter(t=>(!s||t.status===s)&&(!q||(t.subject+' '+t.branch_name).toLocaleLowerCase('tr').includes(q)));
+    listBox.replaceChildren(rows.length?paginate(rows,page=>{const box=el('div','',{className:'ph-notes'});for(const t of page){
+     const card=el('article','',{className:'ph-ticket'});const top=el('div','',{className:'ph-ticket-top'});
+     const open=el('button',t.subject,{type:'button',className:'t'});open.setAttribute('aria-expanded','false');
+     const st=el('span',t.status,{className:'ph-chip '+(t.status==='Açık'?(t.last_side!=='Yönetim'?'bad':'warn'):'ok')});
+     top.append(open,st);
+     const meta=el('div','',{className:'ph-ticket-meta'});
+     meta.append(el('span','🏥 '+(t.branch_name||'—')),el('span','· '+t.department),el('span','· Öncelik: '+t.urgency),el('span','· 💬 '+t.replies+' mesaj'),el('span','· Son hareket: '+dateTimeTr(t.last_reply_at||t.updated_at)));
+     if(t.status==='Açık'&&t.last_side!=='Yönetim')meta.append(el('span','Yanıt bekliyor',{className:'ph-chip bad'}));
+     const thread=el('div','',{className:'ph-thread'});thread.hidden=true;
+     open.addEventListener('click',async()=>{
+      if(!thread.hidden){thread.hidden=true;open.setAttribute('aria-expanded','false');return;}
+      thread.hidden=false;open.setAttribute('aria-expanded','true');thread.replaceChildren(el('p','Yazışma yükleniyor…',{className:'muted'}));
+      try{const d=await call('partner-hub?'+new URLSearchParams({id,part:'ticket',ticket:t.id}));
+       thread.replaceChildren(...d.replies.map(m=>{const b=el('div','',{className:'ph-msg'+(m.side==='Yönetim'?' me':'')});b.append(el('small',(m.side==='Yönetim'?'🎧 ':'🏥 ')+m.author+' · '+dateTimeTr(m.created_at)),el('p',m.body));return b;}),
+        el('a','Destek sayfasında yanıtla →',{href:url('destek',{talep:t.id}),className:'button secondary'}));
+      }catch(error){thread.replaceChildren(el('p',error.message,{className:'muted'}));}
+     });
+     card.append(top,meta,thread);box.append(card);
+    }return box;}):el('p',tickets.length?'Filtreye uyan talep yok.':'Bu bayi henüz destek talebi açmadı.',{className:'ph-empty'}));
+   };
+   bar2.addEventListener('input',draw);bar2.addEventListener('change',draw);
+   content.replaceChildren(title('Destek talepleri',r.total+' talep'),stats,bar2,listBox);draw();return;
+  }
+  if(section==='islemler'){
+   const r=await call('partner-hub?'+new URLSearchParams({id,part:'activity'}));
+   const icons={clinic:'🏥',usage:'⌨️',center:'🛡️',payment:'💳',support:'🎧',finance:'💰'};
+   const kinds=[['','Tümü'],['clinic','Klinik işlemleri'],['center','Merkez işlemleri'],['payment','Ödemeler'],['support','Destek'],['finance','Kasa hareketleri']];
+   const filter={k:''};const listBox=el('div');
+   const chips=el('div','',{className:'ph-chips',role:'group'});
+   const draw=()=>{
+    const rows=r.rows.filter(x=>!filter.k||x.kind===filter.k||(filter.k==='clinic'&&x.kind==='usage'));
+    listBox.replaceChildren(rows.length?paginate(rows,page=>{const box=el('div');let day='';for(const x of page){
+     const d=x.at?new Date(x.at*1000).toLocaleDateString('tr-TR',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Istanbul'}):'Tarihsiz';
+     if(d!==day){day=d;box.append(el('div',d,{className:'ph-day'}));}
+     const row=el('div','',{className:'ph-act'});const txt=el('div');txt.append(el('b',x.title));if(x.who)txt.append(el('small',x.who));
+     row.append(el('span',icons[x.kind]||'•',{className:'ic',ariaHidden:'true'}),txt,el('time',x.at?new Date(x.at*1000).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Istanbul'}):''));box.append(row);
+    }return box;}):el('p','Bu filtrede işlem yok.',{className:'ph-empty'}));
+   };
+   for(const [k,label] of kinds){const b=el('button',label,{type:'button'});b.setAttribute('aria-pressed',String(k===''));b.addEventListener('click',()=>{filter.k=k;for(const x of chips.children)x.setAttribute('aria-pressed',String(x===b));draw();});chips.append(b);}
+   content.replaceChildren(title('Son işlemler','klinik, merkez, ödeme, destek ve kasa hareketleri · en yeni üstte'),chips,el('div','',{className:'ph-day'}),listBox);draw();return;
+  }
+  if(section==='paketler'){
+   const r=await call('partner-hub?'+new URLSearchParams({id,part:'packages'}));
+   const paidSum=r.paid.reduce((a,x)=>a+x.amount,0),first=r.terms.length?r.terms[r.terms.length-1].starts_on:null;
+   const stats=el('div','',{className:'ph-stats'});
+   stats.append(statCard('Abonelik dönemi',String(r.terms.length)),statCard('Ödenen toplam',currency(paidSum),'inc'),statCard('İlk abonelik',first?dateTr(first):'—'),statCard('Ek paket yüklemesi',String(r.addons.length)));
+   const stateLabel={current:['Geçerli','ok'],next:['Sıradaki','warn'],past:['Bitti','']};
+   const terms=r.terms.length?paginate(r.terms,page=>table(['Paket','Tür','Başlangıç','Bitiş','Süre','Durum'],page.map(x=>[x.plan_name,x.kind==='trial'?'Deneme':'Ücretli',dateTr(x.starts_on),dateTr(x.ends_on),x.days+' gün',el('span',stateLabel[x.state][0],{className:'ph-chip '+stateLabel[x.state][1]})]))):el('p','Abonelik dönemi tanımlanmamış.',{className:'ph-empty'});
+   const addons=r.addons.length?paginate(r.addons,page=>table(['Tarih ve saat','Ek paket','Miktar','Açıklama','İşlemi yapan'],page.map(x=>[dateTimeTr(x.created_at),x.label,(x.delta>0?'+':'')+Number(x.delta).toLocaleString('tr-TR'),x.reason||'—',x.actor||'—']))):el('p','Ek paket yüklemesi yok.',{className:'ph-empty'});
+   const paid=r.paid.length?paginate(r.paid,page=>table(['Ödeme tarihi','Paket','Dönem','Tutar','Yöntem'],page.map(x=>[dateTimeTr(x.paid_at),x.plan_name,x.period==='addon'?'Ek paket':x.period==='yearly'?'Yıllık':'Aylık',currency(x.amount),x.method==='card'?'Kredi kartı':'EFT / Havale']))):el('p','Ödenmiş sipariş yok.',{className:'ph-empty'});
+   content.replaceChildren(title('Aldığı paketler','abonelikler, ek paketler ve ödenmiş siparişler'),stats,title('Abonelik dönemleri'),terms,title('Ek paket ve SMS yüklemeleri'),addons,title('Ödenmiş siparişler'),paid,
+    button('📦 Paket ata / süre uzat',()=>detail(id,'paket')));
    return;
   }
   if(section==='ekip'){
@@ -895,28 +1150,46 @@ export async function mountCenterSuite(ui,session){
   if(section==='notlar'){
    const body=el('textarea','',{name:'body',rows:2,maxLength:2000,required:true,placeholder:'Görüşme notu, söz verilen işlem, hatırlatma…'});
    const remind=el('input','',{type:'date',name:'remindOn'});
+   const pin=el('input','',{type:'checkbox',name:'pinned'});
    const form=el('form','',{className:'ph-note-form'});
    const l1=el('label','Not');l1.append(body);const l2=el('label','Hatırlatma tarihi (isteğe bağlı)');l2.append(remind);
+   const l3=el('label','',{className:'ph-check'});l3.append(pin,el('span','⚠️ Özel not · bayi açılınca uyarı olarak göster'));
    const save=el('button','Notu ekle',{type:'submit'});
-   form.append(l1,l2,save);
+   form.append(l1,l2,l3,save);
    const listBox=el('div','',{className:'ph-notes'});
+   const op=async(payload)=>{const r=await call('partner-note',{partnerId:id,...payload});render(r.notes);return r;};
    const render=rows=>{
     listBox.replaceChildren(...(rows.length?rows.map(n=>{
      const due=!n.done&&n.remind_on&&n.remind_on<=today;
-     const row=el('div','',{className:'ph-note'+(n.done?' done':'')+(due?' due':'')});
-     const txt=el('div');txt.append(el('p',n.body),el('small',dateTr(n.created_at)+(n.actor?' · '+n.actor:'')+(n.remind_on?' · ⏰ '+dateTr(n.remind_on)+(due?' (zamanı geldi)':''):'')));
+     const row=el('div','',{className:'ph-note'+(n.done?' done':'')+(due?' due':'')+(n.pinned&&!n.done?' pin':'')});
+     const txt=el('div');
+     if(n.pinned)txt.append(el('span','⚠️ Özel not',{className:'pinb'}));
+     txt.append(el('p',n.body),el('small','📅 '+dateTimeTr(n.created_at)+(n.actor?' · ✍️ '+n.actor:'')+(n.updated_at?' · ✏️ düzenlendi '+dateTimeTr(n.updated_at)+(n.editor?' ('+n.editor+')':''):'')+(n.remind_on?' · ⏰ '+dateTr(n.remind_on)+(due?' (zamanı geldi)':''):'')));
      const act=el('div','',{className:'ph-note-act'});
-     act.append(button(n.done?'Geri al':'Tamamlandı',async()=>{render((await call('partner-note',{partnerId:id,op:n.done?'undo':'done',noteId:n.id})).notes);}),
-      button('Sil',async()=>{if(!confirm('Not silinsin mi?'))return;render((await call('partner-note',{partnerId:id,op:'delete',noteId:n.id})).notes);}));
+     const edit=()=>{
+      const t=el('textarea','',{rows:3,maxLength:2000});t.value=n.body;
+      const d=el('input','',{type:'date'});d.value=n.remind_on||'';
+      const p=el('input','',{type:'checkbox'});p.checked=n.pinned;
+      const f=el('form','',{className:'ph-note-edit'});
+      const a=el('label','Notu düzelt');a.append(t);const b=el('label','Hatırlatma tarihi');b.append(d);const c=el('label','',{className:'ph-check'});c.append(p,el('span','⚠️ Özel not'));
+      const btns=el('div','',{className:'ph-note-act'});const ok=el('button','Kaydet',{type:'submit'});const cancel=el('button','Vazgeç',{type:'button',className:'secondary'});
+      cancel.addEventListener('click',()=>render(rows));btns.append(ok,cancel);f.append(a,b,c,btns);
+      f.addEventListener('submit',async e=>{e.preventDefault();ok.disabled=true;try{await op({op:'edit',noteId:n.id,body:t.value,remindOn:d.value||null,pinned:p.checked});status.textContent='Not güncellendi.';}catch(error){status.dataset.tone='error';status.textContent=error.message;ok.disabled=false;}});
+      row.replaceChildren(f);t.focus();
+     };
+     act.append(button('✏️ Düzenle',edit),
+      button(n.pinned?'Özelden çıkar':'⚠️ Özel yap',async()=>{await op({op:n.pinned?'unpin':'pin',noteId:n.id});}),
+      button(n.done?'Geri al':'Tamamlandı',async()=>{await op({op:n.done?'undo':'done',noteId:n.id});}),
+      button('Sil',async()=>{if(!confirm('Not silinsin mi?'))return;await op({op:'delete',noteId:n.id});}));
      row.append(txt,act);return row;
     }):[el('p','Henüz not yok. Görüşmeleri, söz verilen işlemleri ve takip tarihlerini buraya yazın.',{className:'ph-empty'})]));
    };
    form.addEventListener('submit',async event=>{
     event.preventDefault();save.disabled=true;status.textContent='';delete status.dataset.tone;
-    try{render((await call('partner-note',{partnerId:id,op:'add',body:body.value,remindOn:remind.value||null})).notes);form.reset();status.textContent='Not eklendi.';}
+    try{await op({op:'add',body:body.value,remindOn:remind.value||null,pinned:pin.checked});form.reset();status.textContent='Not eklendi.';}
     catch(error){status.dataset.tone='error';status.textContent=error.message;}finally{save.disabled=false;}
    });
-   content.replaceChildren(title('Bayi notları','yalnız merkez görür'),form,listBox);render(notes);
+   content.replaceChildren(title('Bayi notları','yalnız merkez görür · tarih ve saatle'),form,listBox);render(notes);
    return;
   }
   if(section==='hesap'){
@@ -966,7 +1239,9 @@ export async function mountCenterSuite(ui,session){
   const quick=el('div','',{className:'ph-quick'});
   const q1=(label,sub,key)=>{const b=el('button','',{type:'button'});b.append(el('b',label),el('small',sub));b.addEventListener('click',()=>detail(id,key).catch(e=>{status.textContent=e.message;}));return b;};
   quick.append(q1('📦 Paket ata / süre uzat','Dönem, yenileme, süreli üst paket denemesi','paket'),q1('✉️ Ek paket · SMS yükle','SMS, WhatsApp ve sınır artırımı','ek-paket'),
-   q1('💳 Ödemeleri gör','Sipariş, havale onayı, bildirimler','odemeler'),q1('👥 Ekip ve yetkiler','Üyeler, roller, modül izinleri','ekip'),q1('📝 Not ekle','Görüşme ve takip hatırlatması','notlar'));
+   q1('💳 Ödemeler ve tahsilatlar','Sipariş, havale onayı, kliniğin tahsilatları','odemeler'),q1('📈 Gelir · gider · kâr','Günlük, haftalık, aylık, yıllık rapor','finans'),
+   ...(hub.canSupport?[q1('🎧 Destek talepleri',(hub.support?.open||0)+' açık · '+(hub.support?.total||0)+' toplam','destek')]:[]),q1('🕒 Son işlemler','Klinik, merkez ve ödeme hareketleri','islemler'),
+   q1('🧾 Aldığı paketler','Abonelik dönemleri ve ek paketler','paketler'),q1('👥 Ekip ve yetkiler','Üyeler, roller, modül izinleri','ekip'),q1('📝 Not ekle','Özel not ve takip hatırlatması','notlar'));
   const grid=el('div','',{className:'ph-grid'});
   const planCard=el('div','',{className:'ph-card'});
   planCard.append(el('h4','📦 Paket'),cur?el('p',cur.plan_name+(cur.kind==='trial'?' (deneme)':'')):el('p','Geçerli abonelik bulunmuyor.'),
@@ -976,28 +1251,14 @@ export async function mountCenterSuite(ui,session){
   payCard.append(el('h4','💳 Son ödemeler'),...(lastOrders.length?lastOrders.map(o=>el('p',dateTr(o.created_at)+' · '+o.plan_name+' · '+currency(o.amount)+' · '+(orderLabels[o.status]||o.status))):[el('p','Henüz ödeme yok.',{className:'muted'})]));
   const noteCard=el('div','',{className:'ph-card'});
   const openNotes=notes.filter(n=>!n.done).slice(0,3);
-  noteCard.append(el('h4','📝 Açık notlar'),...(openNotes.length?openNotes.map(n=>el('p',(n.remind_on?'⏰ '+dateTr(n.remind_on)+' · ':'')+String(n.body).slice(0,120))):[el('p','Açık not yok.',{className:'muted'})]));
+  noteCard.append(el('h4','📝 Açık notlar'),...(openNotes.length?openNotes.map(n=>el('p',(n.pinned?'⚠️ ':'')+(n.remind_on?'⏰ '+dateTr(n.remind_on)+' · ':'')+String(n.body).slice(0,120)+' · '+dateTimeTr(n.created_at))):[el('p','Açık not yok.',{className:'muted'})]));
   grid.append(planCard,payCard,noteCard);
-  const finance=el('section','',{className:'ph-card'});
-  const report=el('div');
-  const period=selectField('period','Dönem',[['day','Günlük'],['week','Haftalık'],['month','Aylık'],['all','Tüm zamanlar'],['custom','Tarih aralığı']]);
-  period.querySelector('select').value='month';
-  const from=field('from','Başlangıç',{type:'date',required:false});
-  const to=field('to','Bitiş',{type:'date',required:false});
-  from.hidden=to.hidden=true;
-  period.addEventListener('change',()=>{from.hidden=to.hidden=period.querySelector('select').value!=='custom';});
-  const dataBranches=new Map(data.branches.map(row=>[row.id,row.name]));
-  const showFinance=async values=>{
-   const fin=await call('partner-finance?'+new URLSearchParams({id,...values}));
-   const income=Number(fin.totals.income), expense=Number(fin.totals.expense);
-   report.replaceChildren(table(['Gelir','Gider','Net'],[[currency(income),currency(expense),currency(income-expense)]]),
-    paginate(fin.entries,page=>table(['Tarih','Şube','Hareket türü','Tutar'],page.map(row=>[
-     row.entry_date,dataBranches.get(row.branch_id)||row.branch_id,financeLabels[row.source_type],currency(row.amount_cents)
-    ]))));
-  };
-  finance.append(el('h4','Bayi gelir ve gideri'),makeForm([period,from,to],'Raporu göster',showFinance),report);
+  const finance=el('section','');
+  const finHead=el('div','',{className:'ph-sec-title'});finHead.append(el('h3','Bu ayın gelir · gider özeti'),button('Ayrıntılı rapor →',()=>detail(id,'finans')));
+  finance.append(finHead,el('p','Yükleniyor…',{className:'muted'}));
   content.replaceChildren(title('Hızlı işlemler'),quick,grid,finance);
-  await showFinance({period:'month'}).catch(error=>{report.textContent=error.message;});
+  try{const f=await call('partner-hub?'+new URLSearchParams({id,part:'finance',period:'month'}));finance.replaceChildren(finHead,...financeView(f,false));}
+  catch(error){finance.replaceChildren(finHead,el('p',error.message,{className:'muted'}));}
  }
  function permissions(id,member){
   const keys=member.role==='customer'?['vaccines','appointments','shares','exam','lab','xray']:Object.keys(moduleLabels).filter(key=>!['vaccines','shares','exam','lab','xray'].includes(key));
@@ -1460,7 +1721,10 @@ export async function mountCenterSuite(ui,session){
   );
  }
  const supportCall=(path='',body)=>opsFetch('/api/support'+path,body,session.scopeId);
+ let supportOpened=false;
  async function support(){
+  const wanted=params.get('talep');
+  if(wanted&&!supportOpened&&/^[a-f0-9]{32}$/.test(wanted)){supportOpened=true;return supportDetail(wanted);}
   const {tickets}=await supportCall();
   const search=field('query','Konu, bayi veya şube ara',{type:'search',required:false});
   const filter=selectField('state','Talep durumu',[['','Tümü'],['Açık','Açık'],['Çözüldü','Çözüldü']]);

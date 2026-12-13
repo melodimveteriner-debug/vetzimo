@@ -1240,7 +1240,18 @@ try {
         if($method==='GET'&&$action==='partner-hub') {
             $partnerHub=new VetNet\Cpanel\PartnerHub($db);
             if(isset($_GET['due'])) reply(['due'=>$partnerHub->dueNotes($now)]);
-            reply($partnerHub->hub($_GET['id'] ?? '',$now));
+            $hubId=is_string($_GET['id'] ?? null)?$_GET['id']:'';
+            // Destek yazışmaları yalnız merkez sahibine; bayi departmanı ödeme, paket, finans ve notları görür.
+            $canSupport=(int)($actor['is_owner'] ?? 0)===1;
+            $part=(string)($_GET['part'] ?? '');
+            if(in_array($part,['support','ticket'],true)&&!$canSupport) throw new RuntimeException('Destek talepleri yalnız merkez yöneticisine açıktır.',403);
+            if($part==='finance') reply($partnerHub->finance($hubId,array_map(static fn($v)=>is_string($v)?$v:'',array_intersect_key($_GET,array_flip(['period','from','to','group']))),$now));
+            if($part==='support') reply($partnerHub->support($hubId));
+            if($part==='ticket') reply($partnerHub->ticket($hubId,$_GET['ticket'] ?? null));
+            if($part==='packages') reply($partnerHub->packages($hubId,$now));
+            if($part==='activity') reply($partnerHub->activity($hubId,$now));
+            if($part!=='') throw new RuntimeException('Geçersiz bölüm.',422);
+            reply($partnerHub->hub($hubId,$now)+['canSupport'=>$canSupport]);
         }
         if($method==='POST'&&$action==='partner-note') {
             if(!hash_equals($actor['account_id'],$_SERVER['HTTP_X_VETNET_SCOPE'] ?? '')) throw new RuntimeException('Yönetici oturumu değişti.',409);
