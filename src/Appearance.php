@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace VetNet\Cpanel;
+require_once __DIR__ . '/CenterSlots.php';
 
 use PDO;
 use RuntimeException;
@@ -27,6 +28,7 @@ final class Appearance
     /** Genel bakış grafiklerinin bulanıklığı cihaz türüne göre (true = bulanık, "Grafiği göster" ile açılır). Varsayılan: telefonda açık, tablet ve bilgisayarda bulanık. */
     public function chartBlur(): array
     {
+        CenterSlots::repair($this->db);
         $q = $this->db->prepare("SELECT payload FROM center_management WHERE id=? AND kind='chart_blur'");
         $q->execute([self::BLUR_ID]);
         $s = json_decode((string)$q->fetchColumn(), true) ?: [];
@@ -35,6 +37,7 @@ final class Appearance
 
     public function saveChartBlur(object $b): array
     {
+        CenterSlots::repair($this->db);
         $v = ['mobile' => ($b->mobile ?? false) === true, 'tablet' => ($b->tablet ?? false) === true, 'desktop' => ($b->desktop ?? false) === true];
         $this->db->prepare("INSERT INTO center_management(id,kind,payload) VALUES (?,'chart_blur',?) ON DUPLICATE KEY UPDATE payload=VALUES(payload)")
             ->execute([self::BLUR_ID, json_encode($v, JSON_THROW_ON_ERROR)]);

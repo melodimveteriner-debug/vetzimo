@@ -7,6 +7,7 @@ bridge
 care-plan
 care-team
 center
+center-slots
 client-permit
 clinic-alerts
 clinic-guide

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace VetNet\Cpanel;
+require_once __DIR__ . '/CenterSlots.php';
 
 use PDO;
 use RuntimeException;
@@ -12,7 +13,7 @@ use RuntimeException;
  */
 final class SaasPayment
 {
-    private const SETTINGS_ID = '00000000000000000000000000000002';
+    private const SETTINGS_ID = CenterSlots::PAYTR; // eski …0002 bildirim ayarlarıyla çakışıyordu (CenterSlots onarır)
     private const ENDPOINT = 'https://www.paytr.com/odeme/api/get-token';
 
     public function __construct(private readonly PDO $db, private readonly string $key, private readonly array $config = []) {}
@@ -20,6 +21,7 @@ final class SaasPayment
     // ---------------- Ayarlar ----------------
     public function settings(bool $withSecrets = false): array
     {
+        CenterSlots::repair($this->db);
         $q = $this->db->prepare("SELECT payload FROM center_management WHERE id=? AND kind='paytr'");
         $q->execute([self::SETTINGS_ID]);
         $s = json_decode((string)$q->fetchColumn(), true) ?: [];
@@ -34,6 +36,7 @@ final class SaasPayment
 
     public function saveSettings(object $b): array
     {
+        CenterSlots::repair($this->db);
         $q = $this->db->prepare("SELECT payload FROM center_management WHERE id=? AND kind='paytr'");
         $q->execute([self::SETTINGS_ID]);
         $old = json_decode((string)$q->fetchColumn(), true) ?: [];

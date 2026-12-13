@@ -858,6 +858,9 @@ export async function mountCenterSuite(ui,session){
  async function notifications(){
   const settings=await call('notifications');
   const entry=(key,label,options={})=>field(key,label,{value:settings[key]??'',required:false,...options});
+  // Tarayıcı, kayıtlı giriş şifresini SMTP parolası / belirteç alanına kendiliğinden yazmasın: alan tıklanana kadar salt okunur.
+  const guarded=label=>{const input=label.querySelector('input');input.readOnly=true;input.setAttribute('data-lpignore','true');
+   const open=()=>{input.readOnly=false;};input.addEventListener('focus',open,{once:true});input.addEventListener('pointerdown',open,{once:true});return label;};
   const check=(key,label)=>field(key,label,{type:'checkbox',required:false,checked:settings[key]===true});
   const port=selectField('port','SMTP portu',[['465','465 · TLS'],['587','587 · STARTTLS']]);
   port.querySelector('select').value=settings.port;
@@ -870,9 +873,9 @@ export async function mountCenterSuite(ui,session){
   card('E-posta · SMTP',[
    check('smtpEnabled','Demo başvurularında e-posta gönder'),
    entry('admin','Yönetici bildirim alıcısı',{type:'email'}),
-   entry('host','SMTP sunucusu'),entry('username','SMTP kullanıcı adı'),
+   entry('host','SMTP sunucusu',{placeholder:'mail.alanadiniz.com',autocomplete:'off'}),guarded(entry('username','SMTP kullanıcı adı (genellikle tam e-posta adresi)',{autocomplete:'off'})),
    entry('sender','Gönderen e-posta',{type:'email'}),port,
-   entry('password',settings.hasPassword?'SMTP parolası · boş bırakılırsa korunur':'SMTP parolası',{type:'password',value:'',autocomplete:'new-password'}),
+   guarded(entry('password',settings.hasPassword?'SMTP parolası · boş bırakılırsa korunur':'SMTP parolası',{type:'password',value:'',autocomplete:'new-password'})),
    check('clearPassword','Kayıtlı SMTP parolasını kaldır'),
    entry('hourlyLimit','Saatlik gönderim sınırı (0 = sınırsız)',{type:'number',min:0,max:999999,value:String(settings.hourlyLimit??'300')}),
    el('p','Hosting sağlayıcınızın saatlik e-posta kotasını yazın. Sınır dolarsa hatırlatmalar silinmez, bir sonraki saate ertelenir.',{className:'muted'})
@@ -885,10 +888,10 @@ export async function mountCenterSuite(ui,session){
   card('İsteğe bağlı · WhatsApp Cloud API (ücretli olabilir)',[
    el('p','Yalnız kendi Meta geliştirici hesabınız varsa doldurun; telefon hattı varken gerekmez.',{className:'muted'}),
    check('waEnabled','Yeni demo başvurularını WhatsApp Cloud API ile de bildir'),
-   entry('recipient','Alıcı numara (ülke koduyla, ör. 905…)'),
-   entry('phoneId','Gönderen Phone Number ID'),entry('apiVersion','Graph API sürümü'),
-   entry('template','Onaylı, parametresiz şablon adı'),entry('language','Şablon dil kodu'),
-   entry('token',settings.hasToken?'Erişim belirteci · boş bırakılırsa korunur':'Erişim belirteci',{type:'password',value:'',autocomplete:'new-password'}),
+   entry('recipient','Alıcı numara (ülke koduyla, ör. 905…)',{placeholder:'905551234567',inputMode:'numeric',autocomplete:'off'}),
+   entry('phoneId','Gönderen Phone Number ID',{inputMode:'numeric',autocomplete:'off'}),entry('apiVersion','Graph API sürümü',{placeholder:'v23.0',autocomplete:'off'}),
+   entry('template','Onaylı, parametresiz şablon adı',{placeholder:'hello_world',autocomplete:'off'}),entry('language','Şablon dil kodu',{placeholder:'tr',autocomplete:'off'}),
+   guarded(entry('token',settings.hasToken?'Erişim belirteci · boş bırakılırsa korunur':'Erişim belirteci',{type:'password',value:'',autocomplete:'new-password'})),
    check('clearToken','Kayıtlı belirteci kaldır')
   ]);
   const form=makeForm([groups],'Bildirim ayarlarını kaydet',async values=>{
@@ -898,6 +901,10 @@ export async function mountCenterSuite(ui,session){
    status.textContent='Bildirim ayarları kaydedildi.';
   });
   const test=(label,channel)=>button(label,async()=>{
+   // Ekranda yazılı (henüz kaydedilmemiş) değerler test edilsin: önce kaydedilir, sonra test gönderilir.
+   const values=Object.fromEntries(new FormData(form));
+   for(const key of ['smtpEnabled','waEnabled','clearPassword','clearToken']) values[key]=values[key]==='on';
+   await call('notifications',values);
    await call('notification-test',{channel});
    status.textContent='Test isteğini sağlayıcı kabul etti. Alıcıda teslimi kontrol edin.';
   });

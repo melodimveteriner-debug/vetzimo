@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace VetNet\Cpanel;
+require_once __DIR__ . '/CenterSlots.php';
 
 require_once __DIR__.'/Totp.php';
 
@@ -22,7 +23,7 @@ use RuntimeException;
 final class SmsProvider
 {
     public const CENTER_PARTNER = 'vetzimo-merkez';
-    private const ID = '00000000000000000000000000000009';
+    private const ID = CenterSlots::SMS; // eski …0009 grafik bulanıklığı ayarıyla çakışıyordu (CenterSlots onarır)
     private const BASE = 'https://ext-api.netgsm.com.tr';
     private const GRAPH = 'https://graph.facebook.com';
     private const DEFAULTS = ['enabled' => false, 'sender' => '', 'iys' => 'NONE', 'centerSms' => 'netgsm', 'demoGift' => 0,
@@ -72,6 +73,7 @@ final class SmsProvider
     private function raw(): array
     {
         if (self::$cache !== null) return self::$cache;
+        CenterSlots::repair($this->db);
         try {
             $q = $this->db->prepare("SELECT payload FROM center_management WHERE id=? AND kind='sms_provider'");
             $q->execute([self::ID]);
@@ -82,6 +84,7 @@ final class SmsProvider
 
     private function store(array $p): void
     {
+        CenterSlots::repair($this->db);
         $this->db->prepare("INSERT INTO center_management(id,kind,payload) VALUES (?,'sms_provider',?) ON DUPLICATE KEY UPDATE payload=VALUES(payload)")
             ->execute([self::ID, json_encode($p, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
         self::$cache = $p;

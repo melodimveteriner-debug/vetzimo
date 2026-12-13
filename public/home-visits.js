@@ -725,3 +725,10 @@ if (mailFeedback) {
   form.addEventListener("change", e => { if (e.target.name === "mode") sync(); });
   sync();
 })();
+
+// Bildirim ayarları: tarayıcı kayıtlı giriş şifresini SMTP parolası / belirteç alanına kendiliğinden yazmasın (alan tıklanana kadar salt okunur).
+document.querySelectorAll("input[data-guarded]").forEach(input=>{
+  const open=()=>input.removeAttribute("readonly");
+  input.addEventListener("focus",open,{once:true});
+  input.addEventListener("pointerdown",open,{once:true});
+});

@@ -77,7 +77,7 @@ final class HomeVisitPages
         http_response_code($code);
         $classes=trim(($notificationSkin?'notification-center ':'').(self::$clinicPanel?'clinic-visit-panel':'').($surface?'visit-surface':''));
         echo '<!doctype html><html lang="tr"'.($palette!==''?' data-theme="'.self::e($palette).'" class="'.$classes.'"':'').'><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'.
-            '<title>'.self::e($title).' · VetZimo</title><link rel="icon" href="/favicon.ico?v=51" type="image/x-icon"><link rel="stylesheet" href="/home-visits.css?v=72"><script src="/visit-live-map.js?v=1" defer></script><script src="/home-visits.js?v=65" defer></script><script src="/select-search.js?v=7" defer></script>'.
+            '<title>'.self::e($title).' · VetZimo</title><link rel="icon" href="/favicon.ico?v=51" type="image/x-icon"><link rel="stylesheet" href="/home-visits.css?v=72"><script src="/visit-live-map.js?v=1" defer></script><script src="/home-visits.js?v=66" defer></script><script src="/select-search.js?v=7" defer></script>'.
             ($palette!==''?'<link rel="stylesheet" href="/themes.css?v=20261126-r10">':'').
             ($surface?'<link rel="stylesheet" href="/surface-themes.css?v=20261126-r5">':'').
             ($notificationSkin?'<link rel="stylesheet" href="/notification-center.css?v=53">':'').
@@ -282,10 +282,10 @@ final class HomeVisitPages
         $value=static fn(string $key)=>$submitted===null?$values[$key]:
             (is_string($submitted->$key??null)?substr($submitted->$key,0,4096):($submitted->$key??false)===true);
         $secret=static fn(string $key,string $label)=>'<label>'.self::e($label).
-            '<input type="password" name="'.$key.'" autocomplete="new-password" maxlength="4096"></label>';
+            '<input type="password" name="'.$key.'" autocomplete="new-password" maxlength="4096" readonly data-guarded data-lpignore="true"></label>';
         $smtp='<fieldset><legend>E-posta · SMTP</legend>'.self::box('smtpEnabled','Bildirimleri e-posta ile gönder',$value('smtpEnabled')).
             self::field('admin','Bildirim alıcısı',$value('admin'),'email').
-            self::field('host','SMTP sunucusu',$value('host')).self::field('username','SMTP kullanıcı adı',$value('username')).
+            self::field('host','SMTP sunucusu',$value('host')).str_replace('<input ','<input autocomplete="off" readonly data-guarded ',self::field('username','SMTP kullanıcı adı (genellikle tam e-posta adresi)',$value('username'))).
             self::field('sender','Gönderen e-posta',$value('sender'),'email').
             self::select('port','SMTP portu',['465'=>'465 · TLS','587'=>'587 · STARTTLS'],$value('port')).
             '<p>Sağlayıcınızın verdiği SMTP bilgilerini kullanın. Şifreyi boş bırakırsanız kayıtlı şifre korunur.</p>'.
