@@ -653,6 +653,9 @@ export async function mountCenterSuite(ui,session){
   content.replaceChildren(el('p','VetZimo JSON yedeğini veya Kolayvet dışa aktarımından hazırlanmış VetZimo aktarım JSON dosyasını seçin.'),form,result);
  }
  async function list(){
+  // Doğrudan bağlantı (?tab=bayiler&bayi=ID&bolum=...) ilk açılışta o bayinin merkezini açar.
+  if(!hubOpened){hubOpened=true;const direct=params.get('bayi');if(direct&&/^[A-Za-z0-9_-]{1,80}$/.test(direct))return detail(direct,params.get('bolum')||'ozet');}
+  hubClose();
   content.replaceChildren();
   const search=field('search','Bayi ara',{type:'search',required:false,maxLength:120}),results=el('div');
   const state=selectField('status','Bayi durumu',[['','Tümü'],['active','Etkin'],['closed','Kapalı']]);
@@ -691,6 +694,14 @@ export async function mountCenterSuite(ui,session){
   });
   filter.addEventListener('change',()=>{clearTimeout(timer);draw();});
   const controls=el('div','',{className:'center-columns'});controls.append(search,state);content.append(controls,summary,results);
+  // Takip zamanı gelen bayi notları: tek dokunuşla ilgili Bayi Merkezi'nin Notlar bölümü açılır.
+  call('partner-hub?due=1').then(({due})=>{
+   if(!due?.length||!summary.isConnected)return;
+   const strip=el('div','',{className:'center-alerts',role:'status'});
+   strip.append(el('strong','⏰ Takip zamanı gelen '+due.length+' bayi notu'));
+   for(const n of due.slice(0,8)){const b=el('button',n.name+' · '+String(n.body).slice(0,60),{type:'button',className:'secondary'});b.addEventListener('click',()=>detail(n.partner_id,'notlar').catch(e=>{status.textContent=e.message;}));strip.append(b);}
+   controls.before(strip);
+  }).catch(()=>{});
   const add=el('details');add.append(el('summary','+ Bayi oluştur'));
   let demoPlans=[];try{demoPlans=(await call('plans')).plans||[];}catch{}
   const demoPlan=selectField('plan','Demo paketi',demoPlans.filter(p=>p.id!=='ucretsiz').map(p=>[p.id,p.name]));
@@ -708,72 +719,266 @@ export async function mountCenterSuite(ui,session){
    content.prepend(box);status.textContent='Bayi oluşturuldu.';
   }));content.append(add);await draw();
  }
- async function detail(id){
-  const [data,subscriptionData]=await Promise.all([
-   call('partner?'+new URLSearchParams({id})),call('subscription?'+new URLSearchParams({id}))
-  ]);
-  const p=data.partner;
-  const actions=el('div','',{className:'center-toolbar'});
-  actions.append(button('Bayi listesine dön',list),button('Paket ve abonelik',()=>subscription(id)),el('a','Ek paket yükle',{className:'button',href:url('ek-paket-yukle',{partner:id})}));
-  const active=Boolean(Number(p.active));
-  actions.append(button(active?'Bayiyi kapat':'Bayiyi etkinleştir',async()=>{
-   if(active&&!confirm('Bu bayinin aktif oturumları kapatılacak. Devam edilsin mi?'))return;
-   await call('status',{partnerId:id,active:!active});await detail(id);
-  }));
-  const current=subscriptionData.current;
-  const branches=selectField('branch','Şube',[['','Tüm şubeler'],...data.branches.map(b=>[b.id,b.name])]);
-  const roles=selectField('role','Üyelik türü',[['','Tüm roller'],...Object.entries(roleLabels)]);
-  const filters=el('div','',{className:'center-columns'});filters.append(branches,roles);
-  const results=el('div');
-  const draw=()=>{
-   const branch=branches.querySelector('select').value;
-   const role=roles.querySelector('select').value;
-   const rows=data.members.filter(m=>(!branch||m.branch_id===branch)&&(!role||m.role===role));
-   results.replaceChildren(paginate(rows,page=>table(['Ad','Telefon','Rol','Şube','Durum','İzinler'],page.map(m=>[
-    m.name,m.phone,roleLabels[m.role],data.branches.find(b=>b.id===m.branch_id)?.name,statuses[m.status],
-    m.role!=='dealer'&&m.status!=='revoked'?button('Yetkileri düzenle',()=>permissions(id,m)):'—'
-   ]))));
-  };
-  filters.addEventListener('change',draw);
-  const signs=data.agreements||[];
-  const agreementBox=el('section','',{className:'center-agreement'});
-  agreementBox.append(el('h4','VetZimo Kullanım Sözleşmesi'),signs.length?table(['İmzalayan','Unvan','Tarih','Sürüm','IP','İmza'],signs.map(r=>[r.signer_name,r.signer_title||'—',new Date(r.signed_at*1000).toLocaleString('tr-TR'),'v'+r.version,r.ip||'—',el('img','',{src:r.signature,alt:'İmza',style:'max-height:48px;background:#fff;border-radius:6px'})])):el('p','Henüz imzalanmadı · bayi ilk girişte imzalamadan çalışma alanı açılmaz.',{className:'muted'}));
-  content.replaceChildren(actions,el('h3',p.name),el('p',[p.code,p.phone,p.email,active?'Etkin':'Kapalı'].join(' · ')),
-   el('p',current?current.plan_name+' · '+current.ends_on+' tarihine kadar':'Geçerli abonelik bulunmuyor.'),
-   el('h3','Şubeler'),table(['Şube','Durum','Veri düzeni'],data.branches.map(b=>[b.name,b.status,b.sharedWith?'Ortak':'Bağımsız'])),
-   agreementBox,el('h3','Üyelikler'),filters,results);
-  // Saklama durumu ve tamamen silme (yalnız merkez yöneticisi; şifre + iki adımlı doğrulama + bayi adı).
-  const ret=data.retention||{};
-  const fmt=d=>d?new Date(d+'T00:00:00').toLocaleDateString('tr-TR',{day:'numeric',month:'long',year:'numeric'}):'';
-  const retText={active:'Abonelik/demo '+fmt(ret.ends)+' tarihine kadar geçerli. Süre bitince giriş kapanır; veriler 30 gün saklanır, sonra otomatik silinir.',retention:'Süresi '+fmt(ret.ends)+' tarihinde doldu; giriş kapalı. Veriler '+fmt(ret.keepUntil)+' tarihine kadar saklanır ve bu tarihte otomatik silinir. Yeni dönem tanımlarsanız hesap kendiliğinden yeniden açılır.',
-   'retention-over':'Saklama süresi '+fmt(ret.keepUntil)+' tarihinde doldu; veriler bir sonraki otomatik temizlikte silinecek. Hemen silmek için aşağıdaki alanı kullanabilirsiniz.',unmanaged:'Bu bayiye henüz abonelik tanımlanmadı.'}[ret.state]||'';
-  if(retText)content.append(el('p',retText,{className:'center-retention'+(ret.state==='retention-over'?' is-over':'')}));
-  if(data.canPurge){
-   const zone=el('section','',{className:'center-danger'});
-   const open=button('Bayiyi ve tüm verilerini sil',async()=>{
-    open.disabled=true;
-    try{
-     const sum=await call('partner-purge?'+new URLSearchParams({id}));
-     const counts=el('ul');for(const [k,v] of Object.entries(sum.counts))counts.append(el('li',k+': '+Number(v).toLocaleString('tr-TR')));
-     const name=field('confirmName','Onay için bayi adını birebir yazın: '+sum.partner.name,{maxLength:160});
-     const pass=field('password','Yönetici şifreniz',{type:'password',autocomplete:'current-password'});
-     const otp=field('otp','Doğrulama uygulamasındaki 6 haneli kod',{inputMode:'numeric',maxLength:6,autocomplete:'one-time-code'});
-     const form=makeForm([name,pass,otp],'Kalıcı olarak sil',async values=>{
-      const r=await call('partner-purge',{partnerId:id,...values});
-      status.textContent=r.name+' ve tüm verileri silindi ('+Number(r.rows).toLocaleString('tr-TR')+' kayıt).';
-      await list();
-     });
-     form.querySelector('button[type=submit]')?.classList.add('danger');
-     zone.replaceChildren(el('h3','Bayiyi kalıcı olarak sil'),
-      el('p','Bu işlem geri alınamaz. Bayi, tüm şubeleri, ekip ve hasta sahibi hesapları, klinik kayıtları, mesajları, web sitesi ve görselleri, ödemeleri ve abonelik geçmişi veritabanından silinir. '+sum.files),
-      counts,form);
-    }catch(e){status.textContent=e.message;open.disabled=false;}
-   });
-   open.classList.add('danger');
-   zone.append(el('h3','Tehlikeli bölge'),el('p','Bayiyi ve şubelerine ait tüm verileri kalıcı olarak silmek için yönetici şifreniz ve iki adımlı doğrulama kodunuz istenir.'),open);
-   content.append(zone);
+ // ===== Bayi Merkezi: bir bayinin tüm işlemleri tek sayfada (üstte sabit bayi kartı + bölüm sekmeleri). =====
+ const hubSections=[['ozet','Özet','📊'],['paket','Paket ve süre','📦'],['ek-paket','Ek paket ve SMS','✉️'],['odemeler','Ödemeler','💳'],['ekip','Ekip ve yetkiler','👥'],['demo','Demo geçmişi','🧪'],['notlar','Notlar','📝'],['hesap','Hesap durumu','🛡️']];
+ let hubBar=null,hubOpened=false;
+ const hubCss=()=>{
+  if(document.getElementById('ph-css'))return;
+  const st=document.createElement('style');st.id='ph-css';
+  st.textContent=`.ph-bar{display:grid;gap:14px;margin:0 0 14px;padding:18px 20px;border-radius:18px;background:var(--admin-card,#fff);border:1px solid var(--admin-line,#d9e3dc);box-shadow:0 6px 22px rgba(15,40,30,.06);position:relative;overflow:hidden}
+.ph-bar:before{content:"";position:absolute;inset:0 0 auto;height:4px;background:linear-gradient(90deg,var(--admin-brand,#215c45),color-mix(in srgb,var(--admin-brand,#215c45) 35%,#38bdf8))}
+.ph-top{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
+.ph-id{display:flex;gap:14px;align-items:center;min-width:0}
+.ph-av{flex:none;width:54px;height:54px;border-radius:16px;display:grid;place-items:center;font:700 22px/1 inherit;color:#fff;background:linear-gradient(135deg,var(--admin-brand,#215c45),color-mix(in srgb,var(--admin-brand,#215c45) 55%,#0ea5e9))}
+.ph-id h2{margin:0;font-size:clamp(18px,2.4vw,24px);line-height:1.2;overflow-wrap:anywhere}
+.ph-meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.ph-tag{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:color-mix(in srgb,var(--admin-ink,#142c25) 7%,transparent);color:var(--admin-ink,#142c25);white-space:nowrap}
+.ph-tag.ok{background:color-mix(in srgb,#16a34a 14%,transparent);color:#15803d}.ph-tag.warn{background:color-mix(in srgb,#f59e0b 18%,transparent);color:#b45309}.ph-tag.bad{background:color-mix(in srgb,#dc2626 14%,transparent);color:#b91c1c}
+.center-dark .ph-tag.ok{color:#86efac}.center-dark .ph-tag.warn{color:#fcd34d}.center-dark .ph-tag.bad{color:#fca5a5}
+.ph-contact{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ph-contact a,.ph-contact button{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 12px;border-radius:10px;border:1px solid var(--admin-line,#d9e3dc);background:transparent;color:var(--admin-ink,#142c25);text-decoration:none;font:600 13px/1.2 inherit;cursor:pointer}
+.ph-contact a:hover,.ph-contact button:hover{border-color:var(--admin-brand,#215c45)}
+.ph-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px}
+.ph-kpi{padding:10px 12px;border-radius:12px;border:1px solid var(--admin-line,#d9e3dc);min-width:0}
+.ph-kpi b{display:block;font-size:20px;font-variant-numeric:tabular-nums;line-height:1.2;overflow-wrap:anywhere}.ph-kpi span{font-size:12px;color:var(--admin-muted,#4f645a)}
+.ph-kpi.warn b{color:#b45309}.ph-kpi.bad b{color:#b91c1c}.center-dark .ph-kpi.warn b{color:#fcd34d}.center-dark .ph-kpi.bad b{color:#fca5a5}
+.ph-nav{display:flex;flex-wrap:wrap;gap:6px;padding:2px 0 4px}
+.ph-nav button{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:7px 12px;border-radius:999px;border:1px solid var(--admin-line,#d9e3dc);background:transparent;color:var(--admin-ink,#142c25);font:600 13px/1 inherit;cursor:pointer;white-space:nowrap}
+.ph-nav button[aria-current="true"]{background:var(--admin-brand,#215c45);border-color:var(--admin-brand,#215c45);color:var(--admin-card,#fff)}
+.ph-nav button .n{min-width:18px;padding:1px 6px;border-radius:999px;font-size:11px;background:#dc2626;color:#fff}
+.ph-sec-title{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;justify-content:space-between;margin:0 0 10px}.ph-sec-title h3{margin:0}
+.ph-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;margin:0 0 14px}
+.ph-card{border:1px solid var(--admin-line,#d9e3dc);border-radius:14px;padding:14px 16px;min-width:0;background:var(--admin-card,#fff)}
+.ph-card h4{margin:0 0 8px;font-size:15px}.ph-card p{margin:4px 0}
+.ph-quick{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;margin:0 0 14px}
+.ph-quick button{display:grid;gap:3px;text-align:left;padding:12px 14px;border-radius:12px;border:1px solid var(--admin-line,#d9e3dc);background:color-mix(in srgb,var(--admin-brand,#215c45) 5%,var(--admin-card,#fff));color:var(--admin-ink,#142c25);cursor:pointer;font:inherit}
+.ph-quick button b{font-size:14px}.ph-quick button small{color:var(--admin-muted,#4f645a)}.ph-quick button:hover{border-color:var(--admin-brand,#215c45)}
+.ph-notes{display:grid;gap:8px;margin-top:12px}
+.ph-note{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:start;padding:12px 14px;border-radius:12px;border:1px solid var(--admin-line,#d9e3dc);border-left:4px solid var(--admin-brand,#215c45)}
+.ph-note.due{border-left-color:#f59e0b;background:color-mix(in srgb,#f59e0b 7%,transparent)}.ph-note.done{opacity:.6}.ph-note.done p{text-decoration:line-through}
+.ph-note p{margin:0 0 4px;white-space:pre-wrap;overflow-wrap:anywhere}.ph-note small{color:var(--admin-muted,#4f645a)}
+.ph-note-act{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.ph-note-form{display:grid;grid-template-columns:minmax(0,1fr) 220px auto;gap:8px;align-items:end}
+.ph-note-form textarea{min-height:44px;resize:vertical}.ph-note-form label{display:grid;gap:4px;font-size:13px}
+.ph-tl{list-style:none;margin:0;padding:0 0 0 14px;border-left:2px solid var(--admin-line,#d9e3dc);display:grid;gap:10px}
+.ph-tl li{position:relative}.ph-tl li:before{content:"";position:absolute;left:-21px;top:5px;width:12px;height:12px;border-radius:50%;background:var(--admin-brand,#215c45);border:2px solid var(--admin-card,#fff)}
+.ph-tl small{color:var(--admin-muted,#4f645a)}
+.ph-addon .ax-intro,.ph-addon .ax-search{display:none}
+.ph-empty{padding:18px;border:1px dashed var(--admin-line,#d9e3dc);border-radius:12px;text-align:center;color:var(--admin-muted,#4f645a)}
+@media(max-width:640px){.ph-contact a,.ph-contact button{min-height:34px;padding:5px 10px;font-size:12px}.ph-nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;margin:0 -2px}.ph-bar{padding:14px}.ph-note-form{grid-template-columns:1fr}.ph-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ph-av{width:44px;height:44px;font-size:18px}}`;
+  document.head.append(st);
+ };
+ const hubUrl=(id,section)=>{
+  try{const u=new URL(location.href);if(id){u.searchParams.set('tab','bayiler');u.searchParams.set('bayi',id);u.searchParams.set('bolum',section);}else{u.searchParams.delete('bayi');u.searchParams.delete('bolum');}
+   history.replaceState(history.state,'',u.pathname+u.search+u.hash);}catch{}
+ };
+ const hubClose=()=>{hubBar?.remove();hubBar=null;hubUrl('');};
+ const dateTr=v=>{if(!v)return'—';const d=typeof v==='number'?new Date(v*1000):new Date(String(v).length===10?v+'T00:00:00':String(v).replace(' ','T'));return isNaN(d)?String(v):d.toLocaleDateString('tr-TR',{day:'numeric',month:'short',year:'numeric'});};
+ const orderLabels={pending:'Ödeme bekleniyor',review:'Havale kontrolü',paid:'Ödendi',failed:'Başarısız',rejected:'Reddedildi'};
+ async function detail(id,section='ozet'){
+  if(!hubSections.some(([key])=>key===section))section='ozet';
+  // Başka sayfadan (Gelişmiş Panel, Abonelikler) açılırsa Bayiler sayfasındaki Bayi Merkezi'ne geçilir.
+  if(tab[0]!=='bayiler'&&tabs.some(([key])=>key==='bayiler')){location.href=url('bayiler',{bayi:id,bolum:section});return;}
+  hubCss();
+  const q=new URLSearchParams({id});
+  const [data,hub]=await Promise.all([call('partner?'+q),call('partner-hub?'+q).catch(error=>({error:error.message}))]);
+  const p=data.partner,active=Boolean(Number(p.active));
+  const cur=hub.current||null,left=typeof hub.daysLeft==='number'?hub.daysLeft:null;
+  const notes=hub.notes||[],today=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Istanbul'});
+  const dueNotes=notes.filter(n=>!n.done&&n.remind_on&&n.remind_on<=today).length;
+  // --- Sabit bayi kartı ---
+  const bar=el('section','',{className:'ph-bar'});bar.setAttribute('aria-label','Bayi kartı');
+  const topRow=el('div','',{className:'ph-top'});
+  const idBox=el('div','',{className:'ph-id'});
+  const meta=el('div','',{className:'ph-meta'});
+  meta.append(el('span',p.code||'—',{className:'ph-tag',title:'Bayi kodu'}),el('span',active?'● Etkin':'● Kapalı',{className:'ph-tag '+(active?'ok':'bad')}));
+  if(cur){
+   const tone=left===null?'':left<0?'bad':left<=30?'warn':'ok';
+   meta.append(el('span',(cur.kind==='trial'?'Deneme · ':'')+cur.plan_name,{className:'ph-tag'}),
+    el('span',left===null?'':left<0?'Süresi doldu ('+dateTr(cur.ends_on)+')':left===0?'Bugün bitiyor':left+' gün kaldı · '+dateTr(cur.ends_on),{className:'ph-tag '+tone}));
+  } else meta.append(el('span','Abonelik tanımlı değil',{className:'ph-tag warn'}));
+  const nameBox=el('div');nameBox.style.minWidth='0';nameBox.append(el('h2',p.name),meta);
+  idBox.append(el('div',(String(p.name||'B').trim()[0]||'B').toLocaleUpperCase('tr'),{className:'ph-av',ariaHidden:'true'}),nameBox);
+  const contact=el('div','',{className:'ph-contact'});
+  const back=el('button','← Bayi listesi',{type:'button'});back.addEventListener('click',()=>list().catch(e=>{status.textContent=e.message;}));
+  contact.append(back);
+  const digits=String(p.phone||'').replace(/\D/g,'');
+  if(digits){
+   const wa=digits.startsWith('0')?'90'+digits.slice(1):digits.length===10?'90'+digits:digits;
+   contact.append(el('a','📞 '+p.phone,{href:'tel:'+digits}),el('a','💬 WhatsApp',{href:'https://wa.me/'+wa,target:'_blank',rel:'noopener'}));
   }
-  const finance=el('section','',{className:'center-card'});
+  if(p.email)contact.append(el('a','✉️ '+p.email,{href:'mailto:'+p.email}));
+  topRow.append(idBox,contact);
+  const counts=hub.counts||{branches:data.branches.length,team:0,customers:0,pending:0};
+  const kpis=el('div','',{className:'ph-kpis'});
+  const kpi=(value,label,tone='')=>{const k=el('div','',{className:'ph-kpi'+(tone?' '+tone:'')});k.append(el('b',String(value)),el('span',label));return k;};
+  kpis.append(kpi(counts.branches,'Şube'),kpi(counts.team,'Ekip üyesi'),kpi(Number(counts.customers).toLocaleString('tr-TR'),'Hasta sahibi hesabı'),
+   kpi(counts.pending,'Bekleyen üyelik',counts.pending?'warn':''),kpi(currency(hub.paidTotal||0),'Toplam ödeme'),
+   kpi(hub.openOrders||0,'Bekleyen ödeme',hub.openOrders?'warn':''),kpi(dueNotes,'Hatırlatması gelen not',dueNotes?'bad':''));
+  const nav=el('nav','',{className:'ph-nav'});nav.setAttribute('aria-label','Bayi bölümleri');
+  const badges={odemeler:hub.openOrders||0,notlar:dueNotes};
+  for(const [key,label,icon] of hubSections){
+   const b=el('button','',{type:'button'});b.dataset.section=key;
+   b.append(el('span',icon,{ariaHidden:'true'}),el('span',label));
+   if(badges[key])b.append(el('span',String(badges[key]),{className:'n'}));
+   if(key===section)b.setAttribute('aria-current','true');
+   b.addEventListener('click',async()=>{b.disabled=true;status.textContent='';delete status.dataset.tone;try{await detail(id,key);}catch(error){status.dataset.tone='error';status.textContent=error.message;}finally{b.disabled=false;}});
+   nav.append(b);
+  }
+  bar.append(topRow,kpis,nav);
+  if(hub.error)bar.append(el('p','Bayi özeti yüklenemedi: '+hub.error,{className:'muted'}));
+  if(hubBar?.isConnected)hubBar.replaceWith(bar);else content.before(bar);
+  hubBar=bar;
+  hubUrl(id,section);
+  content.replaceChildren(el('p','Yükleniyor…',{className:'muted'}));
+  const title=(text,sub)=>{const t=el('div','',{className:'ph-sec-title'});t.append(el('h3',text));if(sub)t.append(el('span',sub,{className:'muted'}));return t;};
+  const go=key=>()=>detail(id,key);
+  // --- Bölümler ---
+  if(section==='paket'){await subscription(id);return;}
+  if(section==='ek-paket'){
+   // Bayi zaten seçili: ek paket ekranındaki bayi arama kutusu bu bölümde gizlenir.
+   const box=el('div','',{className:'ph-addon'});content.replaceChildren(title('Ek paket ve SMS yükle','SMS, WhatsApp, kullanıcı, şube ve depolama'),box);
+   const m=await import('./center-addons.js?v=5');await m.mountAddonLoad(box,{call,el,status,partner:id});
+   return;
+  }
+  if(section==='odemeler'){
+   const orders=hub.orders||[],notices=hub.notices||[];
+   const orderTable=orders.length?paginate(orders,rows=>table(['Tarih','Paket','Tutar','Yöntem','Durum','Dönem','İşlem'],rows.map(r=>[
+    new Date(r.created_at*1000).toLocaleString('tr-TR'),r.plan_name+(r.period==='addon'?' · Ek paket':' · '+(r.period==='yearly'?'Yıllık':'Aylık')),currency(r.amount),
+    r.method==='card'?'Kredi kartı':'EFT / Havale',orderLabels[r.status]||r.status,r.starts_on?r.starts_on+' → '+r.ends_on:'—',
+    r.method==='bank'&&['pending','review'].includes(r.status)?(()=>{const box=el('div','',{className:'center-package-actions'});
+     if(r.reference)box.append(el('small','Ref: '+r.reference));
+     box.append(button('Tutarı doğruladım · onayla',async()=>{await call('saas-orders',{id:r.id,action:'approved',verified:true});await detail(id,'odemeler');status.textContent='Ödeme onaylandı.';}),
+      button('Reddet',async()=>{if(!confirm('Bu ödeme reddedilsin mi?'))return;await call('saas-orders',{id:r.id,action:'rejected'});await detail(id,'odemeler');}));return box;})():r.reference?el('small','Ref: '+r.reference):'—'
+   ]))):el('p','Bu bayinin kart veya havale siparişi yok.',{className:'ph-empty'});
+   const noticeTable=notices.length?paginate(notices,rows=>table(['Kayıt','Referans','Tutar','Paket','Dönem','Not'],rows.map(r=>[
+    dateTr(r.updated),r.reference||'—',r.amount?r.amount+' ₺':'—',r.plan||'—',r.starts_on?r.starts_on+' → '+(r.ends_on||''):'—',r.note||'—'
+   ]))):el('p','Elle girilmiş ödeme bildirimi yok.',{className:'ph-empty'});
+   content.replaceChildren(title('Kart ve havale siparişleri',orders.length+' kayıt · ödenen toplam '+currency(hub.paidTotal||0)),
+    el('p','Havale siparişlerinde tutarı bankada doğrulayıp buradan onaylayın; onayla birlikte paket dönemi açılır veya ek paket kredisi tanımlanır. Kartla ödemeler otomatik onaylanır.',{className:'muted'}),orderTable,
+    title('Elle girilen ödeme bildirimleri'),noticeTable,
+    el('a','Tüm ödeme onaylarını aç →',{href:url('odemeler'),className:'button secondary'}));
+   return;
+  }
+  if(section==='ekip'){
+   const branches=selectField('branch','Şube',[['','Tüm şubeler'],...data.branches.map(b=>[b.id,b.name])]);
+   const roles=selectField('role','Üyelik türü',[['','Tüm roller'],...Object.entries(roleLabels)]);
+   const search=field('q','Ad veya telefon ara',{type:'search',required:false,maxLength:80});
+   const filters=el('div','',{className:'center-columns'});filters.append(search,branches,roles);
+   const results=el('div');
+   const draw=()=>{
+    const branch=branches.querySelector('select').value,role=roles.querySelector('select').value;
+    const needle=search.querySelector('input').value.trim().toLocaleLowerCase('tr');
+    const rows=data.members.filter(m=>(!branch||m.branch_id===branch)&&(!role||m.role===role)&&(!needle||String(m.name||'').toLocaleLowerCase('tr').includes(needle)||String(m.phone||'').includes(needle)));
+    results.replaceChildren(rows.length?paginate(rows,page=>table(['Ad','Telefon','Rol','Şube','Durum','İzinler'],page.map(m=>[
+     m.name,m.phone,roleLabels[m.role],data.branches.find(b=>b.id===m.branch_id)?.name,statuses[m.status],
+     m.role!=='dealer'&&m.status!=='revoked'?button('Yetkileri düzenle',()=>permissions(id,m)):'—'
+    ]))):el('p','Filtreye uyan üye yok.',{className:'ph-empty'}));
+   };
+   filters.addEventListener('change',draw);search.addEventListener('input',draw);
+   content.replaceChildren(title('Şubeler',data.branches.length+' şube'),table(['Şube','Durum','Veri düzeni'],data.branches.map(b=>[b.name,b.status,b.sharedWith?'Ortak':'Bağımsız'])),
+    title('Üyelikler ve yetkiler',data.members.length+' üyelik'),filters,results);
+   draw();return;
+  }
+  if(section==='demo'){
+   const info=hub.lead;
+   if(!info){content.replaceChildren(title('Demo geçmişi'),el('p','Bu bayi bir demo başvurusundan açılmadı ya da başvuru kaydı silinmiş. Yeni başvurular için Demo İstekleri sayfasına bakın.',{className:'ph-empty'}),el('a','Demo isteklerini aç →',{href:url('basvurular'),className:'button secondary'}));return;}
+   const l=info.lead,card=el('div','',{className:'ph-grid'});
+   const c1=el('div','',{className:'ph-card'});c1.append(el('h4','Başvuru'),el('p','Ad: '+(l.name||'—')),el('p','Klinik: '+(l.clinic||'—')),el('p','Telefon: '+(l.phone||'—')),el('p','E-posta: '+(l.email||'—')),el('p','Tarih: '+dateTr(l.created_at)));
+   const c2=el('div','',{className:'ph-card'});c2.append(el('h4','İlgi ve durum'),el('p','Aşama: '+(stages[l.stage]||l.stage||'—')),el('p','İstenen paket: '+(l.plan_id||'—')+(l.billing?' · '+(l.billing==='yearly'?'Yıllık':'Aylık'):'')),el('p','Kullandığı program: '+(l.current_program||'—')),...(l.message?[el('p','Mesaj: '+l.message)]:[]));
+   card.append(c1,c2);
+   const tl=el('ol','',{className:'ph-tl'});
+   for(const h of info.history||[]){const li=el('li');li.append(el('b',stages[h.stage]||h.stage||'Not'),el('small',' · '+dateTr(h.created_at)+' · '+(h.actor||'')));if(h.note)li.append(el('p',h.note));tl.append(li);}
+   content.replaceChildren(title('Demo geçmişi','başvurudan bayiliğe'),card,title('Değerlendirme adımları'),(info.history||[]).length?tl:el('p','Değerlendirme notu yok.',{className:'ph-empty'}));
+   return;
+  }
+  if(section==='notlar'){
+   const body=el('textarea','',{name:'body',rows:2,maxLength:2000,required:true,placeholder:'Görüşme notu, söz verilen işlem, hatırlatma…'});
+   const remind=el('input','',{type:'date',name:'remindOn'});
+   const form=el('form','',{className:'ph-note-form'});
+   const l1=el('label','Not');l1.append(body);const l2=el('label','Hatırlatma tarihi (isteğe bağlı)');l2.append(remind);
+   const save=el('button','Notu ekle',{type:'submit'});
+   form.append(l1,l2,save);
+   const listBox=el('div','',{className:'ph-notes'});
+   const render=rows=>{
+    listBox.replaceChildren(...(rows.length?rows.map(n=>{
+     const due=!n.done&&n.remind_on&&n.remind_on<=today;
+     const row=el('div','',{className:'ph-note'+(n.done?' done':'')+(due?' due':'')});
+     const txt=el('div');txt.append(el('p',n.body),el('small',dateTr(n.created_at)+(n.actor?' · '+n.actor:'')+(n.remind_on?' · ⏰ '+dateTr(n.remind_on)+(due?' (zamanı geldi)':''):'')));
+     const act=el('div','',{className:'ph-note-act'});
+     act.append(button(n.done?'Geri al':'Tamamlandı',async()=>{render((await call('partner-note',{partnerId:id,op:n.done?'undo':'done',noteId:n.id})).notes);}),
+      button('Sil',async()=>{if(!confirm('Not silinsin mi?'))return;render((await call('partner-note',{partnerId:id,op:'delete',noteId:n.id})).notes);}));
+     row.append(txt,act);return row;
+    }):[el('p','Henüz not yok. Görüşmeleri, söz verilen işlemleri ve takip tarihlerini buraya yazın.',{className:'ph-empty'})]));
+   };
+   form.addEventListener('submit',async event=>{
+    event.preventDefault();save.disabled=true;status.textContent='';delete status.dataset.tone;
+    try{render((await call('partner-note',{partnerId:id,op:'add',body:body.value,remindOn:remind.value||null})).notes);form.reset();status.textContent='Not eklendi.';}
+    catch(error){status.dataset.tone='error';status.textContent=error.message;}finally{save.disabled=false;}
+   });
+   content.replaceChildren(title('Bayi notları','yalnız merkez görür'),form,listBox);render(notes);
+   return;
+  }
+  if(section==='hesap'){
+   const ret=data.retention||{};
+   const fmt=d=>d?new Date(d+'T00:00:00').toLocaleDateString('tr-TR',{day:'numeric',month:'long',year:'numeric'}):'';
+   const retText={active:'Abonelik/demo '+fmt(ret.ends)+' tarihine kadar geçerli. Süre bitince giriş kapanır; veriler 30 gün saklanır, sonra otomatik silinir.',retention:'Süresi '+fmt(ret.ends)+' tarihinde doldu; giriş kapalı. Veriler '+fmt(ret.keepUntil)+' tarihine kadar saklanır ve bu tarihte otomatik silinir. Yeni dönem tanımlarsanız hesap kendiliğinden yeniden açılır.',
+    'retention-over':'Saklama süresi '+fmt(ret.keepUntil)+' tarihinde doldu; veriler bir sonraki otomatik temizlikte silinecek. Hemen silmek için aşağıdaki alanı kullanabilirsiniz.',unmanaged:'Bu bayiye henüz abonelik tanımlanmadı.'}[ret.state]||'';
+   const stateCard=el('div','',{className:'ph-card'});
+   stateCard.append(el('h4','Giriş durumu: '+(active?'Etkin':'Kapalı')),el('p',active?'Bayinin ekibi ve hasta sahipleri giriş yapabilir. Kapatırsanız tüm açık oturumlar sonlanır.':'Bayi girişleri kapalı. Etkinleştirdiğinizde ekip yeniden giriş yapabilir.',{className:'muted'}),
+    button(active?'Bayiyi kapat':'Bayiyi etkinleştir',async()=>{
+     if(active&&!confirm('Bu bayinin aktif oturumları kapatılacak. Devam edilsin mi?'))return;
+     await call('status',{partnerId:id,active:!active});await detail(id,'hesap');status.textContent=active?'Bayi kapatıldı.':'Bayi etkinleştirildi.';
+    }));
+   const signs=data.agreements||[];
+   const agreementBox=el('section','',{className:'center-agreement'});
+   agreementBox.append(el('h4','VetZimo Kullanım Sözleşmesi'),signs.length?table(['İmzalayan','Unvan','Tarih','Sürüm','IP','İmza'],signs.map(r=>[r.signer_name,r.signer_title||'—',new Date(r.signed_at*1000).toLocaleString('tr-TR'),'v'+r.version,r.ip||'—',el('img','',{src:r.signature,alt:'İmza',style:'max-height:48px;background:#fff;border-radius:6px'})])):el('p','Henüz imzalanmadı · bayi ilk girişte imzalamadan çalışma alanı açılmaz.',{className:'muted'}));
+   content.replaceChildren(title('Hesap durumu'),stateCard,...(retText?[el('p',retText,{className:'center-retention'+(ret.state==='retention-over'?' is-over':'')})]:[]),agreementBox);
+   // Tamamen silme (yalnız merkez yöneticisi; şifre + iki adımlı doğrulama + bayi adı).
+   if(data.canPurge){
+    const zone=el('section','',{className:'center-danger'});
+    const open=button('Bayiyi ve tüm verilerini sil',async()=>{
+     open.disabled=true;
+     try{
+      const sum=await call('partner-purge?'+new URLSearchParams({id}));
+      const counts=el('ul');for(const [k,v] of Object.entries(sum.counts))counts.append(el('li',k+': '+Number(v).toLocaleString('tr-TR')));
+      const name=field('confirmName','Onay için bayi adını birebir yazın: '+sum.partner.name,{maxLength:160});
+      const pass=field('password','Yönetici şifreniz',{type:'password',autocomplete:'current-password'});
+      const otp=field('otp','Doğrulama uygulamasındaki 6 haneli kod',{inputMode:'numeric',maxLength:6,autocomplete:'one-time-code'});
+      const form=makeForm([name,pass,otp],'Kalıcı olarak sil',async values=>{
+       const r=await call('partner-purge',{partnerId:id,...values});
+       await list();
+       status.textContent=r.name+' ve tüm verileri silindi ('+Number(r.rows).toLocaleString('tr-TR')+' kayıt).';
+      });
+      form.querySelector('button[type=submit]')?.classList.add('danger');
+      zone.replaceChildren(el('h3','Bayiyi kalıcı olarak sil'),
+       el('p','Bu işlem geri alınamaz. Bayi, tüm şubeleri, ekip ve hasta sahibi hesapları, klinik kayıtları, mesajları, web sitesi ve görselleri, ödemeleri ve abonelik geçmişi veritabanından silinir. '+sum.files),
+       counts,form);
+     }catch(e){status.textContent=e.message;open.disabled=false;}
+    });
+    open.classList.add('danger');
+    zone.append(el('h3','Tehlikeli bölge'),el('p','Bayiyi ve şubelerine ait tüm verileri kalıcı olarak silmek için yönetici şifreniz ve iki adımlı doğrulama kodunuz istenir.'),open);
+    content.append(zone);
+   }
+   return;
+  }
+  // Özet: hızlı işlemler + paket/ödeme/not özeti + gelir-gider raporu.
+  const quick=el('div','',{className:'ph-quick'});
+  const q1=(label,sub,key)=>{const b=el('button','',{type:'button'});b.append(el('b',label),el('small',sub));b.addEventListener('click',()=>detail(id,key).catch(e=>{status.textContent=e.message;}));return b;};
+  quick.append(q1('📦 Paket ata / süre uzat','Dönem, yenileme, süreli üst paket denemesi','paket'),q1('✉️ Ek paket · SMS yükle','SMS, WhatsApp ve sınır artırımı','ek-paket'),
+   q1('💳 Ödemeleri gör','Sipariş, havale onayı, bildirimler','odemeler'),q1('👥 Ekip ve yetkiler','Üyeler, roller, modül izinleri','ekip'),q1('📝 Not ekle','Görüşme ve takip hatırlatması','notlar'));
+  const grid=el('div','',{className:'ph-grid'});
+  const planCard=el('div','',{className:'ph-card'});
+  planCard.append(el('h4','📦 Paket'),cur?el('p',cur.plan_name+(cur.kind==='trial'?' (deneme)':'')):el('p','Geçerli abonelik bulunmuyor.'),
+   ...(cur?[el('p',dateTr(cur.starts_on)+' → '+dateTr(cur.ends_on),{className:'muted'})]:[]));
+  const payCard=el('div','',{className:'ph-card'});
+  const lastOrders=(hub.orders||[]).slice(0,3);
+  payCard.append(el('h4','💳 Son ödemeler'),...(lastOrders.length?lastOrders.map(o=>el('p',dateTr(o.created_at)+' · '+o.plan_name+' · '+currency(o.amount)+' · '+(orderLabels[o.status]||o.status))):[el('p','Henüz ödeme yok.',{className:'muted'})]));
+  const noteCard=el('div','',{className:'ph-card'});
+  const openNotes=notes.filter(n=>!n.done).slice(0,3);
+  noteCard.append(el('h4','📝 Açık notlar'),...(openNotes.length?openNotes.map(n=>el('p',(n.remind_on?'⏰ '+dateTr(n.remind_on)+' · ':'')+String(n.body).slice(0,120))):[el('p','Açık not yok.',{className:'muted'})]));
+  grid.append(planCard,payCard,noteCard);
+  const finance=el('section','',{className:'ph-card'});
   const report=el('div');
   const period=selectField('period','Dönem',[['day','Günlük'],['week','Haftalık'],['month','Aylık'],['all','Tüm zamanlar'],['custom','Tarih aralığı']]);
   period.querySelector('select').value='month';
@@ -781,19 +986,18 @@ export async function mountCenterSuite(ui,session){
   const to=field('to','Bitiş',{type:'date',required:false});
   from.hidden=to.hidden=true;
   period.addEventListener('change',()=>{from.hidden=to.hidden=period.querySelector('select').value!=='custom';});
+  const dataBranches=new Map(data.branches.map(row=>[row.id,row.name]));
   const showFinance=async values=>{
-   const data=await call('partner-finance?'+new URLSearchParams({id,...values}));
-   const income=Number(data.totals.income), expense=Number(data.totals.expense);
+   const fin=await call('partner-finance?'+new URLSearchParams({id,...values}));
+   const income=Number(fin.totals.income), expense=Number(fin.totals.expense);
    report.replaceChildren(table(['Gelir','Gider','Net'],[[currency(income),currency(expense),currency(income-expense)]]),
-    paginate(data.entries,page=>table(['Tarih','Şube','Hareket türü','Tutar'],page.map(row=>[
+    paginate(fin.entries,page=>table(['Tarih','Şube','Hareket türü','Tutar'],page.map(row=>[
      row.entry_date,dataBranches.get(row.branch_id)||row.branch_id,financeLabels[row.source_type],currency(row.amount_cents)
     ]))));
   };
-  const dataBranches=new Map(data.branches.map(row=>[row.id,row.name]));
-  finance.append(el('h3','Bayi gelir ve gideri'),makeForm([period,from,to],'Raporu göster',showFinance),report);
-  content.prepend(finance);
+  finance.append(el('h4','Bayi gelir ve gideri'),makeForm([period,from,to],'Raporu göster',showFinance),report);
+  content.replaceChildren(title('Hızlı işlemler'),quick,grid,finance);
   await showFinance({period:'month'}).catch(error=>{report.textContent=error.message;});
-  draw();
  }
  function permissions(id,member){
   const keys=member.role==='customer'?['vaccines','appointments','shares','exam','lab','xray']:Object.keys(moduleLabels).filter(key=>!['vaccines','shares','exam','lab','xray'].includes(key));
@@ -809,10 +1013,10 @@ export async function mountCenterSuite(ui,session){
   const form=makeForm([],'Yetkileri kaydet',async values=>{
    if(!confirm('Yeni yetkilerin uygulanması için üyenin açık oturumları kapatılacak. Devam edilsin mi?'))return;
    await call('permissions',{partnerId:id,membershipId:member.id,modules:values});
-   await detail(id);status.textContent='Üyelik yetkileri kaydedildi.';
+   await detail(id,'ekip');status.textContent='Üyelik yetkileri kaydedildi.';
   });
   form.prepend(table(['Modül','Erişim düzeyi'],keys.map((key,index)=>[moduleLabels[key],selects[index]])));
-  content.replaceChildren(button('Bayiye dön',()=>detail(id)),el('h3',member.name),el('p',roleLabels[member.role]),form);
+  content.replaceChildren(button('Bayiye dön',()=>detail(id,'ekip')),el('h3',member.name),el('p',roleLabels[member.role]),form);
  }
  const stages={new:'Yeni',contacted:'Görüşüldü',qualified:'Değerlendiriliyor',won:'Olumlu',lost:'Olumsuz'};
  function textArea(name,label,maxLength){

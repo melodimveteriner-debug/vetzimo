@@ -12,7 +12,7 @@ use VetNet\Cpanel\SessionRepository;
 
 require_once dirname(__DIR__).'/src/StaffPlan.php';
 
-foreach (['CenterSlots','AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','CenterDashboard','FamilyPhotos','StaffProfiles','PetListings','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','SmsProvider','PhoneGateway','ClientPermit','SignDevice','PermitCampaign','PrintTemplates','Support','VetDrugCatalog','Livestock','LivestockHerd','DemoSeed','Commerce','Appearance','MarketSeo','MarketI18n'] as $class) {
+foreach (['CenterSlots','AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','PartnerHub','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','CenterDashboard','FamilyPhotos','StaffProfiles','PetListings','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','SmsProvider','PhoneGateway','ClientPermit','SignDevice','PermitCampaign','PrintTemplates','Support','VetDrugCatalog','Livestock','LivestockHerd','DemoSeed','Commerce','Appearance','MarketSeo','MarketI18n'] as $class) {
     require_once dirname(__DIR__) . '/src/' . $class . '.php';
 }
 
@@ -1060,7 +1060,7 @@ try {
         $center=new Center($db,$config);
         // Departmanlar yalnız kendi işlemlerini yapar (sunucuda zorunlu); diğer her şey merkez sahibine aittir.
         $departmentActions=[
-            'dealer'=>['GET'=>['saas-orders','paytr','subscriptions','plans','addons','addon-partner','partners','partner','appearance'],'POST'=>['saas-orders','subscription','subscription-upgrade','subscription-upgrade-end','addon-load','addon-credit','reauth']],
+            'dealer'=>['GET'=>['saas-orders','paytr','subscriptions','plans','addons','addon-partner','partners','partner','partner-hub','appearance'],'POST'=>['saas-orders','subscription','subscription-upgrade','subscription-upgrade-end','addon-load','addon-credit','partner-note','reauth']],
             'support'=>['GET'=>['appearance','contact-messages','contact-message'],'POST'=>['reauth','contact-reply','contact-status','contact-delete']],
         ];
         $allowedDepartments=array_keys(array_filter($departmentActions,static fn(array $m): bool=>in_array($action,$m[$method] ?? [],true)));
@@ -1235,6 +1235,16 @@ try {
             $id=$_GET['id'] ?? ''; if(!is_string($id))throw new RuntimeException('Bayi seçin.',422);
             reply($center->details($id)+['agreements'=>(new VetNet\Cpanel\DealerAgreement($db))->records($id),
                 'retention'=>(new VetNet\Cpanel\PartnerLifecycle($db))->retention($id),'canPurge'=>(int)($actor['is_owner'] ?? 0)===1]);
+        }
+        // Bayi Merkezi: tek bayi sayfasında ödemeler, ödeme bildirimleri, demo geçmişi ve yönetici notları.
+        if($method==='GET'&&$action==='partner-hub') {
+            $partnerHub=new VetNet\Cpanel\PartnerHub($db);
+            if(isset($_GET['due'])) reply(['due'=>$partnerHub->dueNotes($now)]);
+            reply($partnerHub->hub($_GET['id'] ?? '',$now));
+        }
+        if($method==='POST'&&$action==='partner-note') {
+            if(!hash_equals($actor['account_id'],$_SERVER['HTTP_X_VETNET_SCOPE'] ?? '')) throw new RuntimeException('Yönetici oturumu değişti.',409);
+            reply((new VetNet\Cpanel\PartnerHub($db))->note(input(8192),(string)(trim((string)($actor['name'] ?? ''))?:($actor['identifier'] ?? '')),$now));
         }
         if($method==='GET'&&$action==='partner-purge') {
             if ((int)($actor['is_owner'] ?? 0)!==1) throw new RuntimeException('Bu işlemi yalnız merkez yöneticisi yapabilir.',403);
