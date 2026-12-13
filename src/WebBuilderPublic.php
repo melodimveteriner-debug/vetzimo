@@ -12,6 +12,8 @@ final class WebBuilderPublic
     public array $families = [];
     /** Web sitesinde yayın izni verilmiş etkin hayvan ilanları (PetListings::feed; bayinin tüm şubeleri). */
     public array $listings = [];
+    /** Bayi yöneticisinin yayınladığı ekip profilleri (StaffProfiles::publicTeam): yalnız Ekibimiz bölümünde gösterilir. */
+    public array $staff = [];
 
     private const LISTING_KINDS = ['adopt'=>['Yuva arıyor','🏡'],'lost'=>['Kayıp','🔎'],'found'=>['Bulundu','📍'],'mate'=>['Eş arıyor','💞']];
     private const LISTING_ICONS = ['cat'=>'🐱','dog'=>'🐶','bird'=>'🐦','other'=>'🐾'];
@@ -157,6 +159,27 @@ final class WebBuilderPublic
         return '<span class="open-state'.($open?' open':' closed').'" data-hours="'.self::e(WebBuilder::json($hours)).
             '" data-holidays="'.self::e(WebBuilder::json($holidays)).'">'.($open?'Şu an açığız':'Maalesef kapalıyız').'</span>';
     }
+    /** Ekip profili kartları: fotoğraf, ad, unvan · uzmanlık ve kısa biyografi (temanın ekip kartı görünümüyle). */
+    private static function staffCards(array $rows,string $base): string
+    {
+        $html='';
+        foreach ($rows as $r) {
+            $pic=!empty($r['photo'])?'<img class="staff-photo" src="'.self::href($base,'ekip-foto/'.$r['photo']).'" alt="'.self::e($r['display_name']).'" loading="lazy" decoding="async">':'';
+            $detail=implode(' · ',array_filter([(string)$r['title'],(string)$r['specialty']],static fn($v)=>$v!==''));
+            $html.='<article class="staff-profile">'.$pic.'<div class="card-body"><h3>'.self::e($r['display_name']).'</h3>'.($detail!==''?'<p>'.self::e($detail).'</p>':'').
+                '<p class="staff-bio">'.nl2br(self::e($r['bio_short'])).'</p></div></article>';
+        }
+        return $html;
+    }
+    private function teamCards(array $records,string $base,string $media,?int $limit=null): string
+    {
+        $staff=$limit===null?$this->staff:array_slice($this->staff,0,$limit);
+        $records=$limit===null?$records:array_slice($records,0,max(0,$limit-count($staff)));
+        if (!$staff) return self::cards($records,'team',$base,$media);
+        $open='<div class="cards cards-team">';
+        $html=self::cards($records,'team',$base,$media);
+        return $open.self::staffCards($staff,$base).($html===''?'</div>':substr($html,strlen($open)));
+    }
     private static function cards(array $items,string $type,string $base,string $media): string
     {
         if (!$items) return '';
@@ -283,7 +306,7 @@ final class WebBuilderPublic
             }
             $inner=match($section) {
                 'services'=>$services?'<ul class="services"><li>'.implode('</li><li>',array_map(self::e(...),$services)).'</li></ul>':'',
-                'team'=>self::cards(array_slice(self::records($d,'team'),0,3),'team',$base,$media),
+                'team'=>$this->teamCards(self::records($d,'team'),$base,$media,3),
                 'gallery'=>self::cards(array_slice(self::records($d,'gallery'),0,3),'gallery',$base,$media),
                 'blog'=>self::cards(array_slice(self::records($d,'blog'),0,3),'blog',$base,$media),
                 'contact'=>$this->contact($site,$d,$base,$preview),
@@ -551,7 +574,7 @@ final class WebBuilderPublic
                         WebBuilder::gallerySpecies($item)===$category || ($item['category']??'')===$category));
                 }
                 if ($type==='gallery' && $this->families) $body.='<section class="block section-families"><h2>Mutlu ailelerimiz</h2>'.$this->familyFans($this->families,$base).'</section>';
-                $body.=self::cards($records,$type,$base,$media);
+                $body.=$type==='team'?$this->teamCards($records,$base,$media):self::cards($records,$type,$base,$media);
             } elseif ($page==='blog') {
                 $body.=$blog;
             } elseif ($page==='randevu') {

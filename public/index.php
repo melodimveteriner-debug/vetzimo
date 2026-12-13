@@ -12,7 +12,7 @@ use VetNet\Cpanel\SessionRepository;
 
 require_once dirname(__DIR__).'/src/StaffPlan.php';
 
-foreach (['CenterSlots','AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','CenterDashboard','FamilyPhotos','PetListings','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','SmsProvider','PhoneGateway','ClientPermit','SignDevice','PermitCampaign','PrintTemplates','Support','VetDrugCatalog','Livestock','LivestockHerd','DemoSeed','Commerce','Appearance','MarketSeo','MarketI18n'] as $class) {
+foreach (['CenterSlots','AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','CenterDashboard','FamilyPhotos','StaffProfiles','PetListings','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','SmsProvider','PhoneGateway','ClientPermit','SignDevice','PermitCampaign','PrintTemplates','Support','VetDrugCatalog','Livestock','LivestockHerd','DemoSeed','Commerce','Appearance','MarketSeo','MarketI18n'] as $class) {
     require_once dirname(__DIR__) . '/src/' . $class . '.php';
 }
 
@@ -1750,6 +1750,31 @@ try {
         if (($famApi[1] ?? '')==='decide') reply($family->decide($actor,$id,($body->approve ?? null)===true,$now));
         (new DealerLogin($db,$config['rateSecret']))->throttle('family-photo:'.$actor['membership_id'],$now);
         reply($family->upload($actor,$body,$now));
+    }
+    // Ekip profilleri ve ödüller: profil, fotoğraf, web sitesi yayını (bayi yöneticisi), aylık puan ve doğum günleri.
+    if (preg_match('~^/api/staff-photo/([a-f0-9]{32})$~D',$path,$spPhoto) && $method==='GET') {
+        $found=(new VetNet\Cpanel\StaffProfiles($db))->image($spPhoto[1],$sessions->resolve($_COOKIE,$now));
+        if (!$found) reply(['error'=>'Fotoğraf bulunamadı.'],404);
+        header('Content-Type: '.$found[0]);
+        header('Cache-Control: private, max-age=600');
+        header('X-Content-Type-Options: nosniff');
+        header("Content-Security-Policy: default-src 'none'");
+        echo $found[1]; exit;
+    }
+    if (preg_match('~^/api/staff-profiles(?:/(photo|remove-photo|publish|unpublish|delete|rules))?$~D',$path,$spApi)) {
+        $staffProfiles=new VetNet\Cpanel\StaffProfiles($db);
+        $actor=(new IdentityApi($db))->actor($_COOKIE,$now);
+        header('Cache-Control: private, no-store');
+        if ($method==='GET' && empty($spApi[1])) reply($staffProfiles->overview($actor,$now));
+        if ($method!=='POST') reply(['error'=>'İstenen işlem bulunamadı.'],405);
+        if (!hash_equals((string)$actor['membership_id'],(string)($_SERVER['HTTP_X_VETNET_SCOPE'] ?? ''))) throw new RuntimeException('Çalışma alanı oturumu değişti.',409);
+        $spAction=$spApi[1] ?? '';
+        $body=input($spAction==='photo'?4_200_000:20_000);
+        if ($spAction==='photo') (new DealerLogin($db,$config['rateSecret']))->throttle('staff-photo:'.$actor['membership_id'],$now);
+        if ($spAction==='photo') reply($staffProfiles->photo($actor,$body,$now));
+        if ($spAction==='rules') reply($staffProfiles->saveRules($actor,$body,$now));
+        if ($spAction!=='') reply($staffProfiles->act($actor,$spAction,$body,$now));
+        reply($staffProfiles->save($actor,$body,$now));
     }
     // Hayvan ilanları (sahiplendirme, kayıp, bulundu, çiftleştirme): klinik ekibi + hasta sahipleri; bayi içinde ortak pano.
     if (preg_match('~^/api/pet-listing-photo/([a-f0-9]{32})$~D',$path,$plPhoto) && $method==='GET') {

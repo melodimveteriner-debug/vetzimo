@@ -281,6 +281,14 @@ final class WebBuilderRoutes
         }
         if (class_exists(PetListings::class)) try { $public->listings=(new PetListings($db,$config))->feed($row['partner_id'],time(),1,50)['items']; } catch (\Throwable) {}
         if (class_exists(FamilyPhotos::class)) $public->families=(new FamilyPhotos($db))->publicFamilies($row['partner_id']);
+        // Ekip profilleri: yalnız bayi yöneticisinin yayınladığı profiller ve fotoğrafları (Ekibimiz bölümü).
+        if ($method==='GET' && preg_match('~\Aekip-foto/([a-f0-9]{32})\z~D',$route,$m)) {
+            $found=class_exists(StaffProfiles::class)?(new StaffProfiles($db))->image($m[1],null,$row['partner_id']):null;
+            if (!$found) self::missing();
+            header('Content-Type: '.$found[0]);header('Cache-Control: public, max-age=3600');header('X-Content-Type-Options: nosniff');
+            echo $found[1]; exit;
+        }
+        if (class_exists(StaffProfiles::class)) $public->staff=(new StaffProfiles($db))->publicTeam($row['partner_id']);
         if ($method==='GET' && preg_match('~\Amedya/([a-f0-9]{32})\z~D',$route,$m)) {
             if (!$preview) {
                 $publicDraft=$draft;

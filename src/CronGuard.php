@@ -42,7 +42,7 @@ final class CronGuard
     {
         $now ??= time();
         $hour = (int)(new \DateTimeImmutable('@'.$now))->setTimezone(new \DateTimeZone('Europe/Istanbul'))->format('G');
-        $jobs = ['expire-access-records' => [0, 24], 'subscription-reminders' => [9, 20]];
+        $jobs = ['expire-access-records' => [0, 24], 'subscription-reminders' => [9, 20], 'staff-daily' => [9, 20]];
         if (!function_exists('proc_open')) return;
         $php = PHP_BINARY !== '' && !str_contains(basename(PHP_BINARY), 'cgi') && !str_contains(basename(PHP_BINARY), 'fpm') ? PHP_BINARY : 'php';
         foreach ($jobs as $job => [$from, $to]) {

@@ -284,11 +284,20 @@ final class PartnerLifecycle
                 if ($this->exists('clinic_staff_plan')) $add('clinic_staff_plan', $this->chunk('clinic_staff_plan', 'member_id IN ('.$in($memberIds).')', $memberIds));
             }
             // 4) partner_id sütunu olan tüm tablolar (yeni eklenen tablolar da otomatik kapsanır).
+            //    Önce diskteki fotoğraf dosyalarının kimlikleri alınır (satırlar silinince dosyalar sahipsiz kalmasın).
+            $photoFiles = [];
+            foreach ([['clinic_family_photo', 'id', FamilyPhotos::class], ['staff_profile', 'photo', StaffProfiles::class]] as [$table, $col, $class]) {
+                if (!$this->exists($table) || !class_exists($class)) continue;
+                $q = $this->db->prepare("SELECT `$col` FROM `$table` WHERE partner_id=? AND `$col` IS NOT NULL");
+                $q->execute([$partner]);
+                foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $id) if (preg_match('/\A[a-f0-9]{32}\z/', (string)$id)) $photoFiles[] = $class::dir().'/'.substr((string)$id, 0, 2).'/'.$id.'.img';
+            }
             foreach ($this->tablesWith('partner_id') as $table) {
                 if ($table === 'partner_account') continue;
                 $add($table, $this->chunk($table, 'partner_id=?', [$partner]));
             }
             foreach ($this->tablesWith('trial_partner') as $table) $add($table, $this->chunk($table, 'trial_partner=?', [$partner]));
+            foreach ($photoFiles as $file) if (is_file($file) && @unlink($file)) $add('photo_files', 1);
             // 5) Başka bir kurumda üyeliği kalmayan (merkez hesabı olmayan) kişisel hesaplar.
             foreach ($accounts as $account) {
                 $left = $this->db->prepare('SELECT (SELECT COUNT(*) FROM identity_membership WHERE account_id=?)+(SELECT COUNT(*) FROM identity_center WHERE account_id=?)');

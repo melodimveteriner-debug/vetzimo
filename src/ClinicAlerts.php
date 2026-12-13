@@ -194,6 +194,8 @@ final class ClinicAlerts
         // Aile fotoğrafı onayı: bayi, şube yöneticisi ve personel (hasta sahibi izni olanlar). Onaylanınca listeden düşer.
         if (class_exists(FamilyPhotos::class) && in_array($actor['role'] ?? '', ['dealer', 'branch', 'staff'], true) && ClinicAccess::allowed($actor, 'clients'))
             $safe(function () use (&$items, $actor) { foreach ((new FamilyPhotos($this->db))->pendingAlerts($actor) as $i) $items[] = $i; });
+        // Ekip profilleri: bayi yöneticisine "Yarın … doğum günü", doğum tarihi eksik olana profil tamamlama hatırlatması.
+        if (class_exists(StaffProfiles::class)) $safe(function () use (&$items, $actor, $now) { foreach ((new StaffProfiles($this->db))->alerts($actor, $now) as $i) $items[] = $i; });
         if (class_exists(DailyNote::class)) $safe(function () use (&$items, $actor, $now) {
             $item = (new DailyNote($this->db))->alert($actor, $now);
             if ($item) $items[] = $item;

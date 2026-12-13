@@ -80,6 +80,7 @@ sms-provider
 sms-report
 staff-booking
 staff-mail
+staff-profiles
 stock-ops
 stray-number
 surgery
