@@ -5,7 +5,42 @@
 (() => {
   if (window.__vzSelectSearch) return;
   window.__vzSelectSearch = true;
-  const MIN = 8, LIMIT = 200;
+  const MIN = 8, LIMIT = 200, BIG = 1000;
+  // Çok büyük listeler (ör. 30.000 hasta): seçenekler bellekte tutulur, <select> içinde yalnız boş + seçili kalır.
+  // Böylece form açılışında on binlerce <option> çizilmez (büyük klinikte 15+ sn donma). Kod select.value=… ile
+  // listede olmayan bir kaydı seçerse seçenek kendiliğinden eklenir; dışarıdan liste yeniden yazılırsa tekrar okunur.
+  const VAL = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+  const mine = new WeakSet();
+  const keep = (sel, it) => { const o = new Option(it.text, it.value); o.disabled = !!it.disabled; o.setAttribute("data-ui-preserve", ""); mine.add(o); return o; };
+  const setVirtual = (sel, all) => {
+    sel._vzAll = all; sel._vzIdx = null;
+    if (!Object.hasOwn(sel, "value")) Object.defineProperty(sel, "value", {configurable: true, enumerable: true,
+      get() { return VAL.get.call(this); },
+      set(v) {
+        v = String(v ?? "");
+        if (this._vzAll && v !== "" && ![...this.options].some(o => o.value === v)) { const it = (this._vzIdx ||= new Map(this._vzAll.map(x => [x.value, x]))).get(v); if (it) this.add(keep(this, it)); }
+        VAL.set.call(this, v);
+      }});
+  };
+  const virtualize = sel => {
+    const all = [], kept = [], cur = sel.value;
+    for (const o of sel.options) {
+      all.push({value: o.value, text: o.text, disabled: o.disabled});
+      if (o.value === "" ? !kept.some(k => k.value === "") : o.value === cur) { mine.add(o); kept.push(o); }
+    }
+    sel.replaceChildren(...kept); VAL.set.call(sel, cur); setVirtual(sel, all);
+  };
+  // Uygulama büyük listeyi hiç çizmeden verebilir: <select data-vz-big="…"> + window.__vzBig[…] = [{value,text}].
+  const adopt = sel => {
+    const t = sel.dataset?.vzBig, src = t && window.__vzBig?.[t]; if (!src) return false;
+    delete window.__vzBig[t]; for (const o of sel.options) mine.add(o); setVirtual(sel, src); return true;
+  };
+  // Dışarıdan yeniden yazılan seçenekler: büyükse yeniden sanallaştır, küçükse sanal listeyi bırak.
+  const resync = sel => {
+    if (adopt(sel)) return;
+    if (![...sel.options].some(o => !mine.has(o))) return;
+    if (sel.options.length > BIG) virtualize(sel); else { sel._vzAll = null; sel._vzIdx = null; }
+  };
   const norm = s => String(s || "").toLocaleLowerCase("tr-TR").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ı/g, "i").trim();
   const css = `
 .vz-ss{position:relative;display:block;min-width:0}
@@ -25,8 +60,9 @@
 
   function enhance(sel) {
     if (sel.dataset.vzSs || sel.multiple || sel.size > 1 || sel.dataset.noSearch !== undefined || sel.closest("[data-no-search],header,.topbar,[role=banner],.vetzimo-language") || /lang|locale|theme|branch/i.test(sel.id + " " + sel.className)) return;
-    if (sel.options.length < MIN) return;
+    if (sel.options.length < MIN && !sel.dataset.vzBig) return;
     sel.dataset.vzSs = "1";
+    if (!adopt(sel) && sel.options.length > BIG) virtualize(sel);
     addCss();
     const id = "vz-ss-" + (++seq);
     const wrap = document.createElement("span"); wrap.className = "vz-ss";
@@ -55,18 +91,18 @@
     };
     const mark = i => { const lis = list.querySelectorAll("li[data-i]"); lis.forEach(li => li.setAttribute("aria-selected", String(+li.dataset.i === i))); active = i; const li = list.querySelector(`li[data-i="${i}"]`); li?.scrollIntoView({block: "nearest"}); if (li) input.setAttribute("aria-activedescendant", li.id); };
     const render = q => {
-      const n = norm(q), all = [...sel.options];
-      items = n ? all.filter(o => norm(o.text).includes(n) || norm(o.value) === n) : all;
+      const n = norm(q), cur = sel.value, all = sel._vzAll || [...sel.options].map(o => ({value: o.value, text: o.text, disabled: o.disabled}));
+      items = n ? all.filter(o => (o.n ??= norm(o.text)).includes(n) || norm(o.value) === n) : all;
       const shown = items.slice(0, LIMIT), frag = document.createDocumentFragment();
       shown.forEach((o, i) => {
         const li = document.createElement("li"); li.id = id + "-" + i; li.dataset.i = i; li.setAttribute("role", "option");
-        li.textContent = o.text.trim() || "—"; if (o.selected) li.classList.add("is-current"); if (o.disabled) li.classList.add("is-disabled");
+        li.textContent = o.text.trim() || "—"; if (o.value === cur && cur !== "") li.classList.add("is-current"); if (o.disabled) li.classList.add("is-disabled");
         frag.append(li);
       });
       if (!shown.length) { const li = document.createElement("li"); li.className = "vz-ss-more"; li.textContent = "Sonuç yok"; frag.append(li); }
       if (items.length > LIMIT) { const li = document.createElement("li"); li.className = "vz-ss-more"; li.append(`+${items.length - LIMIT} `, Object.assign(document.createElement("span"), {textContent: "sonuç daha · yazarak daraltın"})); frag.append(li); }
       list.replaceChildren(frag); list.hidden = false; input.setAttribute("aria-expanded", "true");
-      mark(n ? 0 : Math.max(0, items.indexOf(current())));
+      mark(n ? 0 : Math.max(0, items.findIndex(o => o.value === cur)));
     };
     input.addEventListener("focus", () => { if (input.disabled) return; typed = false; input.select(); render(""); });
     input.addEventListener("click", () => { if (list.hidden && !input.disabled) render(""); });
@@ -85,7 +121,7 @@
     sel.addEventListener("focus", () => input.focus());
     sel.addEventListener("invalid", () => { input.setCustomValidity?.(""); setTimeout(() => input.focus(), 0); });
     label && label.addEventListener("click", e => { e.preventDefault(); input.focus(); });
-    new MutationObserver(show).observe(sel, {childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"]});
+    new MutationObserver(() => { resync(sel); show(); }).observe(sel, {childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"]});
     sel.form?.addEventListener("reset", () => setTimeout(show));
     show();
   }
@@ -97,7 +133,11 @@
     scan(document.body);
     new MutationObserver(ms => {
       for (const m of ms) {
-        for (const n of m.addedNodes) if (n.nodeType === 1) pending.add(n);
+        for (const n of m.addedNodes) if (n.nodeType === 1) {
+          pending.add(n);
+          // Sanal listeyi hemen bağla: aynı kare içinde select.value=… ile seçim yapan kod da çalışsın.
+          if (n.tagName === "SELECT") adopt(n); else n.querySelectorAll?.("select[data-vz-big]").forEach(adopt);
+        }
         // Seçenekleri sonradan doldurulan kısa liste 8'i geçince de aranabilir olsun.
         if (m.target.tagName === "SELECT" && !m.target.dataset.vzSs) pending.add(m.target);
       }

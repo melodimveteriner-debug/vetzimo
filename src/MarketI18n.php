@@ -79,6 +79,8 @@ final class MarketI18n
             $keep[] = $chunk;
             return "\u{E000}".(count($keep) - 1)."\u{E001}";
         };
+        // Arama motorları için yapılandırılmış veri (SSS vb.) sayfanın diliyle aynı olsun.
+        $html = preg_replace_callback('~(<script type="application/ld\+json">)(.*?)(</script>)~s', static fn($m) => $m[1].self::jsonLd($m[2], $lang, $map).$m[3], $html) ?? $html;
         // Kod, stil ve ham metin alanlarına dokunulmaz.
         $html = preg_replace_callback('~<!--.*?-->|<(script|style|textarea|pre|code|template)\b[^>]*>.*?</\1>~si', static fn($m) => $protect($m[0]), $html) ?? $html;
         // Bağlantı/kalın içeren cümleler bütün olarak çevrilir ("Evet. <0>Abonelik</0>ndan …").
@@ -125,7 +127,18 @@ final class MarketI18n
         for ($n = 0; $n < 3 && str_contains($html, "\u{E000}"); $n++) {
             $html = preg_replace_callback("~\u{E000}(\d+)\u{E001}~u", static fn($m) => $keep[(int)$m[1]] ?? '', $html) ?? $html;
         }
-        return self::links($html, $lang);
+        return self::links(self::faqLd($html), $lang);
+    }
+
+    /** SSS sayfasının yapılandırılmış verisi görünen (çevrilmiş) sorulardan yeniden kurulur; soru sayısı ve dil her zaman sayfayla aynıdır. */
+    public static function faqLd(string $html): string
+    {
+        if (!str_contains($html, '"FAQPage"') || !preg_match_all('~<details id="soru-\d+"><summary>(.*?)</summary><div class="fq-answer">(.*?)</div></details>~s', $html, $found, PREG_SET_ORDER)) return $html;
+        $plain = static fn(string $v): string => trim((string)preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags((string)preg_replace('~</(?:p|li|h\d)>~i', '$0 ', $v)), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+        $items = array_map(static fn($m) => ['@type' => 'Question', 'name' => $plain($m[1]), 'acceptedAnswer' => ['@type' => 'Answer', 'text' => $plain($m[2])]], $found);
+        $json = json_encode(['@context' => 'https://schema.org', '@type' => 'FAQPage', 'mainEntity' => $items], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG);
+        if (!is_string($json)) return $html;
+        return preg_replace_callback('~(<script type="application/ld\+json">)\{[^<]*?"FAQPage".*?(</script>)~s', static fn($m) => $m[1].$json.$m[2], $html, 1) ?? $html;
     }
 
     /** İç bağlantılar aynı dilde kalır (hukuki metinler Türkçe adreslerinde). */
@@ -175,6 +188,26 @@ final class MarketI18n
             if ($done !== null) return $head.$done.$tail;
         }
         return null;
+    }
+
+    /** JSON-LD içindeki metin alanları (name, text, description …) katalogla çevrilir; bağlantılı (<0>…</0>) anahtarlar düz metin olarak da eşlenir. */
+    private static function jsonLd(string $raw, string $lang, array $map): string
+    {
+        $data = json_decode($raw, true);
+        if (!is_array($data)) return $raw;
+        $plain = static fn(string $v): string => (string)preg_replace('/\s+/u', '', (string)preg_replace('~</?\d+>~', '', $v));
+        $rich = [];
+        foreach ($map as $k => $v) if (is_string($v) && str_contains((string)$k, '<0>')) $rich[$plain((string)$k)] = trim((string)preg_replace('/\s+/u', ' ', (string)preg_replace('~</?\d+>~', '', $v)));
+        $walk = static function ($node, ?string $field = null) use (&$walk, $map, $rich, $plain, $lang) {
+            if (is_array($node)) { foreach ($node as $k => $v) $node[$k] = $walk($v, is_string($k) ? $k : $field); return $node; }
+            if (!is_string($node)) return $node;
+            if ($field === 'inLanguage') return MarketI18n::HREFLANG[$lang] ?? $lang;
+            if (!in_array($field, ['name','text','description','headline','alternateName','caption'], true)) return $node;
+            $key = self::clean($node);
+            return self::lookup($key, $map) ?? $rich[$plain($key)] ?? $node;
+        };
+        $out = json_encode($walk($data), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG);
+        return is_string($out) ? $out : $raw;
     }
 
     private static function clean(string $value): string

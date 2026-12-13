@@ -383,7 +383,7 @@ try {
         $html = VetNet\Cpanel\MarketSeo::apply($html,$marketPath,(string)$origin,!empty($page['title']),$marketLegal->company(),null,$marketLang,$marketMap);
         $html = (new VetNet\Cpanel\MarketVerification($marketDb))->apply($html);
         $html = marketLogin($html);
-        if ($marketLang!=='tr') $html=VetNet\Cpanel\MarketI18n::render($html,$marketLang,$marketMap);
+        $html=$marketLang!=='tr' ? VetNet\Cpanel\MarketI18n::render($html,$marketLang,$marketMap) : VetNet\Cpanel\MarketI18n::faqLd($html);
         echo VetNet\Cpanel\UiLocale::page($html,$config,$marketLang==='tr' ? null : $marketLang);
         exit;
     }

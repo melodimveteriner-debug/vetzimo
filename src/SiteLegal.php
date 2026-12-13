@@ -341,7 +341,7 @@ final class SiteLegal
                 $cards .= '<a class="lg-card" href="/platform/yasal/'.$key.'"><span class="lg-date">Düzenlenme: '.self::e(self::longDate($doc['effective_on'])).' · Sürüm '.$doc['version'].'</span><h2>'.self::e($doc['title']).'</h2><p>'.self::e(mb_strimwidth($doc['summary'], 0, 220, '…')).'</p><span class="lg-more">Metni oku →</span></a>';
             }
             $main = '<header class="intro lg-intro"><div class="lp-mesh" aria-hidden="true"><i></i><i></i><i></i></div><span class="eyebrow">YASAL</span><h1>Yasal metinler</h1><p>'
-                .self::e($company['marka']).' hizmetlerine ilişkin aydınlatma, gizlilik, kullanım ve çerez metinleri. Her metnin düzenlenme tarihi ve sürümü kartın üstünde yer alır.</p></header>'
+                .self::e($company['marka']).' hizmetlerine ilişkin aydınlatma, gizlilik, kullanım ve çerez metinleri. Her metnin düzenlenme tarihi ve sürümü kartın üstünde yer alır.</p><p class="lg-lang-note" lang="en">This legal text is published in Turkish; the Turkish version is binding.</p></header>'
                 .'<section class="lg-grid">'.$cards.'</section>'.$card;
             return ['title' => 'Yasal metinler', 'description' => $company['marka'].' KVKK aydınlatma metni, gizlilik politikası, kullanım şartları ve çerez politikası.', 'main' => $main];
         }
@@ -360,7 +360,7 @@ final class SiteLegal
         $main = '<header class="intro lg-intro"><div class="lp-mesh" aria-hidden="true"><i></i><i></i><i></i></div>'
             .'<p class="lg-stamp"><time datetime="'.self::e($doc['effective_on']).'"><b>Düzenlenme tarihi:</b> '.self::e($date).'</time><span>Sürüm '.$doc['version'].'</span></p>'
             .'<span class="eyebrow">YASAL · '.self::e(mb_strtoupper(self::SHORT[$slug], 'UTF-8')).'</span><h1>'.self::e($doc['title']).'</h1>'
-            .($summary !== '' ? '<p>'.$summary.'</p>' : '').'</header>'
+            .($summary !== '' ? '<p>'.$summary.'</p>' : '').'<p class="lg-lang-note" lang="en">This legal text is published in Turkish; the Turkish version is binding.</p></header>'
             .'<div class="lg-layout"><aside class="lg-side"><nav class="lg-docs" aria-label="Yasal metinler">'.$nav.'</nav>'
             .($toc !== '' ? '<details class="lg-toc" open><summary>Bu sayfada</summary><ol>'.$toc.'</ol></details>' : '').'</aside>'
             .'<article class="lg-article">'.$rendered['html']
@@ -378,6 +378,6 @@ final class SiteLegal
         $title = self::e($data['title']);
         $html = preg_replace_callback('~<title>.*?</title>~s', static fn() => '<title>'.$title.' · VetZimo</title>', $html, 1) ?? $html;
         $html = preg_replace_callback('~<meta name="description" content="[^"]*">~', static fn() => '<meta name="description" content="'.self::e($data['description']).'">', $html, 1) ?? $html;
-        return $this->applyFooter(str_replace('</head>', '<link rel="stylesheet" href="/legal.css?v=1"></head>', $html), time());
+        return $this->applyFooter(str_replace('</head>', '<link rel="stylesheet" href="/legal.css?v=2"></head>', $html), time());
     }
 }

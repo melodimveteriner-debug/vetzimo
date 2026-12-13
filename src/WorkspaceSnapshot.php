@@ -22,6 +22,8 @@ final class WorkspaceSnapshot
 {
     public const TTL = 300;          // paket bağlantısının geçerlilik süresi (sn)
     private const KEEP = 900;        // kullanılmayan anlık görüntülerin diskte kalma süresi (sn)
+    private const SLOTS = 4;         // sunucu genelinde aynı anda hazırlanabilecek anlık görüntü sayısı
+    private const SLOT_WAIT = 20;    // boş yer için en çok bekleme (sn); dolmazsa 503 ve istemci yeniden dener
     private const VERSION = 'snap1';
     public static bool $enabled = true;
 
@@ -77,12 +79,18 @@ final class WorkspaceSnapshot
         try {
             flock($lock, LOCK_EX);
             if (($meta = self::meta($dir, $key)) !== null) return $meta + ['key' => $key];
+            // Sabah açılışı gibi anlarda onlarca büyük klinik aynı anda hazırlanırsa işlemciyi paylaşıp hepsi
+            // yavaşlar (ölçüm: 50 eşzamanlı hazırlıkta açılış 40+ sn). Büyükler sırayla 4'er hazırlanır;
+            // küçük klinikler (birkaç ms'lik hazırlık) sıraya girmez, büyüklerin arkasında beklemez.
+            $slot = $this->heavy($dir, $workspace) ? $this->slot() : null;
             $tmp = $dir.'/'.$key.'.'.bin2hex(random_bytes(6)).'.tmp';
             try {
                 $built = $stream->buildSnapshot($actor, $branch, $tmp);
             } catch (\Throwable $error) {
                 @unlink($tmp);
                 throw $error;
+            } finally {
+                if ($slot !== null) $this->release($slot);
             }
             if ($built === null) { @unlink($tmp); return null; }
             // Hazırlık sırasında revizyon ilerlediyse paket yeni revizyonun anahtarıyla saklanır (eski veri sunulmaz).
@@ -101,6 +109,41 @@ final class WorkspaceSnapshot
             flock($lock, LOCK_UN);
             fclose($lock);
         }
+    }
+
+    /** Büyük klinik mi? Önce önceki paketin boyutuna, yoksa (ilk açılış) sınırlı bir kayıt sayımına bakılır. */
+    private function heavy(string $dir, string $workspace): bool
+    {
+        $sizes = array_map(static fn($f) => (int)@filesize($f), glob($dir.'/*.json.gz') ?: []);
+        if ($sizes) return max($sizes) > 1048576;
+        try {
+            $q = $this->db->prepare('SELECT COUNT(*) FROM (SELECT 1 FROM clinic_record r JOIN clinic_record_set s ON s.id=r.set_id WHERE s.workspace_id=? LIMIT 5001) t');
+            $q->execute([$workspace]);
+            return (int)$q->fetchColumn() > 5000;
+        } catch (\Throwable) {
+            return true;
+        }
+    }
+
+    private function slot(): string
+    {
+        $db = (string)$this->db->query('SELECT DATABASE()')->fetchColumn();
+        $q = $this->db->prepare('SELECT GET_LOCK(?,0)');
+        $until = microtime(true) + self::SLOT_WAIT;
+        do {
+            for ($i = 0; $i < self::SLOTS; $i++) {
+                $name = 'vzsnap-slot-'.substr(md5($db), 0, 8).'-'.$i;
+                $q->execute([$name]);
+                if ((int)$q->fetchColumn() === 1) return $name;
+            }
+            usleep(120000);
+        } while (microtime(true) < $until);
+        throw new \RuntimeException('Sunucu şu an yoğun. Klinik verileri birkaç saniye içinde yeniden denenecek.', 503);
+    }
+
+    private function release(string $slot): void
+    {
+        try { $this->db->prepare('SELECT RELEASE_LOCK(?)')->execute([$slot]); } catch (\Throwable) {}
     }
 
     private static function meta(string $dir, string $key): ?array

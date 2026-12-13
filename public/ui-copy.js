@@ -15,7 +15,7 @@ if (languages.has(selected)) {
 async function start(language) {
   // Sürüm sunucunun eklediği preload bağlantısından okunur (dosyalar bir yıl önbellekte; sabit sürüm yeni çevirileri gizler).
   const preload=document.querySelector('link[rel="preload"][href^="/ui-copy/'+language+'.json"]')?.getAttribute("href");
-  const response=await fetch(preload||"/ui-copy/"+language+".json?v=r301",{credentials:"same-origin"});
+  const response=await fetch(preload||"/ui-copy/"+language+".json?v=r303",{credentials:"same-origin"});
   if (!response.ok) return;
   const published=await response.json();
   const labels=new Map(Object.entries(published));
@@ -62,9 +62,14 @@ async function start(language) {
     if (!result) result=viaPatterns(joined?patterns.filter(item=>!item.dotted):patterns);
     // "İyi geceler," · "Tümünü göster →" · "İmza bekliyor (3)": ayraç, ok ve sayılar metnin dışında tutulup çekirdek çevrilir.
     if (!result) {
-      const head=key.match(/^(?:[\s·•→←:,;–—+\-]|\p{Nd}+)+/u)?.[0] ?? "", tail=key.slice(head.length).match(/(?:\s*(?:[·•→←:,;.!?…–—\-]|\(\p{Nd}+\)|\p{Nd}+))+\s*$/u)?.[0] ?? "";
+      const head=key.match(/^(?:[\s·•●○→←:,;–—+\-\uFE0F]|\p{Extended_Pictographic}|\p{Nd}+)+/u)?.[0] ?? "", tail=key.slice(head.length).match(/(?:\s*(?:[·•→←:,;.!?…–—\-]|\(\p{Nd}+\)|\p{Nd}+))+\s*$/u)?.[0] ?? "";
       const core=key.slice(head.length,key.length-tail.length);
       if ((head || tail) && /\p{L}/u.test(core)) { const done=lookup(core,depth+1); if (done) result=head+done+tail; }
+    }
+    // "Günlük su tüketimi (ml)": birimli etiketlerde ad ve parantez içi ayrı çevrilir.
+    if (!result) {
+      const unit=key.match(/^(.*\p{L}.*?)\s*\(([^()]{1,24})\)$/u);
+      if (unit) { const name=lookup(unit[1],depth+1); if (name) result=name+" ("+(lookup(unit[2],depth+1) ?? unit[2])+")"; }
     }
     derived.set(key,result);
     return result;
@@ -170,4 +175,28 @@ async function start(language) {
     }
     for (const changed of pending) if (changed.isConnected) walk(changed);
   }).observe(document.body,{childList:true,characterData:true,subtree:true,attributes:true,attributeFilter:attributes});
+}
+// Çizim içindeki metinler (data-fit = en fazla genişlik, SVG birimi) uzun dillerde kutudan taşmasın:
+// önce yazı küçültülür (en çok %25), yine sığmazsa harf aralığıyla birlikte sıkıştırılır.
+{
+  const fit=()=>document.querySelectorAll("svg text[data-fit]").forEach(text=>{
+    const max=Number(text.dataset.fit);
+    if (!max || !text.getBBox) return;
+    text.removeAttribute("textLength");
+    text.removeAttribute("lengthAdjust");
+    const base=Number(text.dataset.fitSize||text.getAttribute("font-size"))||0;
+    if (base) { text.dataset.fitSize=String(base); text.setAttribute("font-size",String(base)); }
+    let width=0;
+    try { width=text.getBBox().width; } catch { return; }
+    if (!width || width<=max) return;
+    if (base) {
+      const size=Math.max(base*0.75,Math.floor(base*max/width*10)/10);
+      text.setAttribute("font-size",String(size));
+      try { width=text.getBBox().width; } catch { return; }
+    }
+    if (width>max) { text.setAttribute("textLength",String(max)); text.setAttribute("lengthAdjust","spacingAndGlyphs"); }
+  });
+  fit();
+  if (document.fonts?.ready) document.fonts.ready.then(fit);
+  addEventListener("load",fit,{once:true});
 }

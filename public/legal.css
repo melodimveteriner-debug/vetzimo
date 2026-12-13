@@ -45,3 +45,4 @@
 @media (max-width:860px){.lg-layout{grid-template-columns:minmax(0,1fr)}.lg-side{position:static;max-height:none}.lg-docs{grid-template-columns:repeat(2,minmax(0,1fr))}.lg-toc:not([data-user]){}}
 @media print{.site-header,footer,.lg-side{display:none}.lg-article{border:0;box-shadow:none}}
 @media (prefers-reduced-motion:reduce){.lg-card{transition:none}}
+.lg-lang-note{margin:.6rem auto 0!important;font-size:.82rem!important;color:var(--lp-muted,#64748b);opacity:.9}

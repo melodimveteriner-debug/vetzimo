@@ -129,9 +129,9 @@ ART = {
   <g><rect class="ms-row" x="30" y="60" width="116" height="20" rx="6" fill="#fff"/><rect class="ms-row" x="30" y="86" width="116" height="20" rx="6" fill="#efe7fb"/><rect class="ms-row" x="30" y="112" width="116" height="20" rx="6" fill="#fff"/><rect class="ms-row" x="30" y="138" width="116" height="16" rx="6" fill="#fff"/></g>
   <path d="M40 70h70M40 96h80M40 122h60" class="ms-line" stroke-width="4" opacity=".35"/>
   <rect x="176" y="18" width="126" height="144" rx="12" fill="#fff" stroke="#e5e7eb"/>
-  <text x="188" y="42" font-size="11" fill="#64748b">Doz</text><g class="ms-slide"><text x="188" y="62" font-size="15" font-weight="700" fill="#1f2a44">450 kg → 9 mL</text></g>
-  <text x="188" y="88" font-size="11" fill="#64748b">Arınma</text><g class="ms-slide"><text x="188" y="106" font-size="11.5" font-weight="700" fill="#b45309">Süt 5 g · Et 28 g</text></g>
-  <g class="ms-slide"><rect x="188" y="122" width="102" height="26" rx="8" fill="#fde2e2"/><text x="239" y="139" text-anchor="middle" font-size="10" font-weight="700" fill="#b91c1c">Gebelikte dikkat</text></g>
+  <text x="188" y="42" font-size="11" fill="#64748b">Doz</text><g class="ms-slide"><text x="188" y="62" data-fit="106" font-size="15" font-weight="700" fill="#1f2a44">450 kg → 9 mL</text></g>
+  <text x="188" y="88" font-size="11" fill="#64748b">Arınma</text><g class="ms-slide"><text x="188" y="106" data-fit="106" font-size="11.5" font-weight="700" fill="#b45309">Süt 5 g · Et 28 g</text></g>
+  <g class="ms-slide"><rect x="184" y="122" width="110" height="26" rx="8" fill="#fde2e2"/><text x="239" y="139" data-fit="100" text-anchor="middle" font-size="10" font-weight="700" fill="#b91c1c">Gebelikte dikkat</text></g>
  </svg>''',
 }
 
