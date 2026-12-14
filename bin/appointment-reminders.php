@@ -24,7 +24,7 @@ try {
     // VetZimo SMS (Netgsm) ve merkez WhatsApp Business kuyruğu: pencereye giren hatırlatma/toplu mesajlar ve iletim raporları.
     VetNet\Cpanel\SmsProvider::configure($config);
     $sms = static function () use ($db): void {
-        try { $p = new VetNet\Cpanel\SmsProvider($db); $p->dispatch(time(), 300); $p->reports(time()); }
+        try { $p = new VetNet\Cpanel\SmsProvider($db); $p->heal(time()); $p->dispatch(time(), 300); $p->reports(time()); }
         catch (Throwable $e) { fwrite(STDERR, 'VetZimo SMS kuyruğu gönderilemedi ('.get_class($e).').'.PHP_EOL); }
     };
     $sms();

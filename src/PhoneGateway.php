@@ -156,31 +156,70 @@ final class PhoneGateway
     }
 
     /**
-     * Gönderim yolu değişince sıradaki SMS'ler yeni yola taşınır: telefondan VetZimo'ya geçişte kredisi ayrılır (yetmeyen
-     * mesaj iptal edilir, kuyrukta nedeni görünür); VetZimo'dan telefona dönüşte ayrılan kredi iade edilir.
+     * Gönderim yolu değişince sıradaki SMS'ler yeni yola taşınır: telefondan VetZimo'ya geçişte kredisi ayrılır; VetZimo'dan
+     * telefona dönüşte ayrılan kredi iade edilir. Kredisi yetmeyen mesaj iptal edilmez: telefonda "kredi bekleniyor" notuyla
+     * sırada kalır, kredi gelince healQueue() onu VetZimo'ya taşır (süresi dolarsa kapanır).
      */
     private function moveQueued(string $partner, string $from, string $to, int $now): void
     {
-        if ($from === $to) return;
+        if ($from === $to) { if ($to === 'netgsm') $this->healQueue($partner, $now); return; }
+        if ($to !== '') { $this->healQueue($partner, $now); return; }
         $q = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND channel='sms' AND status='queued' AND via=? ORDER BY priority,id LIMIT 5000");
         $q->execute([$partner, $from]);
         $addon = new AddonPackages($this->db);
-        $ascii = $this->settings($partner)['smsAscii'];
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            if ($to === '') {
-                if ($row['charge'] !== '') $addon->refundUnits($partner, AddonPackages::VSMS, $row['charge'], $now);
-                $this->db->prepare("UPDATE phone_outbox SET via='',charge='',units=0 WHERE id=? AND status='queued'")->execute([$row['id']]);
-                continue;
-            }
-            $units = SmsProvider::plan($ascii ? self::gsm($row['body']) : $row['body'])['segments'];
-            $charge = 'nsms:m'.$row['id'].':'.$now;
-            if ($addon->consumeUnits($partner, AddonPackages::VSMS, $units, $charge, $now)) {
-                $this->db->prepare("UPDATE phone_outbox SET via='netgsm',charge=?,units=? WHERE id=? AND status='queued'")->execute([$charge, $units, $row['id']]);
-            } else {
-                $this->finish($row, 'cancelled', 'VetZimo SMS\'e geçildi; SMS krediniz yetmediği için gönderilmedi.', $now);
-            }
+            $u = $this->db->prepare("UPDATE phone_outbox SET via='',charge='',units=0 WHERE id=? AND status='queued' AND via=?");
+            $u->execute([$row['id'], $from]);
+            if ($u->rowCount() === 1 && $row['charge'] !== '') $addon->refundUnits($partner, AddonPackages::VSMS, $row['charge'], $now);
         }
-        if ($to !== '') SmsProvider::kick($this->db);
+    }
+
+    /**
+     * SMS yolu VetZimo (Netgsm) olan klinikte telefon kuyruğunda kalmış SMS'leri VetZimo'ya taşır. Yol, ayar kaydedilmeden de
+     * değişebilir (hediye/satın alınan kredi gelince varsayılan yol VetZimo olur); o an telefonda bekleyen mesajlar ne telefona
+     * verilir ne de Netgsm'e gider, burada taşınır. Süresi dolanlar kapanır; kredisi yetmeyen beklemede kalır. Aynı bayi için
+     * tek süreç çalışır; telefonun aynı anda aldığı mesajın kredisi iade edilir (çift düşüm olmaz). Taşınan sayıyı döndürür.
+     */
+    public function healQueue(string $partner, int $now): int
+    {
+        if ($partner === SmsProvider::CENTER_PARTNER || $this->smsVia($partner) !== 'netgsm') return 0;
+        $lock = $this->db->prepare('SELECT GET_LOCK(?,5)');
+        $name = 'vz-sms-heal-'.md5($partner);
+        $lock->execute([$name]);
+        if ((int)$lock->fetchColumn() !== 1) return 0;
+        $moved = 0;
+        try {
+            $q = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND channel='sms' AND status='queued' AND via='' ORDER BY priority,id LIMIT 2000");
+            $q->execute([$partner]);
+            $rows = $q->fetchAll(PDO::FETCH_ASSOC);
+            if (!$rows) return 0;
+            $addon = new AddonPackages($this->db);
+            $ascii = $this->settings($partner)['smsAscii'];
+            $short = false;
+            foreach ($rows as $row) {
+                if ($row['expires_at'] !== null && (int)$row['expires_at'] <= $now) { $this->finish($row, 'expired', 'Zamanında gönderilemedi.', $now); continue; }
+                if ($short) continue;
+                $units = SmsProvider::plan($ascii ? self::gsm($row['body']) : $row['body'])['segments'];
+                $charge = 'nsms:m'.$row['id'].':'.$now;
+                if (!$addon->consumeUnits($partner, AddonPackages::VSMS, $units, $charge, $now)) {
+                    // Kredi bitti: kalan mesajlar iptal edilmez, kredi gelince taşınır (nedeni kuyrukta görünür).
+                    $short = true;
+                    $this->db->prepare("UPDATE phone_outbox SET error=? WHERE partner_id=? AND channel='sms' AND status='queued' AND via='' AND id>=?")
+                        ->execute(['VetZimo SMS kredisi bekleniyor: kredi yüklenince gönderilir.', $partner, $row['id']]);
+                    continue;
+                }
+                $u = $this->db->prepare("UPDATE phone_outbox SET via='netgsm',charge=?,units=?,error='' WHERE id=? AND status='queued' AND via=''");
+                $u->execute([$charge, $units, $row['id']]);
+                if ($u->rowCount() !== 1) { $addon->refundUnits($partner, AddonPackages::VSMS, $charge, $now); continue; }
+                // Telefon hattının aylık hakkı dolduğu için ek SMS kredisinden düşülmüşse o kredi iade edilir (iki kez ödenmez).
+                $addon->refund($partner, 'sms', $row['source'].':'.mb_substr((string)$row['source_ref'], 0, 150), $now);
+                $moved++;
+            }
+        } finally {
+            $this->db->prepare('SELECT RELEASE_LOCK(?)')->execute([$name]);
+        }
+        if ($moved) SmsProvider::kick($this->db);
+        return $moved;
     }
 
     /** Sohbette telefon kanalı (SMS: Android ajanı, WhatsApp: bilgisayardaki WhatsApp Web). */
@@ -634,6 +673,9 @@ final class PhoneGateway
             [$jobs, $wait] = $this->schedule($partner, 'sms', $device['id'], $s, $now);
             if ($s['smsAscii']) foreach ($jobs as &$job) $job['body'] = self::gsm($job['body']);
             unset($job);
+        } else {
+            // Yol VetZimo SMS'e döndüyse telefonda kalmış SMS'ler VetZimo'ya taşınır (telefon bunları artık göndermez).
+            try { $this->healQueue($partner, $now); } catch (\Throwable $e) { error_log('VetZimo sms heal: '.get_class($e)); }
         }
         $assist = [];
         if ($s['whatsapp'] === 'assist') {

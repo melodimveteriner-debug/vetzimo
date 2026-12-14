@@ -259,7 +259,15 @@ final class AppointmentReminders
                             $id = $gateway->enqueue($partner, $job['channel'], $job['phone'], $job['message'], 'reminder', $key, 1, $now, $expires);
                             $finish->execute(['accepted', 'phone:'.$id, $key]);
                             $stats['accepted']++;
-                        } catch (\Throwable) { $finish->execute(['rejected', '', $key]); $stats['rejected']++; }
+                        } catch (\Throwable $failure) {
+                            if ($failure->getCode() === 429) {
+                                // SMS kredisi/aylık hak yetmedi: kalıcı "reddedildi" yazılmaz; kredi yüklenince bir sonraki çalışmada
+                                // (randevu saatine kadar) yeniden kuyruğa alınır.
+                                $this->db->prepare('DELETE FROM clinic_appointment_reminder WHERE dispatch_key=? AND status=\'sending\'')->execute([$key]);
+                                continue;
+                            }
+                            $finish->execute(['rejected', '', $key]); $stats['rejected']++;
+                        }
                         continue;
                     }
                     $request = $email ? null : self::request($provider, $job, $key);

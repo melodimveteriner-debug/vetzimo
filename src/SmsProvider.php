@@ -415,6 +415,31 @@ final class SmsProvider
     }
 
     /**
+     * Yolu VetZimo SMS olan kliniklerin telefon kuyruğunda kalmış SMS'lerini VetZimo'ya taşır (zamanlanmış görev her
+     * çalışmada çağırır). Yalnız telefonda bekleyen mesajı olan ve VetZimo yolunda olabilecek bayilere bakılır.
+     * @return int taşınan mesaj
+     */
+    public function heal(int $now, int $maxPartners = 500): int
+    {
+        if (!$this->ready()) return 0;
+        self::schema($this->db);
+        try {
+            $waiting = $this->db->query("SELECT DISTINCT partner_id FROM phone_outbox WHERE via='' AND status='queued' AND channel='sms' LIMIT 20000")->fetchAll(PDO::FETCH_COLUMN);
+            if (!$waiting) return 0;
+            // VetZimo yolunda olabilecekler: SMS kredisi olanlar ya da VetZimo'yu açıkça seçenler (kesin karar smsVia ile).
+            $credit = $this->db->query("SELECT partner_id FROM clinic_addon_ledger WHERE kind='".AddonPackages::VSMS."' GROUP BY partner_id HAVING SUM(delta)>0")->fetchAll(PDO::FETCH_COLUMN);
+            $chosen = $this->db->query("SELECT partner_id FROM phone_gateway WHERE settings LIKE '%\"smsViaSet\":true%' AND settings LIKE '%\"smsVia\":\"vetzimo\"%'")->fetchAll(PDO::FETCH_COLUMN);
+        } catch (\PDOException) { return 0; }
+        $candidates = array_values(array_intersect($waiting, array_unique(array_merge($credit, $chosen))));
+        shuffle($candidates);
+        $gw = new PhoneGateway($this->db); $moved = 0;
+        foreach (array_slice($candidates, 0, $maxPartners) as $partner) {
+            try { $moved += $gw->healQueue((string)$partner, $now); } catch (\Throwable $e) { error_log('VetZimo sms heal: '.get_class($e)); }
+        }
+        return $moved;
+    }
+
+    /**
      * Sağlayıcıyla gidecek kuyruk kayıtlarını gönderir. Öncelikli işler (onam/onay bağlantısı, şifre, sohbet yanıtı, merkez
      * mesajı) hemen; hatırlatma ve toplu mesajlar kliniğin gönderim penceresinde gider. Aynı anda tek süreç çalışır.
      * @return int gönderilen

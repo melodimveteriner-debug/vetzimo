@@ -87,6 +87,7 @@ settings-ids
 site-contact
 sms-provider
 sms-report
+sms-switch-queue
 staff-booking
 staff-booking-branches
 staff-mail
