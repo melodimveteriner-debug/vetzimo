@@ -162,16 +162,24 @@ final class PhoneGateway
      */
     private function moveQueued(string $partner, string $from, string $to, int $now): void
     {
-        if ($from === $to) { if ($to === 'netgsm') $this->healQueue($partner, $now); return; }
-        if ($to !== '') { $this->healQueue($partner, $now); return; }
-        $q = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND channel='sms' AND status='queued' AND via=? ORDER BY priority,id LIMIT 5000");
-        $q->execute([$partner, $from]);
-        $addon = new AddonPackages($this->db);
+        if ($to !== '' || $from === $to) { $this->healQueue($partner, $now); return; }
+        $this->toPhone($partner, $now);
+    }
+
+    /** VetZimo SMS kuyruğunda bekleyen (henüz gönderilmemiş) SMS'leri telefon hattına taşır, ayrılan krediyi iade eder. */
+    private function toPhone(string $partner, int $now): int
+    {
+        $q = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND channel='sms' AND status='queued' AND via='netgsm' ORDER BY priority,id LIMIT 5000");
+        $q->execute([$partner]);
+        $addon = new AddonPackages($this->db); $moved = 0;
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $u = $this->db->prepare("UPDATE phone_outbox SET via='',charge='',units=0 WHERE id=? AND status='queued' AND via=?");
-            $u->execute([$row['id'], $from]);
-            if ($u->rowCount() === 1 && $row['charge'] !== '') $addon->refundUnits($partner, AddonPackages::VSMS, $row['charge'], $now);
+            $u = $this->db->prepare("UPDATE phone_outbox SET via='',charge='',units=0,error='',not_before=0 WHERE id=? AND status='queued' AND via='netgsm'");
+            $u->execute([$row['id']]);
+            if ($u->rowCount() !== 1) continue;
+            if ($row['charge'] !== '') $addon->refundUnits($partner, AddonPackages::VSMS, $row['charge'], $now);
+            $moved++;
         }
+        return $moved;
     }
 
     /**
@@ -182,29 +190,43 @@ final class PhoneGateway
      */
     public function healQueue(string $partner, int $now): int
     {
-        if ($partner === SmsProvider::CENTER_PARTNER || $this->smsVia($partner) !== 'netgsm') return 0;
+        if ($partner === SmsProvider::CENTER_PARTNER) return 0;
+        $s = $this->settings($partner);
+        $active = $this->smsVia($partner, $s);
+        // VetZimo'dan telefona: klinik telefon hattını açıkça seçtiyse ya da VetZimo SMS hizmeti kapandıysa (telefon bağlıysa).
+        // Kredi bitince kendiliğinden telefona dönen klinikte krediyle ayrılmış mesajlar VetZimo'dan gitmeye devam eder (gidip gelme olmaz).
+        $toPhone = $active === '' && $this->phoneSms($partner, $s) && (($s['smsViaSet'] && $s['smsVia'] !== 'vetzimo') || !(new SmsProvider($this->db))->ready());
+        if ($active !== 'netgsm' && !$toPhone) return 0;
         $lock = $this->db->prepare('SELECT GET_LOCK(?,5)');
         $name = 'vz-sms-heal-'.md5($partner);
         $lock->execute([$name]);
         if ((int)$lock->fetchColumn() !== 1) return 0;
         $moved = 0;
         try {
+            if ($toPhone) return $this->toPhone($partner, $now);
             $q = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND channel='sms' AND status='queued' AND via='' ORDER BY priority,id LIMIT 2000");
             $q->execute([$partner]);
             $rows = $q->fetchAll(PDO::FETCH_ASSOC);
             if (!$rows) return 0;
             $addon = new AddonPackages($this->db);
-            $ascii = $this->settings($partner)['smsAscii'];
+            $ascii = $s['smsAscii'];
             $short = false;
             foreach ($rows as $row) {
                 if ($row['expires_at'] !== null && (int)$row['expires_at'] <= $now) { $this->finish($row, 'expired', 'Zamanında gönderilemedi.', $now); continue; }
-                if ($short) continue;
                 $units = SmsProvider::plan($ascii ? self::gsm($row['body']) : $row['body'])['segments'];
+                if ($row['source'] === 'center') {
+                    // VetZimo merkez mesajı (bu kliniğin hattından gidiyordu): kliniğin kredisinden düşmeden VetZimo SMS'ten gider.
+                    $u = $this->db->prepare("UPDATE phone_outbox SET via='netgsm',charge='',units=?,error='' WHERE id=? AND status='queued' AND via=''");
+                    $u->execute([$units, $row['id']]);
+                    $moved += $u->rowCount();
+                    continue;
+                }
+                if ($short) continue;
                 $charge = 'nsms:m'.$row['id'].':'.$now;
                 if (!$addon->consumeUnits($partner, AddonPackages::VSMS, $units, $charge, $now)) {
                     // Kredi bitti: kalan mesajlar iptal edilmez, kredi gelince taşınır (nedeni kuyrukta görünür).
                     $short = true;
-                    $this->db->prepare("UPDATE phone_outbox SET error=? WHERE partner_id=? AND channel='sms' AND status='queued' AND via='' AND id>=?")
+                    $this->db->prepare("UPDATE phone_outbox SET error=? WHERE partner_id=? AND channel='sms' AND status='queued' AND via='' AND source<>'center' AND id>=?")
                         ->execute(['VetZimo SMS kredisi bekleniyor: kredi yüklenince gönderilir.', $partner, $row['id']]);
                     continue;
                 }
@@ -220,6 +242,25 @@ final class PhoneGateway
         }
         if ($moved) SmsProvider::kick($this->db);
         return $moved;
+    }
+
+    /**
+     * Gönderimden hemen önce son kontrol: aynı alıcıya aynı metin son 24 saatte (telefondan ya da VetZimo'dan) gönderildiyse,
+     * gönderiliyorsa ya da sonucu belirsizse bu kayıt gönderilmez, "zaten gönderildi" diye kapanır (kredisi iade edilir).
+     * Yol değişiminde taşınan mesajın iki kez gitmesini önler.
+     */
+    public function duplicateOf(array $row): int
+    {
+        if ($row['source'] === 'test' || $row['channel'] === 'app' || str_starts_with((string)$row['source_ref'], 'test:')) return 0;
+        $q = $this->db->prepare("SELECT id FROM phone_outbox WHERE partner_id=? AND channel=? AND phone=? AND body=? AND id<>? AND created_at>?
+            AND status IN ('claimed','sent','unknown') LIMIT 1");
+        $q->execute([$row['partner_id'], $row['channel'], $row['phone'], $row['body'], $row['id'], (int)$row['created_at'] - 86400]);
+        return (int)$q->fetchColumn();
+    }
+
+    public function closeDuplicate(array $row, int $dup, int $now): void
+    {
+        $this->finish($row, 'cancelled', 'Aynı mesaj bu kişiye zaten gönderildi (#'.$dup.'); tekrar gönderilmedi.', $now);
     }
 
     /** Sohbette telefon kanalı (SMS: Android ajanı, WhatsApp: bilgisayardaki WhatsApp Web). */
@@ -282,7 +323,7 @@ final class PhoneGateway
             $via = $this->smsVia($partner);
         }
         $units = 0; $charge = '';
-        if ($via === 'netgsm' && $partner !== SmsProvider::CENTER_PARTNER) {
+        if ($via === 'netgsm' && $partner !== SmsProvider::CENTER_PARTNER && $source !== 'center') {
             // VetZimo SMS: her parça satın alınan SMS kredisinden düşer (kuyruğa alınırken ayrılır, gönderilemezse iade edilir).
             $units = SmsProvider::plan($this->settings($partner)['smsAscii'] ? self::gsm($body) : $body)['segments'];
             $charge = 'nsms:'.$source.':'.mb_substr($ref, 0, 150);
@@ -514,7 +555,9 @@ final class PhoneGateway
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $u = $this->db->prepare("UPDATE phone_outbox SET status='claimed',device_id=?,claimed_at=? WHERE id=? AND status='queued'");
             $u->execute([$device, $now, $row['id']]);
-            if ($u->rowCount() === 1) $jobs[] = ['id' => (int)$row['id'], 'phone' => $row['phone'], 'body' => $row['body']];
+            if ($u->rowCount() !== 1) continue;
+            if ($dup = $this->duplicateOf($row)) { $this->closeDuplicate($row, $dup, $now); continue; }
+            $jobs[] = ['id' => (int)$row['id'], 'phone' => $row['phone'], 'body' => $row['body']];
         }
         return $jobs;
     }
@@ -790,6 +833,8 @@ final class PhoneGateway
         self::guard($actor);
         $partner = $actor['partner_id'];
         $this->sweep($partner, $now);
+        // Gönderici değiştiyse (VetZimo ↔ telefon) bekleyenler zamanlanmış görevi beklemeden yeni yola geçer.
+        try { $this->healQueue($partner, $now); } catch (\Throwable $e) { error_log('VetZimo sms heal: '.get_class($e)); }
         $rows = $this->withDiag(function () use ($partner) {
             $dev = $this->db->prepare('SELECT id,name,version,battery,info,last_error,created_at,last_seen,diag,token_hash IS NOT NULL AS paired FROM phone_device WHERE partner_id=? AND revoked_at IS NULL AND token_hash IS NOT NULL ORDER BY created_at');
             $dev->execute([$partner]);

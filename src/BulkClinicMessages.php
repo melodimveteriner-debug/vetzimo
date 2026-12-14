@@ -32,8 +32,9 @@ final class BulkClinicMessages
             WHERE partner_id=? AND channel=? AND units>0".$scope.' ORDER BY created_at DESC,id DESC LIMIT 200');
         $q->execute($params);
         $items=$via==='vetzimo'?[]:$q->fetchAll(PDO::FETCH_ASSOC);
-        // Telefon hattından giden tekil mesajlar (hatırlatma, davet, gelen kutusu yanıtı, deneme) şubeye bağlı değildir; bayi yöneticisi görür.
-        if ($actor['role']==='dealer') {
+        // Telefon hattından / VetZimo SMS'ten giden tekil mesajlar (hatırlatma, davet, gelen kutusu yanıtı, deneme) şubeye bağlı değildir;
+        // Telefon Bağlantısı gönderim kuyruğunu görebilen herkes (bayi yöneticisi, müşteri yetkili şube/personel) geçmişte de aynı kayıtları görür.
+        if ($actor['role']==='dealer' || (in_array($actor['role'],['branch','staff'],true) && ClinicAccess::allowed($actor,'clients',false))) {
             $items=[...$items,...(new PhoneGateway($this->db))->history($actor['partner_id'],$channel,200,$via)];
             usort($items,static fn($a,$b)=>strcmp($b['created_at'],$a['created_at']));
         }

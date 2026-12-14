@@ -421,16 +421,29 @@ final class SmsProvider
      */
     public function heal(int $now, int $maxPartners = 500): int
     {
-        if (!$this->ready()) return 0;
         self::schema($this->db);
+        $ready = $this->ready();
         try {
-            $waiting = $this->db->query("SELECT DISTINCT partner_id FROM phone_outbox WHERE via='' AND status='queued' AND channel='sms' LIMIT 20000")->fetchAll(PDO::FETCH_COLUMN);
-            if (!$waiting) return 0;
-            // VetZimo yolunda olabilecekler: SMS kredisi olanlar ya da VetZimo'yu açıkça seçenler (kesin karar smsVia ile).
-            $credit = $this->db->query("SELECT partner_id FROM clinic_addon_ledger WHERE kind='".AddonPackages::VSMS."' GROUP BY partner_id HAVING SUM(delta)>0")->fetchAll(PDO::FETCH_COLUMN);
-            $chosen = $this->db->query("SELECT partner_id FROM phone_gateway WHERE settings LIKE '%\"smsViaSet\":true%' AND settings LIKE '%\"smsVia\":\"vetzimo\"%'")->fetchAll(PDO::FETCH_COLUMN);
+            // VetZimo SMS'te bekleyip yolu telefona dönen bayiler: telefon hattını açıkça seçenler ya da hizmet kapandıysa hepsi.
+            $back = $this->db->query("SELECT DISTINCT partner_id FROM phone_outbox WHERE via='netgsm' AND status='queued' AND channel='sms' AND partner_id<>'".self::CENTER_PARTNER."' LIMIT 20000")->fetchAll(PDO::FETCH_COLUMN);
+            if ($ready && $back) {
+                $phone = $this->db->query("SELECT partner_id FROM phone_gateway WHERE settings LIKE '%\"smsViaSet\":true%' AND settings NOT LIKE '%\"smsVia\":\"vetzimo\"%'")->fetchAll(PDO::FETCH_COLUMN);
+                $back = array_values(array_intersect($back, $phone));
+            }
+            $waiting = [];
+            if ($ready) {
+                // Telefonda bekleyip yolu VetZimo olan bayiler: SMS kredisi olanlar ya da VetZimo'yu açıkça seçenler (kesin karar smsVia ile).
+                $waiting = $this->db->query("SELECT DISTINCT partner_id FROM phone_outbox WHERE via='' AND status='queued' AND channel='sms' LIMIT 20000")->fetchAll(PDO::FETCH_COLUMN);
+                if ($waiting) {
+                    $credit = $this->db->query("SELECT partner_id FROM clinic_addon_ledger WHERE kind='".AddonPackages::VSMS."' GROUP BY partner_id HAVING SUM(delta)>0")->fetchAll(PDO::FETCH_COLUMN);
+                    $chosen = $this->db->query("SELECT partner_id FROM phone_gateway WHERE settings LIKE '%\"smsViaSet\":true%' AND settings LIKE '%\"smsVia\":\"vetzimo\"%'")->fetchAll(PDO::FETCH_COLUMN);
+                    // Merkez mesajı bekleyen hat bayileri de (kredi gerekmez).
+                    $center = $this->db->query("SELECT DISTINCT partner_id FROM phone_outbox WHERE via='' AND status='queued' AND channel='sms' AND source='center' LIMIT 1000")->fetchAll(PDO::FETCH_COLUMN);
+                    $waiting = array_values(array_intersect($waiting, array_unique(array_merge($credit, $chosen, $center))));
+                }
+            }
         } catch (\PDOException) { return 0; }
-        $candidates = array_values(array_intersect($waiting, array_unique(array_merge($credit, $chosen))));
+        $candidates = array_values(array_unique(array_merge($back, $waiting)));
         shuffle($candidates);
         $gw = new PhoneGateway($this->db); $moved = 0;
         foreach (array_slice($candidates, 0, $maxPartners) as $partner) {
@@ -478,8 +491,11 @@ final class SmsProvider
                 $b->execute([$p, $now]);
                 array_push($rows, ...$b->fetchAll(PDO::FETCH_ASSOC));
             }
+            $ready = $this->ready();
             foreach ($rows as $row) {
                 if ($sent >= $limit) break;
+                // VetZimo SMS hizmeti kapalıyken mesaj başarısız sayılmaz: sırada kalır (telefon bağlıysa heal() telefona taşır).
+                if ($row['via'] === 'netgsm' && !$ready) continue;
                 if ($row['expires_at'] !== null && (int)$row['expires_at'] <= $now) { $gw->complete($row, 'expired', 'Zamanında gönderilemedi.', $now); continue; }
                 if ((int)$row['priority'] > 0 && $row['partner_id'] !== self::CENTER_PARTNER) {
                     // Hatırlatma ve toplu mesajlar telefon hattıyla aynı kurallara uyar: günlük gönderim penceresi ve günde en fazla SMS.
@@ -499,6 +515,8 @@ final class SmsProvider
                 $u = $this->db->prepare("UPDATE phone_outbox SET status='claimed',device_id=?,claimed_at=? WHERE id=? AND status='queued'");
                 $u->execute([$row['via'], $now, $row['id']]);
                 if ($u->rowCount() !== 1) continue;
+                // Yol değişiminde taşınan mesaj iki kez gitmesin: aynı alıcıya aynı metin zaten gittiyse/gidiyorsa kapatılır.
+                if ($row['partner_id'] !== self::CENTER_PARTNER && ($dup = $gw->duplicateOf($row))) { $gw->closeDuplicate($row, $dup, $now); continue; }
                 if ((int)$row['priority'] > 0 && $row['via'] === 'netgsm' && isset($today[$row['partner_id']])) $today[$row['partner_id']]++;
                 $text = $row['body'];
                 if ($row['via'] === 'netgsm' && $row['partner_id'] !== self::CENTER_PARTNER) {

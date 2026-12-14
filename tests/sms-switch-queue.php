@@ -4,8 +4,9 @@ declare(strict_types=1);
 // geçişten sonra Netgsm'den gider; kredi yetmediğinde hatırlatma kalıcı "reddedildi" olmaz, kredi gelince gider.
 // Kapsam: hediye/satın alınan kredi gelince otomatik yol değişimi (ayar kaydedilmeden), açık seçim, kredi yetmezliği,
 // süresi dolan kayıt, telefon hattının bozulmaması, bayi izolasyonu ve çoklu süreçle eşzamanlı onarım + gönderim
-// (çift kredi düşümü ve çift gönderim olmaz).
-use VetNet\Cpanel\{Database,Installer,DealerLogin,SessionRepository,DealerWorkspace,ClinicApi,IdentityApi,PhoneGateway,OmniInbox,AppointmentReminders,Commerce,SmsProvider,AddonPackages};
+// (çift kredi düşümü ve çift gönderim olmaz). Ters yön: telefon hattı seçilince ya da VetZimo SMS kapanınca VetZimo'da bekleyenler
+// telefona döner (kredi iade). Aynı kişiye aynı mesaj ikinci kez gitmez (iki yolda da). Kuyruk = gönderim geçmişi (personel dahil).
+use VetNet\Cpanel\{Database,Installer,DealerLogin,SessionRepository,DealerWorkspace,ClinicApi,IdentityApi,PhoneGateway,OmniInbox,AppointmentReminders,Commerce,SmsProvider,AddonPackages,BulkClinicMessages};
 require __DIR__.'/bootstrap.php';
 function ok(bool $value,string $message): void { if(!$value) throw new RuntimeException($message); }
 $key=base64_encode(str_repeat('k',32));
@@ -146,4 +147,70 @@ $parTexts=array_filter($texts,fn($t)=>str_starts_with($t,'Toplu bekleyen'));
 ok(count($parTexts)===30 && count(array_unique($parTexts))===30,'Çift gönderim veya eksik: '.count($parTexts));
 ok($credit()===100-30,'Çoklu süreçte kredi yanlış düştü: '.$credit());
 ok($row($oid)['via']==='' && $row($oid)['status']==='queued','Çoklu süreçte başka bayinin kuyruğu değişti');
+// ── 9) Tekrar gönderim engeli: aynı kişiye aynı metin zaten gittiyse (VetZimo veya telefon) ikinci kayıt gönderilmez, kredi iade
+$creditBefore=$credit();
+$db->prepare("INSERT INTO phone_outbox (partner_id,channel,phone,body,source,source_ref,priority,created_at,via,status,done_at) VALUES (?,'sms','+905327770011','Aşı hatırlatması: Pamuk','reminder','dup:a',1,?,'','sent',?)")->execute([$partner,$now-600,$now-500]);
+// Kuyruğa alırken zaten engellenir:
+ok($gw->enqueue($partner,'sms','+905327770011','Aşı hatırlatması: Pamuk','reminder','dup:x',1,$now)===(int)$db->query("SELECT id FROM phone_outbox WHERE source_ref='dup:a'")->fetchColumn(),'Kuyruğa alırken kopya engellenmedi');
+// Eşzamanlı/yol değişimi sırasında oluşmuş kopya (eski kayıt) gönderim anında yakalanır:
+$addon->consumeUnits($partner,'vsms',1,'nsms:reminder:dup:b',$now);
+$db->prepare("INSERT INTO phone_outbox (partner_id,channel,phone,body,source,source_ref,priority,created_at,via,units,charge) VALUES (?,'sms','+905327770011','Aşı hatırlatması: Pamuk','reminder','dup:b',1,?,'netgsm',1,'nsms:reminder:dup:b')")->execute([$partner,$now]);
+$dupA=(int)$db->lastInsertId();
+ok($credit()===$creditBefore-1,'Kopya kaydın kredisi ayrılmadı');
+$sentNow=count($state()['sent']);
+$sp->dispatch($now,50);
+ok($row($dupA)['status']==='cancelled' && count($state()['sent'])===$sentNow,'Aynı kişiye aynı mesaj ikinci kez gönderildi (VetZimo)');
+ok($credit()===$creditBefore,'Gönderilmeyen kopyanın kredisi iade edilmedi: '.$credit());
+// farklı kişi / farklı metin engellenmez
+$diff=$gw->enqueue($partner,'sms','+905327770012','Aşı hatırlatması: Pamuk','reminder','dup:c',1,$now);
+$sp->dispatch($now,50); ok($row($diff)['status']==='sent','Farklı kişiye giden mesaj engellendi');
+
+// ── 10) Telefon hattı açıkça seçilir: VetZimo'da bekleyenler telefona döner, kredileri iade edilir; telefon onları gönderir
+$addon->add($partner,'vsms',50-$credit(),'Paket','grant:paket4',$now);
+$closed=['sendStart'=>sprintf('%02d:00',($hourNow+12)%24),'sendHours'=>1];
+$gw->saveSettings($actor,(object)(['sms'=>true,'smsVia'=>'vetzimo','smsPerDay'=>200,'smsInterval'=>60,'smsAscii'=>false]+$closed),$now);
+$q1=$gw->enqueue($partner,'sms','+905327770021','Pencere kapalı 1','reminder','back:1',1,$now);
+$q2=$gw->enqueue($partner,'sms','+905327770022','Pencere kapalı 2','reminder','back:2',1,$now);
+$sp->dispatch($now,50);
+ok($row($q1)['status']==='queued' && $row($q1)['via']==='netgsm' && $credit()===48,'Pencere dışı mesaj VetZimo kuyruğunda beklemedi');
+$gw->saveSettings($actor,(object)(['sms'=>true,'smsVia'=>'phone','smsPerDay'=>200,'smsInterval'=>60,'smsAscii'=>false]+$open),$now);
+ok($row($q1)['via']==='' && $row($q2)['via']==='' && $row($q1)['charge']==='' && $credit()===50,'Telefon hattına dönüşte bekleyenler taşınmadı / kredi iade edilmedi: '.$credit());
+$sp->heal($now); $sp->dispatch($now,50); ok($credit()===50 && $row($q1)['via']==='','Telefona dönen mesaj geri VetZimo\'ya taşındı');
+// aynı metin telefonda da ikinci kez gitmez
+$db->prepare("INSERT INTO phone_outbox (partner_id,channel,phone,body,source,source_ref,priority,created_at,via,status,done_at) VALUES (?,'sms','+905327770022','Pencere kapalı 2','manual','note:before',1,?,'netgsm','sent',?)")->execute([$partner,$now-300,$now-200]);
+$ids=[];
+for($t=0;$t<5;$t++){ // telefon aralıklı iş alır (smsInterval): birkaç eşitleme
+  $jobs=$gw->sync($device,(object)['version'=>'1.6.0'],$now+10+$t*70,$inbox)['jobs'];
+  $got=array_map(fn($j)=>(int)$j['id'],$jobs); $ids=[...$ids,...$got];
+  if($got) $gw->sync($device,(object)['version'=>'1.6.0','results'=>array_map(fn($i)=>(object)['id'=>$i,'status'=>'sent'],$got)],$now+11+$t*70,$inbox);
+}
+ok(in_array($q1,$ids,true) && !in_array($q2,$ids,true),'Telefon kopya mesajı aldı veya asıl mesajı almadı: '.json_encode($ids));
+ok($row($q2)['status']==='cancelled','Telefondaki kopya kapatılmadı: '.$row($q2)['status']);
+ok($row($q1)['status']==='sent','Telefona dönen mesaj gönderilmedi');
+
+// ── 11) VetZimo SMS hizmeti kapanır: telefon eşleşmiş klinikte bekleyenler telefona döner, kredi iade; açılınca kuyruk bozulmaz
+$gw->saveSettings($actor,(object)(['sms'=>true,'smsVia'=>'vetzimo','smsPerDay'=>200,'smsInterval'=>60,'smsAscii'=>false]+$closed),$now);
+$q3=$gw->enqueue($partner,'sms','+905327770031','Hizmet kapanınca','reminder','off:1',1,$now);
+ok($row($q3)['via']==='netgsm' && $credit()===49,'VetZimo kuyruğuna girmedi');
+$sp->save((object)['enabled'=>false,'apiKey'=>'test-api-key-0000000000000001','sender'=>'VETZIMO','iys'=>'NONE']);
+ok(!$sp->ready(),'Hizmet kapanmadı');
+$sentNow=count($state()['sent']);
+$sp->dispatch($now,50); ok($row($q3)['status']==='queued','Hizmet kapalıyken mesaj başarısız sayıldı');
+$sp->heal($now);
+ok($row($q3)['via']==='' && $row($q3)['status']==='queued' && $credit()===50,'Hizmet kapanınca mesaj telefona dönmedi');
+ok(count($state()['sent'])===$sentNow,'Hizmet kapalıyken Netgsm\'e gönderildi');
+$sp->save((object)['enabled'=>true,'apiKey'=>'test-api-key-0000000000000001','sender'=>'VETZIMO','iys'=>'NONE']);
+
+// ── 12) Merkez mesajı (demo kodu vb.) hat bayisinin VetZimo kuyruğunda kliniğe kredi düşürmez
+$creditBefore=$credit();
+$c=$gw->enqueue($partner,'sms','+905327770041','Merkez bilgilendirme','center','center:test1',0,$now);
+ok($row($c)['via']==='netgsm' && $row($c)['charge']==='' && $credit()===$creditBefore,'Merkez mesajı kliniğin kredisinden düştü');
+
+// ── 13) Kuyruk = geçmiş: Telefon Bağlantısı kuyruğunu gören şube yöneticisi/personel aynı kayıtları Gönderim geçmişinde de görür
+$bulk=new BulkClinicMessages($db,[]);
+$staff=array_replace($actor,['role'=>'staff','branch_id'=>'merkez','modules'=>json_encode(['clients'=>'write','messages'=>'read','smsHistory'=>'read'])]);
+$queue=array_column($gw->status($staff,$now)['outbox'] ?? [],'id');
+$hist=array_map(fn($i)=>(int)substr((string)$i['id'],2),array_filter($bulk->history($staff,'sms')['items'],fn($i)=>str_starts_with((string)$i['id'],'gw')));
+ok($queue!==[] && !array_diff(array_map('intval',$queue),$hist),'Kuyrukta görünen mesaj personelin gönderim geçmişinde yok: '.json_encode(array_values(array_diff(array_map('intval',$queue),$hist))));
+ok(in_array($q3,$hist,true),'Bekleyen mesaj geçmişte görünmüyor');
 echo "sms-switch-queue: tamam\n";
