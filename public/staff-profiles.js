@@ -13,6 +13,13 @@ const CSS = `
 .sp-tabs button[aria-selected=true]{background:var(--accent,#6a3df0);color:#fff;border-color:transparent}
 .sp-scope button{padding:6px 13px;font-size:.88rem}.sp-scope button[aria-selected=true]{background:color-mix(in srgb,var(--accent,#6a3df0) 14%,var(--paper,#fff));color:var(--accent,#6a3df0);border-color:var(--accent,#6a3df0)}
 .sp-note{border-radius:14px;padding:12px 14px;background:color-mix(in srgb,var(--accent,#6a3df0) 9%,var(--paper,#fff));border:1px solid color-mix(in srgb,var(--accent,#6a3df0) 22%,transparent)}
+.sp-pend{display:inline-block;white-space:nowrap;padding:2px 9px;border-radius:999px;font-size:.82rem;font-weight:600;color:#92400e;background:color-mix(in srgb,#f59e0b 18%,var(--paper,#fff))}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .sp-pend{color:#fcd34d;background:#3a2c10}}
+.sp-um-list{display:grid;gap:10px}
+.sp-um-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(160px,240px) auto;gap:10px;align-items:center;padding:10px 12px;border-radius:14px;border:1px dashed color-mix(in srgb,var(--accent,#6a3df0) 35%,transparent)}
+.sp-um-info{display:grid;gap:2px;min-width:0}.sp-um-info strong{overflow-wrap:anywhere}.sp-um-info small{opacity:.75}
+.sp-um-row select{width:100%;min-height:40px;border-radius:10px;padding:6px 10px;font:inherit;border:1px solid color-mix(in srgb,var(--accent,#6a3df0) 25%,transparent);background:var(--paper,#fff);color:inherit}
+@media (max-width:640px){.sp-um-row{grid-template-columns:1fr}}
 .sp-note.warn{background:color-mix(in srgb,#f59e0b 12%,var(--paper,#fff));border-color:color-mix(in srgb,#f59e0b 40%,transparent)}
 .sp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}
 .sp-card{display:grid;gap:10px;align-content:start;padding:16px;border-radius:18px;background:var(--paper,#fff);box-shadow:0 10px 26px rgba(30,20,70,.08);border:1px solid color-mix(in srgb,var(--accent,#6a3df0) 12%,transparent);min-width:0;transition:transform .18s,box-shadow .18s}
@@ -271,7 +278,7 @@ export function mountStaffProfiles(root, { api, tr, toast, money, readonly = fal
     for (const [l, , n] of cols) { const th = h("th", n ? "n" : "", l); th.scope = "col"; tr.append(th); }
     const thead = h("thead"); thead.append(tr); t.append(thead);
     const tb = h("tbody");
-    for (const r of rows) { const row = h("tr"); for (const [, f, n] of cols) row.append(h("td", n ? "n" : "", f(r))); tb.append(row); }
+    for (const r of rows) { const row = h("tr"); for (const [, f, n] of cols) { const v = f(r), td = h("td", n ? "n" : "", v instanceof Node ? "" : v); if (v instanceof Node) td.append(v); row.append(td); } tb.append(row); }
     t.append(tb); w.append(t); return w;
   }
   const SCOPE = { all: "Puan tüm şubelerin genel sıralamasından verilir.", branch: "Puan her şubenin kendi sıralamasından verilir.", both: "Puan hem genel sıralamadan hem şube sıralamasından verilir." };
@@ -303,11 +310,20 @@ export function mountStaffProfiles(root, { api, tr, toast, money, readonly = fal
       ...(split ? [[T("Genel puan"), r => r.pointsAll ?? 0, 1], [T("Şube puanı"), r => r.pointsBranch ?? 0, 1]] : []),
       [byBranch ? T("Şube puanı") : T("Puan"), r => r.points, 1]];
     const money = mgr ? [[T("Satış"), r => r.sales ?? 0, 1], [T("Ciro"), r => fmt(r.revenue), 1], [T("Kâr"), r => fmt(r.profit), 1]] : [];
+    // Bu ay yapılıp henüz tahsil edilmeyen satışlar: sıralamaya ve puana girmez, tahsil edildiği ay sayılır.
+    const pendCol = [[T("Tahsil edilmedi"), r => {
+      const n = r.pendingCount || 0; if (!n) return "—";
+      const el = h("span", "sp-pend", n + " " + T("satış") + (mgr && r.pending ? " · " + fmt(r.pending) : ""));
+      el.title = T("Bu satışlar tahsil edilmediği için sıralamaya ve puana sayılmadı; tahsil edildiği ay sayılır."); return el;
+    }, 1]];
     const where = byBranch ? " · " + groups.get(boardView) : (groups.size ? " · " + T("Tüm şubeler") : "");
     const p1 = h("div", "sp-panel"); p1.append(h("h3", "", T("Bu ayın canlı sıralaması (ay sonunda kesinleşir)") + where));
     if (mgr) p1.append(h("p", "sp-bio", T("Ciro ve kâr tahsilat esasıdır: yalnız tahsil edilen para, alındığı ayda sayılır.")));
-    p1.append(live.length ? table(live, [...cols, ...money]) : h("p", "sp-bio", T("Bu ay henüz satış yok.")));
+    const pendTotal = live.reduce((a, r) => a + (r.pendingCount || 0), 0);
+    if (pendTotal) p1.append(h("p", "sp-note warn", "⏳ " + T("Tahsil edilmeyen {n} satış sıralamaya ve puana sayılmadı. Tahsilat alındığında o ayın puanına eklenir.").replace("{n}", pendTotal)));
+    p1.append(live.length ? table(live, [...cols, ...money, ...pendCol]) : h("p", "sp-bio", T("Bu ay henüz satış yok.")));
     wrap.append(p1);
+    if (mgr && !byBranch && (b.unmatched || []).length) wrap.append(unmatchedPanel(b.unmatched));
     const p2 = h("div", "sp-panel"); p2.append(h("h3", "", monthName(b.last.period) + " · " + T("kesinleşen puanlar") + where));
     p2.append(lastRows.length ? table(lastRows, [...cols, ...(mgr ? [...money, ...(byBranch ? [] : [[T("Ekstra kazanç"), r => fmt(r.bonus), 1]])] : [])])
       : h("p", "sp-bio", b.last.closedAt ? T("Bu ay puan alan olmadı.") : T("Ay kapanışı bekleniyor.")));
@@ -318,6 +334,30 @@ export function mountStaffProfiles(root, { api, tr, toast, money, readonly = fal
     if (data.rules.gifts.length) p3.append(h("p", "sp-bio", "🎁 " + data.rules.gifts.map(g => g.points + " " + T("puan") + ": " + g.gift).join(" · ")));
     wrap.append(p3);
     return wrap;
+  }
+
+  // Satışta farklı yazılmış personel adları (ör. "Dr. Merve", "merve yücel (Merkez)") hiçbir üyeyle eşleşmezse sıralamaya giremez;
+  // yönetici bu adı bir ekip üyesine bağlar, sonraki tüm hesaplarda o üyeye sayılır.
+  function unmatchedPanel(rows) {
+    const p = h("div", "sp-panel sp-unmatched");
+    p.append(h("h3", "", "🔗 " + T("Eşleşmeyen satış adları")),
+      h("p", "sp-bio", T("Bu adlarla yapılan satışlar hiçbir ekip üyesine bağlı olmadığı için sıralamaya girmedi. Adı doğru kişiye bağlayın; geçmiş ve gelecek satışlar o kişiye sayılır.")));
+    const list = h("div", "sp-um-list");
+    for (const r of rows) {
+      const row = h("div", "sp-um-row"), info = h("div", "sp-um-info");
+      info.append(h("strong", "", r.name), h("small", "", [r.sales ? r.sales + " " + T("satış") + " · " + fmt(r.revenue) : "", r.pendingCount ? r.pendingCount + " " + T("tahsil edilmedi") : ""].filter(Boolean).join(" · ")));
+      const sel = h("select"); sel.setAttribute("aria-label", T("Ekip üyesi seçin"));
+      sel.append(new Option(T("Ekip üyesi seçin"), ""));
+      for (const m of data.members) sel.append(new Option(m.memberName || m.name, m.account));
+      const go = btn(T("Bağla"), async () => {
+        if (!sel.value) { say(T("Ekip üyesi seçin")); return; }
+        go.disabled = true;
+        if (await call("/alias", { name: r.name, account: sel.value })) { say(T("Ad eşleştirildi.")); render(); } else go.disabled = false;
+      }, "button primary");
+      if (r.name === "Belirtilmemiş") { sel.disabled = true; go.disabled = true; info.append(h("small", "", T("Satışta personel seçilmemiş; satış kaydından personel seçin."))); }
+      row.append(info, sel, go); list.append(row);
+    }
+    p.append(list); return p;
   }
 
   function rules() {

@@ -1760,3 +1760,12 @@ input[data-dup]{border-color:#b3261e!important;box-shadow:0 0 0 3px rgba(179,38,
 .vz-pk-bio{margin:10px 0 0;color:var(--ink);line-height:1.45}
 @media (max-width:420px){.vz-pk-acts{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .vz-peek{box-shadow:0 18px 48px rgba(0,0,0,.55)}:root:not([data-theme=light]) .vz-pk-flag.red{background:#3a1820;color:#ffb3c1}:root:not([data-theme=light]) .vz-pk-flag.amber,:root:not([data-theme=light]) .vz-pk-act.is-armed{background:#3a2c10;color:#ffd58a;border-color:#7a5a1a}:root:not([data-theme=light]) .vz-pk-bal.is-debt{color:#ff8fa3}:root:not([data-theme=light]) .vz-pk-bal.is-ok{color:#6ee7a8}}
+
+/* Personel kartı: tahsil edilmeyen satışlar */
+.vz-pk-stats .is-pend{border-color:#f2c46d;background:#fff7e6}.vz-pk-stats .is-pend strong{color:#a15c00}
+.vz-pk-pendnote{display:flex;gap:6px;align-items:flex-start;margin:10px 0 0;padding:8px 10px;border-radius:10px;background:#fff7e6;color:#7a4a00;font-size:.82rem;line-height:1.4}
+.vz-pk-pendnote svg{flex:0 0 auto;margin-top:2px}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .vz-pk-stats .is-pend,:root:not([data-theme=light]) .vz-pk-pendnote{background:#3a2c10;border-color:#7a5a1a;color:#ffd58a}:root:not([data-theme=light]) .vz-pk-stats .is-pend strong{color:#ffd58a}}
+.cr-pend{display:block;margin-top:4px;font-size:.74rem;font-weight:600;color:#9a5b00;white-space:normal}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .cr-pend{color:#f5c26b}}
+:root[data-theme=dark] .cr-pend{color:#f5c26b}

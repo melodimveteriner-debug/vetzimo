@@ -495,6 +495,7 @@ final class IdentityApi
         $this->sensitive($actor,$scope,$now);
         if(!is_string($input->membershipId ?? null)) throw new RuntimeException('Üyelik seçin.',422);
         if ($action==='edit') (new StaffMail($this->db))->ensure(); // tablo oluşturma işlem dışında yapılmalı
+        if ($action==='delete' || $action==='revoke') StaffProfiles::ensure($this->db); // ekip tabloları da işlem dışında hazırlanır
         $this->db->beginTransaction();
         try {
             $this->lockPartner($actor['partner_id']);
@@ -509,9 +510,12 @@ final class IdentityApi
                 }
                 $this->db->prepare('DELETE FROM identity_session WHERE membership_id=?')->execute([$member['id']]);
                 $this->db->prepare('DELETE FROM identity_membership WHERE id=?')->execute([$member['id']]);
+                // Silinen personelin ekip profili, fotoğrafı, puan geçmişi ve kart önbelleği de kalkar (başka şube üyeliği yoksa).
+                if ($member['role']!=='customer') \VetNet\Cpanel\StaffProfiles::purgeAccount($this->db,(string)$actor['partner_id'],(string)$member['account_id'],(string)$member['name']);
             } elseif ($action==='revoke') {
                 // İşten çıkış: üyelik kapatılır ve bu üyeliğin tüm cihazlardaki oturumları anında sonlandırılır.
                 $this->db->prepare("UPDATE identity_membership SET status='revoked' WHERE id=?")->execute([$member['id']]);
+                if ($member['role']!=='customer') { $this->db->prepare('DELETE FROM staff_card_cache WHERE partner_id=?')->execute([$actor['partner_id']]); }
                 $this->db->prepare('DELETE FROM identity_session WHERE membership_id=?')->execute([$member['id']]);
             } elseif ($action==='edit') {
                 $name=is_string($input->name??null)?trim($input->name):'';

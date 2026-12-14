@@ -10,6 +10,10 @@ function el(tag, text = "", props = {}) {
 }
 const num = v => { const n = Number(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? n : 0; };
 const pad = n => String(n).padStart(2, "0");
+// Personel adını sadeleştirir (sunucudaki StaffProfiles::norm ile aynı): "Dr. AYŞE Yılmaz (Merkez)" → "ayşe yılmaz".
+export const staffKey = name => String(name || "").trim().replace(/İ/g, "i").replace(/I/g, "ı").replace(/\u0307/g, "").toLocaleLowerCase("tr")
+  .replace(/\s*\([^)]*\)\s*$/u, "").replace(/[.,]/g, " ").replace(/\s+/g, " ").trim()
+  .replace(/^(?:(?:prof|doç|doc|dr|uzm|vet|hek|vhkr|vhk|veteriner hekim|hekim|teknisyen|sağlık teknikeri)\s+)+/u, "").trim();
 const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
 export function parseRules(text) {
@@ -36,15 +40,24 @@ export function mountCommissionReport(root, api) {
     const collected = api.collectedBySale();
     const staff = new Map();
     const skip = new Set(rules.exclude || []);
+    // Ekip: etkin + davet edilmiş personel satışı olmasa da 0 ile listelenir; ad yazım farkları tek kişide toplanır;
+    // devre dışı bırakılmış ya da silinmiş personel raporda görünmez.
+    const team = api.team ? api.team() : {names: [], invited: [], hidden: []};
+    const canon = new Map();
+    for (const n of [...team.names, ...team.invited]) { const k = staffKey(n); if (k && !canon.has(k)) canon.set(k, n.trim()); }
+    const hidden = new Set(team.hidden.filter(k => !canon.has(k)));
     for (const sale of api.sales()) {
       const date = String(sale.date || "");
       if (date < from || date > to) continue;
       if (state.site && (api.saleSite ? api.saleSite(sale) : "") !== state.site) continue;
       const amount = Math.round(num(sale.amount) * 100);
       if (amount <= 0) continue;
-      const assigned = (sale.clinician || "").trim();
+      const raw = (sale.clinician || "").trim();
+      const key = staffKey(raw);
+      if (raw && hidden.has(key)) continue; // devre dışı / silinmiş personel
+      const assigned = raw ? canon.get(key) || raw : "";
       const name = assigned || tr("Atanmamış");
-      if (assigned && skip.has(assigned)) continue; // Prime dahil edilmeyen personel raporda yer almaz.
+      if (assigned && (skip.has(assigned) || skip.has(raw))) continue; // Prime dahil edilmeyen personel raporda yer almaz.
       const lines = api.lines(sale);
       const gross = lines.map(l => Math.max(0, num(l.price) * (num(l.quantity) || 1) - num(l.discountAmount)));
       const sum = gross.reduce((a, b) => a + b, 0);
@@ -56,19 +69,25 @@ export function mountCommissionReport(root, api) {
         if (isService) service += share; else product += share;
       });
       if (!lines.length) service = amount;
-      let ratio = 1;
-      if (rules.basis === "collected") ratio = Math.min(1, Math.max(0, (Math.round(num(sale.paid) * 100) + (collected.get(sale.id) || 0)) / amount));
-      const row = staff.get(name) || {name, count: 0, service: 0, product: 0, total: 0, commission: 0, sales: []};
-      const rate = rules.staff[name] || {};
+      const paidRatio = Math.min(1, Math.max(0, (Math.round(num(sale.paid) * 100) + (collected.get(sale.id) || 0)) / amount));
+      const ratio = rules.basis === "collected" ? paidRatio : 1;
+      const row = staff.get(name) || {name, count: 0, service: 0, product: 0, total: 0, commission: 0, sales: [], pend: 0, pendAmount: 0};
+      const rate = rules.staff[name] || rules.staff[raw] || {};
       const sr = rate.service !== undefined && rate.service !== "" ? num(rate.service) : rules.service;
       const pr = rate.product !== undefined && rate.product !== "" ? num(rate.product) : rules.product;
       const c = assigned ? (service * ratio * sr + product * ratio * pr) / 100 : 0; // Personeli girilmemiş satışa prim yazılmaz.
+      if (paidRatio < 1) { row.pend++; row.pendAmount += amount * (1 - paidRatio); }
       row.count++; row.service += service * ratio; row.product += product * ratio; row.total += amount * ratio; row.commission += c;
       row.sales.push({id: sale.id, date, client: api.clientName(sale.client), detail: sale.detail || lines.map(l => l.name).filter(Boolean).join(", "), amount: amount * ratio, commission: c});
       row.sr = sr; row.pr = pr;
       staff.set(name, row);
     }
-    return [...staff.values()].sort((a, b) => b.commission - a.commission || b.total - a.total);
+    if (!state.site) for (const n of canon.values()) if (!staff.has(n) && !skip.has(n)) {
+      const rate = rules.staff[n] || {};
+      staff.set(n, {name: n, count: 0, service: 0, product: 0, total: 0, commission: 0, sales: [], pend: 0, pendAmount: 0,
+        sr: rate.service !== undefined && rate.service !== "" ? num(rate.service) : rules.service, pr: rate.product !== undefined && rate.product !== "" ? num(rate.product) : rules.product});
+    }
+    return [...staff.values()].sort((a, b) => b.commission - a.commission || b.total - a.total || a.name.localeCompare(b.name, "tr"));
   }
 
   function exportRows(rows) {
@@ -192,6 +211,7 @@ export function mountCommissionReport(root, api) {
         b.addEventListener("click", () => { state.open = state.open === r.name ? null : r.name; draw(); });
         const bar = el("i", "", {className: "cr-bar"}); bar.style.width = (r.total / max * 100).toFixed(1) + "%";
         name.append(b, bar);
+        if (r.pend) name.append(el("small", "⏳ " + tr(state.rules.basis === "collected" ? "{n} satış tahsil edilmedi; prime sayılmadı" : "{n} satış henüz tahsil edilmedi").replace("{n}", r.pend) + " · " + money(r.pendAmount), {className: "cr-pend"}));
         tr0.append(name, el("td", String(r.count)), el("td", money(r.service)), el("td", money(r.product)), el("td", money(r.total)), el("td", money(r.commission), {className: "cr-commission"}));
         tbody.append(tr0);
         if (state.open === r.name) {

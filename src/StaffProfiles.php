@@ -20,8 +20,11 @@ final class StaffProfiles
 {
     public const PHOTO_BYTES = 3_000_000;
     private const ROLES = ['dealer', 'branch', 'staff'];
-    private const DEFAULT_RULES = ['profit' => [100, 60, 30], 'sales' => [100, 60, 30], 'pointValue' => 0, 'gifts' => [], 'scope' => 'all', 'exclude' => []];
+    private const DEFAULT_RULES = ['profit' => [100, 60, 30], 'sales' => [100, 60, 30], 'pointValue' => 0, 'gifts' => [], 'scope' => 'all', 'exclude' => [], 'aliases' => [], 'gone' => []];
     public const SCOPES = ['all', 'branch', 'both'];
+
+    /** Son genel sıralamada hiçbir ekip üyesiyle eşleşmeyen satış adları (yalnız yöneticiye gösterilir). */
+    private array $unmatched = [];
 
     public function __construct(private readonly PDO $db) {}
 
@@ -105,7 +108,7 @@ final class StaffProfiles
     /** Bayinin etkin ekip üyeleri, kişi (hesap) başına tek satır. @return array<string,array{account:string,name:string,roles:list<string>,branches:list<string>}> */
     private function members(string $partner): array
     {
-        $q = $this->db->prepare("SELECT account_id,name,role,branch_id FROM identity_membership WHERE partner_id=? AND status='active' AND role IN ('dealer','branch','staff') ORDER BY FIELD(role,'dealer','branch','staff'),name");
+        $q = $this->db->prepare("SELECT account_id,name,role,branch_id FROM identity_membership WHERE partner_id=? AND status IN ('active','pending') AND role IN ('dealer','branch','staff') ORDER BY FIELD(role,'dealer','branch','staff'),name");
         $q->execute([$partner]);
         $out = [];
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $m) {
@@ -116,6 +119,91 @@ final class StaffProfiles
             if ($m['branch_id'] !== '' && !in_array($m['branch_id'], $out[$a]['branches'], true)) $out[$a]['branches'][] = $m['branch_id'];
         }
         return $out;
+    }
+
+    /**
+     * Satıştaki "Personel / hekim" adı ile hesap adını eşleştirmek için sadeleştirme: Türkçe büyük/küçük harf (İ/I), fazla boşluk,
+     * unvan ön ekleri (Dr., Vet. Hek., Uzm. ...) ve sondaki "(Şube)" eki yok sayılır.
+     */
+    public static function norm(string $name): string
+    {
+        $n = str_replace(['İ', 'I', "\u{0307}"], ['i', 'ı', ''], trim($name));
+        $n = mb_strtolower($n, 'UTF-8');
+        $n = preg_replace('/\s*\([^)]*\)\s*$/u', '', $n) ?? $n;
+        $n = preg_replace('/[.,]/u', ' ', $n) ?? $n;
+        $n = preg_replace('/\s+/u', ' ', trim($n)) ?? $n;
+        $n = preg_replace('/^(?:(?:prof|doç|doc|dr|uzm|vet|hek|vhkr|vhk|veteriner hekim|hekim|teknisyen|sağlık teknikeri)\s+)+/u', '', $n) ?? $n;
+        return trim($n);
+    }
+
+    /**
+     * Silinen personelin ekip izini tamamen kaldırır: profil, fotoğraf, puan geçmişi, şube puanları ve kart önbelleği.
+     * Hesabın bu bayide hâlâ bir üyeliği varsa (başka şube) hiçbir şey silinmez.
+     */
+    public static function purgeAccount(PDO $db, string $partner, string $account, string $name = ''): void
+    {
+        if ($partner === '' || $account === '') return;
+        self::ensure($db);
+        $left = $db->prepare("SELECT 1 FROM identity_membership WHERE partner_id=? AND account_id=? AND role IN ('dealer','branch','staff') LIMIT 1");
+        $left->execute([$partner, $account]);
+        if ($left->fetchColumn()) return;
+        // Silinen kişinin bilinen adları: eski satışlarda yazan ad raporlarda "eşleşmeyen ad" ya da ayrı satır olarak da görünmesin.
+        $names = [$name];
+        $n = $db->prepare('SELECT display_name FROM staff_profile WHERE partner_id=? AND account_id=? UNION SELECT DISTINCT name FROM staff_points WHERE partner_id=? AND account_id=?');
+        $n->execute([$partner, $account, $partner, $account]);
+        foreach ($n->fetchAll(PDO::FETCH_COLUMN) as $x) $names[] = (string)$x;
+        $ph = $db->prepare('SELECT photo FROM staff_profile WHERE partner_id=? AND account_id=?');
+        $ph->execute([$partner, $account]);
+        $photo = $ph->fetchColumn();
+        foreach (['staff_profile', 'staff_points', 'staff_points_branch'] as $t) $db->prepare("DELETE FROM $t WHERE partner_id=? AND account_id=?")->execute([$partner, $account]);
+        $db->prepare('DELETE FROM staff_card_cache WHERE partner_id=?')->execute([$partner]);
+        if (is_string($photo) && $photo !== '') self::removeFile($photo);
+        // Katılım dışı listesi ve elle eşleştirmelerden de çıkar.
+        $r = $db->prepare('SELECT rules FROM staff_reward_rule WHERE partner_id=?');
+        $r->execute([$partner]);
+        $rules = json_decode((string)($r->fetchColumn() ?: ''), true);
+        if (is_array($rules)) {
+            $rules['exclude'] = array_values(array_filter((array)($rules['exclude'] ?? []), static fn($a) => $a !== $account));
+            $rules['aliases'] = array_filter((array)($rules['aliases'] ?? []), static fn($a) => $a !== $account);
+        } else $rules = [];
+        $gone = array_values(array_filter((array)($rules['gone'] ?? []), 'is_string'));
+        foreach ($names as $x) { $k = self::norm($x); if ($k !== '' && mb_strlen($k) <= 160 && !in_array($k, $gone, true)) $gone[] = $k; }
+        $rules['gone'] = array_slice($gone, -500);
+        $db->prepare('INSERT INTO staff_reward_rule(partner_id,rules,updated_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE rules=VALUES(rules)')
+            ->execute([$partner, json_encode($rules, JSON_UNESCAPED_UNICODE), time()]);
+    }
+
+    /**
+     * Raporlarda gösterilmeyecek personel adları (sadeleştirilmiş): devre dışı bırakılmış (başka etkin/davetli üyeliği olmayan) ve silinmiş personel.
+     * Bugün ekipte aynı adla etkin/davetli biri varsa o ad gizlenmez.
+     * @return array{hidden:list<string>,invited:list<string>}
+     */
+    public static function hiddenNames(PDO $db, string $partner): array
+    {
+        self::ensure($db);
+        $q = $db->prepare("SELECT m.name,m.status,p.display_name FROM identity_membership m LEFT JOIN staff_profile p ON p.partner_id=m.partner_id AND p.account_id=m.account_id
+            WHERE m.partner_id=? AND m.role IN ('dealer','branch','staff')");
+        $q->execute([$partner]);
+        $live = []; $off = []; $invited = [];
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $m) {
+            $keys = array_filter([self::norm((string)$m['name']), self::norm((string)($m['display_name'] ?? ''))]);
+            foreach ($keys as $k) { if ($m['status'] === 'revoked') $off[$k] = true; else $live[$k] = true; }
+            if ($m['status'] === 'pending' && trim((string)$m['name']) !== '') $invited[trim((string)$m['name'])] = true;
+        }
+        $r = $db->prepare('SELECT rules FROM staff_reward_rule WHERE partner_id=?');
+        $r->execute([$partner]);
+        $rules = json_decode((string)($r->fetchColumn() ?: ''), true);
+        foreach ((array)(is_array($rules) ? ($rules['gone'] ?? []) : []) as $k) if (is_string($k) && $k !== '') $off[$k] = true;
+        return ['hidden' => array_values(array_diff(array_keys($off), array_keys($live))), 'invited' => array_keys($invited)];
+    }
+
+    /** Daha önce silinmiş (artık hiç üyeliği olmayan) personelden kalan profil/puan kayıtlarını temizler. */
+    private function purgeOrphans(string $partner): void
+    {
+        $q = $this->db->prepare("SELECT DISTINCT x.account_id FROM (SELECT account_id FROM staff_profile WHERE partner_id=? UNION SELECT account_id FROM staff_points WHERE partner_id=?) x
+            WHERE NOT EXISTS (SELECT 1 FROM identity_membership m WHERE m.partner_id=? AND m.account_id=x.account_id AND m.role IN ('dealer','branch','staff'))");
+        $q->execute([$partner, $partner, $partner]);
+        foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $a) self::purgeAccount($this->db, $partner, (string)$a);
     }
 
     public function rules(string $partner): array
@@ -154,6 +242,21 @@ final class StaffProfiles
             foreach (array_slice(array_values($r['exclude']), 0, 500) as $a) if (is_string($a) && preg_match('/\A[A-Za-z0-9_-]{1,80}\z/', $a)) $ex[$a] = true;
             $out['exclude'] = array_keys($ex);
         }
+        // Elle eşleştirme: satışta farklı yazılmış ad (sadeleştirilmiş) → ekip üyesi hesabı.
+        if (isset($r['aliases']) && is_array($r['aliases'])) {
+            $al = [];
+            foreach (array_slice($r['aliases'], 0, 300, true) as $k => $a) {
+                $k = self::norm((string)$k);
+                if ($k !== '' && mb_strlen($k) <= 160 && is_string($a) && preg_match('/\A[A-Za-z0-9_-]{1,80}\z/', $a)) $al[$k] = $a;
+            }
+            $out['aliases'] = $al;
+        }
+        // Silinmiş personelin adları (sadeleştirilmiş); raporlarda gizlenir.
+        if (isset($r['gone']) && is_array($r['gone'])) {
+            $g = [];
+            foreach (array_slice(array_values($r['gone']), -500) as $k) if (is_string($k) && $k !== '' && mb_strlen($k) <= 160) $g[$k] = true;
+            $out['gone'] = array_keys($g);
+        }
         return $out;
     }
 
@@ -164,7 +267,7 @@ final class StaffProfiles
         self::ensure($this->db);
         $partner = (string)$actor['partner_id'];
         $manager = self::manager($actor);
-        if ($manager) $this->closeDue($partner, $now);
+        if ($manager) { $this->purgeOrphans($partner); $this->closeDue($partner, $now); }
         $members = $this->members($partner);
         $q = $this->db->prepare('SELECT account_id,display_name,title,specialty,birth_date,bio_short,bio,hobbies,photo,published,position,updated_at,updated_by FROM staff_profile WHERE partner_id=?');
         $q->execute([$partner]);
@@ -193,7 +296,7 @@ final class StaffProfiles
         }
         usort($list, static fn($x, $y) => [$y['self'], $x['position'], $x['name']] <=> [$x['self'], $y['position'], $y['name']]);
         if (!$manager) return ['canManage' => false, 'me' => $me, 'members' => $list, 'rules' => null, 'board' => null];
-        return ['canManage' => $manager, 'me' => $me, 'members' => $list, 'rules' => $this->rules($partner), 'board' => $this->board($actor, $members, $now)];
+        return ['canManage' => $manager, 'me' => $me, 'members' => $list, 'rules' => array_diff_key($this->rules($partner), ['gone' => true]), 'board' => $this->board($actor, $members, $now)];
     }
 
     /**
@@ -221,7 +324,7 @@ final class StaffProfiles
                 $place = 0;
                 foreach ($calc['all'] as $r) {
                     $p = ((int)$r['points'] > 0 || (int)$r['sales'] > 0) ? ++$place : 0;
-                    $rank[(string)$r['account']] = ['place' => $p, 'points' => (int)$r['points'], 'sales' => (int)$r['sales'],
+                    $rank[(string)$r['account']] = ['place' => $p, 'points' => (int)$r['points'], 'sales' => (int)$r['sales'], 'pendingCount' => (int)($r['pendingCount'] ?? 0), 'pending' => (int)($r['pending'] ?? 0),
                         'rankSales' => (int)$r['rankSales'], 'rankProfit' => (int)$r['rankProfit'], 'revenue' => (int)$r['revenue'], 'profit' => (int)$r['profit']];
                 }
                 $this->db->prepare('INSERT INTO staff_card_cache(partner_id,period,data,built_at) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE period=VALUES(period),data=VALUES(data),built_at=VALUES(built_at)')
@@ -240,7 +343,9 @@ final class StaffProfiles
                 'specialty' => (string)($p['specialty'] ?? ''), 'bioShort' => (string)($p['bio_short'] ?? ''), 'photo' => (string)($p['photo'] ?? ''),
                 'manager' => in_array('dealer', $m['roles'], true), 'self' => $a === (string)$actor['account_id'],
                 'place' => (int)($r['place'] ?? 0), 'sales' => (int)($r['sales'] ?? 0), 'points' => (int)($r['points'] ?? 0),
-                'rankSales' => (int)($r['rankSales'] ?? 0), 'rankProfit' => (int)($r['rankProfit'] ?? 0)];
+                'rankSales' => (int)($r['rankSales'] ?? 0), 'rankProfit' => (int)($r['rankProfit'] ?? 0), 'pendingCount' => (int)($r['pendingCount'] ?? 0)];
+            // Tahsil bekleyen tutar: yönetici ve kişinin kendisi görür.
+            if ($manager || $row['self']) $row['pending'] = (int)($r['pending'] ?? 0);
             if ($manager) { $row['revenue'] = (int)($r['revenue'] ?? 0); $row['profit'] = (int)($r['profit'] ?? 0); }
             $out[] = $row;
         }
@@ -267,18 +372,30 @@ final class StaffProfiles
         $last = self::period($now, -1);
         $q = $this->db->prepare('SELECT account_id,name,revenue,profit,sales,rank_profit,rank_sales,points,bonus FROM staff_points WHERE partner_id=? AND period=? ORDER BY points DESC, profit DESC');
         $q->execute([$partner, $last]);
-        $closed = $q->fetchAll(PDO::FETCH_ASSOC);
+        // Devre dışı bırakılan / silinen personel kesinleşen tablolarda görünmez; katılan her üye 0 ile de olsa listelenir.
+        $inc = array_diff_key($members, array_flip($rules['exclude'] ?? []));
+        $fill = static function (array $rows) use ($inc): array {
+            $rows = array_values(array_filter($rows, static fn($r) => isset($inc[(string)$r['account_id']])));
+            $seen = array_flip(array_map(static fn($r) => (string)$r['account_id'], $rows));
+            foreach ($inc as $a => $m) if (!isset($seen[$a])) $rows[] = ['account_id' => $a, 'name' => $m['name'], 'revenue' => 0, 'profit' => 0, 'sales' => 0, 'rank_profit' => 0, 'rank_sales' => 0, 'points' => 0, 'bonus' => 0, 'months' => 0];
+            foreach ($rows as &$r) if (isset($inc[(string)$r['account_id']])) $r['name'] = $inc[(string)$r['account_id']]['name'];
+            unset($r);
+            return $rows;
+        };
+        $closed = $fill($q->fetchAll(PDO::FETCH_ASSOC));
         $c = $this->db->prepare('SELECT closed_at FROM staff_period_close WHERE partner_id=? AND period=?');
         $c->execute([$partner, $last]);
         $closedAt = (int)$c->fetchColumn();
         $year = substr($period, 0, 4);
         $y = $this->db->prepare("SELECT account_id,MAX(name) AS name,SUM(points) AS points,SUM(bonus) AS bonus,COUNT(*) AS months FROM staff_points WHERE partner_id=? AND period LIKE ? GROUP BY account_id ORDER BY points DESC");
         $y->execute([$partner, $year.'-%']);
-        $yearRows = $y->fetchAll(PDO::FETCH_ASSOC);
+        $yearRows = $fill($y->fetchAll(PDO::FETCH_ASSOC));
         $strip = static function (array $r) use ($manager): array {
             $out = ['account' => (string)($r['account_id'] ?? $r['account'] ?? ''), 'name' => (string)$r['name'], 'points' => (int)($r['points'] ?? 0),
                 'rankProfit' => (int)($r['rank_profit'] ?? $r['rankProfit'] ?? 0), 'rankSales' => (int)($r['rank_sales'] ?? $r['rankSales'] ?? 0)];
             if (isset($r['months'])) $out['months'] = (int)$r['months'];
+            if (isset($r['pendingCount'])) $out['pendingCount'] = (int)$r['pendingCount'];
+            if ($manager && isset($r['pending'])) $out['pending'] = (int)$r['pending'];
             if (isset($r['pointsAll'])) { $out['pointsAll'] = (int)$r['pointsAll']; $out['pointsBranch'] = (int)$r['pointsBranch']; }
             if ($manager) foreach (['revenue', 'profit', 'sales', 'bonus'] as $k) if (isset($r[$k])) $out[$k] = (int)$r[$k];
             return $out;
@@ -295,11 +412,12 @@ final class StaffProfiles
         $lastGroups = [];
         foreach ($b->fetchAll(PDO::FETCH_ASSOC) as $r) {
             $lastGroups[$r['group_id']] ??= ['id' => (string)$r['group_id'], 'name' => (string)$r['group_name'], 'rows' => []];
-            $lastGroups[$r['group_id']]['rows'][] = $r;
+            if (isset($members[(string)$r['account_id']])) $lastGroups[$r['group_id']]['rows'][] = $r;
         }
         return ['period' => $period, 'scope' => $calc['scope'], 'live' => array_map($strip, $live), 'groups' => $groupsOut($calc['groups']),
             'last' => ['period' => $last, 'closedAt' => $closedAt, 'rows' => array_map($strip, $closed), 'groups' => $groupsOut(array_values($lastGroups))],
-            'year' => ['year' => $year, 'rows' => $yearOut]];
+            'year' => ['year' => $year, 'rows' => $yearOut],
+            'unmatched' => $manager ? $this->unmatched : []];
     }
 
     /** Ayın personel satış/kâr toplamları (İşletme Analizi ile aynı hesap; tüm şubeler). @return list<array> */
@@ -312,20 +430,39 @@ final class StaffProfiles
         if ($to > $today) $to = $today;
         $system = ['partner_id' => $partner, 'role' => 'dealer', 'branch_id' => '', 'modules' => '{}', 'membership_id' => '', 'account_id' => '', 'name' => ''];
         $report = (new BusinessReport($this->db))->build($system, $from, $to, $branch);
+        // Ad eşleştirme: hesap adı, profildeki görünen ad ve yöneticinin elle eşleştirdiği satış adları (sadeleştirilmiş).
         $byName = [];
-        foreach ($members as $a => $m) {
-            $k = mb_strtolower($m['name'], 'UTF-8');
-            if ($k !== '') $byName[$k] = $a;
+        foreach ($members as $a => $m) { $k = self::norm($m['name']); if ($k !== '') $byName[$k] ??= $a; }
+        if ($members) {
+            $q = $this->db->prepare("SELECT account_id,display_name FROM staff_profile WHERE partner_id=? AND display_name<>''");
+            $q->execute([$partner]);
+            foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $p) { $k = self::norm((string)$p['display_name']); if ($k !== '' && isset($members[$p['account_id']])) $byName[$k] ??= (string)$p['account_id']; }
         }
+        foreach ($this->rules($partner)['aliases'] ?? [] as $k => $a) if (isset($members[$a])) $byName[$k] = $a;
+        // Satışı olmayan ekip üyeleri de listede görünür (0 satış); tahsil bekleyen satışlar ayrıca gösterilir.
         $rows = [];
+        foreach ($members as $a => $m) $rows[$a] = ['account' => $a, 'name' => $m['name'], 'revenue' => 0, 'profit' => 0, 'sales' => 0, 'pendingCount' => 0, 'pending' => 0];
+        $unmatched = [];
         foreach ($report['staff'] ?? [] as $s) {
-            $a = $byName[mb_strtolower(trim((string)($s['name'] ?? '')), 'UTF-8')] ?? null;
-            if ($a === null || (int)($s['count'] ?? 0) <= 0) continue;
-            $rows[$a] ??= ['account' => $a, 'name' => $members[$a]['name'], 'revenue' => 0, 'profit' => 0, 'sales' => 0];
+            $raw = trim((string)($s['name'] ?? ''));
+            $a = $byName[self::norm($raw)] ?? null;
+            if ((int)($s['count'] ?? 0) <= 0 && (int)($s['revenue'] ?? 0) <= 0) continue;
+            if ($a === null) { $unmatched[$raw] = ['name' => $raw, 'sales' => (int)($s['count'] ?? 0), 'revenue' => (int)round((float)($s['revenue'] ?? 0)), 'pendingCount' => 0]; continue; }
             $rows[$a]['revenue'] += (int)round((float)($s['revenue'] ?? 0));
             $rows[$a]['profit'] += (int)round((float)($s['profit'] ?? 0));
             $rows[$a]['sales'] += (int)($s['count'] ?? 0);
         }
+        foreach ($report['staffPending'] ?? [] as $raw => $pd) {
+            $a = $byName[self::norm((string)$raw)] ?? null;
+            if ($a === null) { $unmatched[$raw] ??= ['name' => (string)$raw, 'sales' => 0, 'revenue' => 0, 'pendingCount' => 0]; $unmatched[$raw]['pendingCount'] += (int)$pd['count']; continue; }
+            $rows[$a]['pendingCount'] += (int)$pd['count'];
+            $rows[$a]['pending'] += (int)$pd['amount'];
+        }
+        // Devre dışı bırakılmış ya da silinmiş personelin adı "eşleşmeyen ad" olarak da çıkmaz.
+        $hidden = array_flip(self::hiddenNames($this->db, $partner)['hidden']);
+        $unmatched = array_filter($unmatched, static fn($u) => !isset($hidden[self::norm((string)$u['name'])]));
+        if ($branch === '') $this->unmatched = array_values($unmatched);
+        else $rows = array_filter($rows, static fn($r) => $r['sales'] > 0 || $r['revenue'] > 0 || $r['pendingCount'] > 0);
         return array_values($rows);
     }
 
@@ -412,7 +549,7 @@ final class StaffProfiles
             $mark->execute([$partner, $period, $now, json_encode($rules, JSON_UNESCAPED_UNICODE)]);
             if ($mark->rowCount() !== 1) { if ($own) $this->db->rollBack(); return null; }
             $ins = $this->db->prepare('INSERT INTO staff_points(partner_id,period,account_id,name,revenue,profit,sales,rank_profit,rank_sales,points,bonus) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
-            foreach ($rows as $r) $ins->execute([$partner, $period, $r['account'], mb_substr($r['name'], 0, 160), $r['revenue'], $r['profit'], $r['sales'], $r['rankProfit'], $r['rankSales'], $r['points'], $r['bonus']]);
+            foreach ($rows as $r) if ($r['sales'] > 0 || $r['revenue'] > 0 || $r['points'] > 0) $ins->execute([$partner, $period, $r['account'], mb_substr($r['name'], 0, 160), $r['revenue'], $r['profit'], $r['sales'], $r['rankProfit'], $r['rankSales'], $r['points'], $r['bonus']]);
             $insB = $this->db->prepare('INSERT INTO staff_points_branch(partner_id,period,group_id,account_id,group_name,name,revenue,profit,sales,rank_profit,rank_sales,points) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)');
             foreach ($calc['groups'] as $g) foreach ($g['rows'] as $r)
                 $insB->execute([$partner, $period, $g['id'], $r['account'], mb_substr($g['name'], 0, 200), mb_substr($r['name'], 0, 160), $r['revenue'], $r['profit'], $r['sales'], $r['rankProfit'], $r['rankSales'], $r['points']]);
@@ -534,10 +671,59 @@ final class StaffProfiles
         if (!self::team($actor) || !self::manager($actor)) throw new RuntimeException('Puan kurallarını yalnız bayi yöneticisi değiştirebilir.', 403);
         self::ensure($this->db);
         $raw = json_decode(json_encode($b->rules ?? new \stdClass()), true);
-        $rules = self::normalizeRules(is_array($raw) ? $raw : []);
-        $this->db->prepare('INSERT INTO staff_reward_rule(partner_id,rules,updated_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE rules=VALUES(rules),updated_at=VALUES(updated_at)')
-            ->execute([$actor['partner_id'], json_encode($rules, JSON_UNESCAPED_UNICODE), $now]);
+        $raw = is_array($raw) ? $raw : [];
+        $partner = (string)$actor['partner_id'];
+        $this->lockedRuleWrite($partner, function (array $cur) use ($raw): array {
+            if (!array_key_exists('aliases', $raw)) $raw['aliases'] = is_array($cur['aliases'] ?? null) ? $cur['aliases'] : [];
+            $raw['gone'] = is_array($cur['gone'] ?? null) ? $cur['gone'] : []; // silinmiş personel listesi kural ekranından değişmez
+            return self::normalizeRules($raw);
+        }, $now);
         return $this->overview($actor, $now);
+    }
+
+    /** Satışta farklı yazılmış personel adını bir ekip üyesine bağlar (account boşsa bağı kaldırır). Yalnız bayi yöneticisi. */
+    public function saveAlias(array $actor, object $b, int $now): array
+    {
+        if (!self::team($actor) || !self::manager($actor)) throw new RuntimeException('Ad eşleştirmesini yalnız bayi yöneticisi yapabilir.', 403);
+        self::ensure($this->db);
+        $partner = (string)$actor['partner_id'];
+        $key = self::norm(is_string($b->name ?? null) ? $b->name : '');
+        $account = is_string($b->account ?? null) ? $b->account : '';
+        if ($key === '' || mb_strlen($key) > 160) throw new RuntimeException('Satıştaki personel adını seçin.', 422);
+        if ($account !== '' && !isset($this->members($partner)[$account])) throw new RuntimeException('Ekip üyesi bulunamadı.', 404);
+        $this->lockedRuleWrite($partner, function (array $rules) use ($key, $account): array {
+            $al = is_array($rules['aliases'] ?? null) ? $rules['aliases'] : [];
+            if ($account === '') unset($al[$key]); else $al[$key] = $account;
+            if (count($al) > 300) throw new RuntimeException('En fazla 300 ad eşleştirmesi yapılabilir.', 422);
+            $rules['aliases'] = $al;
+            return self::normalizeRules($rules);
+        }, $now);
+        return $this->overview($actor, $now);
+    }
+
+    /** Kural satırını bayi kilidi altında oku-değiştir-yaz: aynı anda yapılan kural/ad eşleştirme kayıtları birbirini ezmez, kilitlenmeye düşerse yeniden dener. */
+    private function lockedRuleWrite(string $partner, callable $change, int $now): void
+    {
+        for ($try = 1; ; $try++) {
+            $own = !$this->db->inTransaction();
+            if ($own) $this->db->beginTransaction();
+            try {
+                $this->db->prepare('SELECT id FROM partner_account WHERE id=? FOR UPDATE')->execute([$partner]);
+                $q = $this->db->prepare('SELECT rules FROM staff_reward_rule WHERE partner_id=? FOR UPDATE');
+                $q->execute([$partner]);
+                $cur = json_decode((string)($q->fetchColumn() ?: '{}'), true);
+                $rules = $change(is_array($cur) ? $cur : []);
+                $this->db->prepare('INSERT INTO staff_reward_rule(partner_id,rules,updated_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE rules=VALUES(rules),updated_at=VALUES(updated_at)')
+                    ->execute([$partner, json_encode($rules, JSON_UNESCAPED_UNICODE), $now]);
+                $this->db->prepare('DELETE FROM staff_card_cache WHERE partner_id=?')->execute([$partner]);
+                if ($own) $this->db->commit();
+                return;
+            } catch (\PDOException $e) {
+                if ($own && $this->db->inTransaction()) $this->db->rollBack();
+                if (!$own || $try >= 5 || !in_array((int)($e->errorInfo[1] ?? 0), [1213, 1205], true)) throw $e;
+                usleep(random_int(20000, 80000) * $try);
+            } catch (\Throwable $e) { if ($own && $this->db->inTransaction()) $this->db->rollBack(); throw $e; }
+        }
     }
 
     // ---------------------------------------------------------------- fotoğraf okuma

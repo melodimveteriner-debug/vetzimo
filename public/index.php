@@ -1800,7 +1800,7 @@ try {
         header("Content-Security-Policy: default-src 'none'");
         echo $found[1]; exit;
     }
-    if (preg_match('~^/api/staff-profiles(?:/(photo|remove-photo|publish|unpublish|delete|rules|cards))?$~D',$path,$spApi)) {
+    if (preg_match('~^/api/staff-profiles(?:/(photo|remove-photo|publish|unpublish|delete|rules|cards|alias))?$~D',$path,$spApi)) {
         $staffProfiles=new VetNet\Cpanel\StaffProfiles($db);
         $actor=(new IdentityApi($db))->actor($_COOKIE,$now);
         header('Cache-Control: private, no-store');
@@ -1814,6 +1814,7 @@ try {
         if ($spAction==='photo') (new DealerLogin($db,$config['rateSecret']))->throttle('staff-photo:'.$actor['membership_id'],$now);
         if ($spAction==='photo') reply($staffProfiles->photo($actor,$body,$now));
         if ($spAction==='rules') reply($staffProfiles->saveRules($actor,$body,$now));
+        if ($spAction==='alias') reply($staffProfiles->saveAlias($actor,$body,$now));
         if ($spAction!=='') reply($staffProfiles->act($actor,$spAction,$body,$now));
         reply($staffProfiles->save($actor,$body,$now));
     }
@@ -2421,7 +2422,9 @@ try {
                 elseif (isset($branchNames[$m['branch_id']]) && !in_array($m['branch_id'],$people[$key]['branchIds'],true)) { $people[$key]['branches'][]=$branchNames[$m['branch_id']]; $people[$key]['branchIds'][]=$m['branch_id']; }
             }
             $people=array_values($people);
-            reply(['names'=>array_column($people,'name'),'staff'=>$people]);
+            // Prim raporu için: davet edilmiş (henüz giriş yapmamış) personel ve raporlarda gizlenecek (devre dışı/silinmiş) adlar.
+            $roster=$actor['role']==='dealer' ? VetNet\Cpanel\StaffProfiles::hiddenNames($db,(string)$actor['partner_id']) : ['hidden'=>[],'invited'=>[]];
+            reply(['names'=>array_column($people,'name'),'staff'=>$people,'invited'=>$roster['invited'],'hidden'=>$roster['hidden']]);
         } else {
             $query = $db->prepare("SELECT DISTINCT name FROM identity_membership WHERE partner_id=? AND status='active' AND (role='dealer' OR (role IN ('branch','staff') AND branch_id=?)) ORDER BY name");
             $query->execute([$actor['partner_id'],$branch]);

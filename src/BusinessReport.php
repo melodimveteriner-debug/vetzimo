@@ -77,7 +77,7 @@ final class BusinessReport
         // Önbellek: aynı klinik + şube + aralık + gün, klinikte yeni kayıt olana kadar (en çok 10 dk) yeniden hesaplanmaz.
         // Aynı rapor eşzamanlı istenirse yalnız biri hesaplar; ağır hesaplar sunucu genelinde sınırlı sayıda yürür.
         $revision = (int)(new WorkspaceRepository($this->db))->revision($workspace);
-        $key = sha1(json_encode(['v6-cash', $staffSite, array_keys($allowedBranches), array_values($allowedBranches), $from, $to, date('Y-m-d')]));
+        $key = sha1(json_encode(['v7-cash', $staffSite, array_keys($allowedBranches), array_values($allowedBranches), $from, $to, date('Y-m-d')]));
         $cached = $this->cached((int)$set, $key, $revision);
         if ($cached !== null) return $cached;
         $lockName = 'vzrep-'.$set.'-'.substr($key, 0, 20);
@@ -363,8 +363,8 @@ final class BusinessReport
         $sum = ['cur' => self::bucket(), 'prev' => self::bucket()];
         $items = []; $customers = []; $staff = []; $species = []; $weekday = array_fill(0, 7, [0, 0]); $series = [];
         $firstSale = []; $periodClients = []; $receivables = [0, 0, 0, 0, 0]; $receivableTotal = 0; $debtors = [];
-        $soldProducts = []; $unpaid = ['cur' => 0, 'prev' => 0];
-        $stream('sales', function (array $s) use (&$sum, &$items, &$customers, &$staff, &$species, &$weekday, &$series, &$firstSale, &$periodClients, &$receivables, &$receivableTotal, &$debtors, &$soldProducts, &$cashIn, &$methods, &$collectionSeries, &$cashEvents, &$unpaid,
+        $soldProducts = []; $unpaid = ['cur' => 0, 'prev' => 0]; $staffPending = [];
+        $stream('sales', function (array $s) use (&$sum, &$items, &$customers, &$staff, &$species, &$weekday, &$series, &$firstSale, &$periodClients, &$receivables, &$receivableTotal, &$debtors, &$soldProducts, &$cashIn, &$methods, &$collectionSeries, &$cashEvents, &$unpaid, &$staffPending,
             $money, $products, $nameToProduct, $unitCost, $patients, $collectedBySale, $writeOffBySale, $from, $to, $prevFrom, $prevTo, &$bb, $bbRow, $siteOf, $inSite) {
             $id = (string)($s['id'] ?? '');
             $events = $id !== '' ? ($cashEvents[$id] ?? []) : [];
@@ -404,6 +404,12 @@ final class BusinessReport
             $totalCash = max(0, $paid) + ($collectedBySale[$id] ?? 0);
             $unpaidPart = max(0, $amount - $totalCash);
             if ($saleSlot !== null) $unpaid[$saleSlot] += $unpaidPart;
+            // Personel başına bu dönemde yapılıp bugün hâlâ tahsil edilmemiş satışlar (Prim raporu ve personel kartı açıklaması için).
+            if ($saleSlot === 'cur' && $open > 0) {
+                $pw = trim((string)($s['clinician'] ?? '')) ?: 'Belirtilmemiş';
+                $staffPending[$pw] ??= ['count' => 0, 'amount' => 0];
+                $staffPending[$pw]['count']++; $staffPending[$pw]['amount'] += $open;
+            }
             if (!$cash || $totalCash <= 0) return;
             $scale = $totalCash > $amount ? $amount / $totalCash : 1.0;
             // Kalemler: KDV dahil kalem tutarı, kalem indirimi; genel indirim kalemlere oranla dağıtılır.
@@ -684,6 +690,7 @@ final class BusinessReport
             'services' => ['byRevenue' => $top($serviceRows, 'revenue'), 'byProfit' => $top($serviceRows, 'profit'), 'byQty' => $top($serviceRows, 'count'), 'total' => count($serviceRows)],
             'customers' => ['byRevenue' => $top($customerRows, 'revenue'), 'byProfit' => $top($customerRows, 'profit'), 'byVisits' => $top($customerRows, 'visits'), 'total' => count($customerRows)],
             'staff' => $top($staffRows, 'revenue', 50),
+            'staffPending' => $staffPending,
             'debt' => ['total' => $receivableTotal, 'aging' => $receivables, 'top' => $top($debtorRows, 'debt', 50), 'count' => count($debtorRows)],
             'methods' => $top($methodRows, 'amount', 20), 'species' => $top($speciesRows, 'revenue', 20), 'weekday' => $weekRows,
             'expenseGroups' => $top($expenseRows, 'amount', 30),

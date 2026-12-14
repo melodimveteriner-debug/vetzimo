@@ -132,7 +132,7 @@ ok((int)$db->query("SELECT COUNT(*) FROM staff_period_close WHERE partner_id='$p
 ok((int)$db->query("SELECT SUM(points) FROM staff_points WHERE partner_id='$p' AND period='2026-12'")->fetchColumn()===720
   && (int)$db->query("SELECT COUNT(*) FROM staff_points_branch WHERE partner_id='$p' AND period='2026-12'")->fetchColumn()===2
   && (int)$db->query("SELECT bonus FROM staff_points WHERE partner_id='$p' AND period='2026-12' AND account_id='a-ayse'")->fetchColumn()===40000,'kapanan ay puanları yanlış');
-$last=$s->overview($boss,$jan)['board']['last']; ok(count($last['rows'])===2 && count($last['groups'])===2,'kapanan ay şube görünümü yok');
+$last=$s->overview($boss,$jan)['board']['last']; $dbg=json_encode(array_map(fn($r)=>[$r["name"],$r["points"]],$last["rows"]),JSON_UNESCAPED_UNICODE); ok(count($last["rows"])===count($s->overview($boss,$jan)["members"]) && count(array_filter($last['rows'],fn($r)=>$r['points']>0))===2 && count($last['groups'])===2,'kapanan ay şube görünümü yok (satışı olmayan ekip üyeleri de 0 ile listelenmeli) '.$dbg);
 // Paralel günlük görev: Ayşe'nin doğum günü için 2 yöneticiye birer SMS, toplam 2; yönetici kendi doğum gününü almaz
 $s->save($boss,$prof(['account'=>'a-boss','name'=>'Bayi Yönetici','birthday'=>'1980-12-14','bioShort'=>'x']),$now);
 $run=(string)getmypid(); putenv('VZ_RUN='.$run); $log=sys_get_temp_dir().'/vz-staff-sms-'.$run; @unlink($log);
@@ -156,7 +156,7 @@ $app=(string)file_get_contents(dirname(__DIR__).'/public/app.js');
 ok(str_contains($app,'if(e==="ekip-profilleri")return vzTeamMgr();') && str_contains($app,'if(e==="prim-raporu")return vzTeamMgr()&&'),'ekip/prim sayfası yalnız yöneticiye kısıtlı değil');
 ok(str_contains($app,'function vzTeamMgr(){return!!S.php&&!S.preview&&S.role==="dealer"}'),'yönetici koşulu değişti');
 ok(str_contains($app,'k("Profili düzenle"') && str_contains($app,'location.hash="profilim"') && str_contains($app,'if(e==="profilim")return!!S.php'),'sağ üst menüde Profili düzenle yok');
-ok(str_contains($app,'vzTeamHub(v("teamHubMount"),e==="prim-raporu"?"prim":"ekip")') && preg_match_all('/staff-profiles\.js\?v=(\d+)/',$app,$spv)===1 && (int)$spv[1][0]>=2 && substr_count($app,'commission-report.js?v=3')===1,'tek sayfa iki sekme bağlantısı bozuk');
+ok(str_contains($app,'vzTeamHub(v("teamHubMount"),e==="prim-raporu"?"prim":"ekip")') && preg_match_all('/staff-profiles\.js\?v=(\d+)/',$app,$spv)===1 && (int)$spv[1][0]>=2 && preg_match_all('/commission-report\.js\?v=(\d+)/',$app,$crv)===1 && (int)$crv[1][0]>=3,'tek sayfa iki sekme bağlantısı bozuk');
 $cr=(string)file_get_contents(dirname(__DIR__).'/public/commission-report.js');
 ok(str_contains($cr,'skip.has(assigned)') && str_contains($cr,'input[data-include]'),'prim raporu katılımcı seçimi yok');
 $sp=(string)file_get_contents(dirname(__DIR__).'/public/staff-profiles.js');

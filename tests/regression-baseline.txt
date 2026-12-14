@@ -92,7 +92,9 @@ sms-switch-queue
 staff-booking
 staff-booking-branches
 staff-mail
+staff-name-key
 staff-profiles
+staff-roster
 stock-ops
 stray-number
 surgery
