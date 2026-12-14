@@ -80,6 +80,7 @@ roles
 saas-payment
 sale-correction
 sale-discounts
+sale-peek
 scale
 sensing-cores
 server-errors

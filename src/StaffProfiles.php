@@ -52,6 +52,9 @@ final class StaffProfiles
             profit BIGINT NOT NULL DEFAULT 0, sales INT NOT NULL DEFAULT 0, rank_profit TINYINT NOT NULL DEFAULT 0, rank_sales TINYINT NOT NULL DEFAULT 0,
             points INT NOT NULL DEFAULT 0, PRIMARY KEY (partner_id, period, group_id, account_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        // Satış formundaki personel kartı için bu ayın sıralama önbelleği (bayi başına tek satır, 5 dk).
+        $db->exec("CREATE TABLE IF NOT EXISTS staff_card_cache (partner_id VARCHAR(80) NOT NULL PRIMARY KEY, period CHAR(7) NOT NULL,
+            data MEDIUMTEXT NOT NULL, built_at INT UNSIGNED NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
         $db->exec("CREATE TABLE IF NOT EXISTS staff_birthday_notice (partner_id VARCHAR(80) NOT NULL, account_id VARCHAR(80) NOT NULL, year SMALLINT NOT NULL,
             sent_at INT UNSIGNED NOT NULL, channels VARCHAR(40) NOT NULL DEFAULT '', PRIMARY KEY (partner_id, account_id, year)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
@@ -191,6 +194,57 @@ final class StaffProfiles
         usort($list, static fn($x, $y) => [$y['self'], $x['position'], $x['name']] <=> [$x['self'], $y['position'], $y['name']]);
         if (!$manager) return ['canManage' => false, 'me' => $me, 'members' => $list, 'rules' => null, 'board' => null];
         return ['canManage' => $manager, 'me' => $me, 'members' => $list, 'rules' => $this->rules($partner), 'board' => $this->board($actor, $members, $now)];
+    }
+
+    /**
+     * Satış formu personel kartı: ekip üyesinin adı, unvanı, kısa yazısı, fotoğrafı, bu ayki satış adedi ve ay sıralaması (1./2./3.).
+     * Tüm ekibe açıktır (motivasyon); doğum tarihi, hobiler, uzun yazı ve para tutarları verilmez — tutarlar yalnız bayi yöneticisine.
+     * Sıralama Prim Raporu ile aynı hesaptır; bayi başına 5 dakika önbelleklenir.
+     */
+    public function cards(array $actor, int $now): array
+    {
+        if (!self::team($actor)) throw new RuntimeException('Ekip kartları yalnız klinik ekibine açıktır.', 403);
+        self::ensure($this->db);
+        $partner = (string)$actor['partner_id'];
+        $manager = self::manager($actor);
+        $period = self::period($now);
+        $q = $this->db->prepare('SELECT period,data,built_at FROM staff_card_cache WHERE partner_id=?');
+        $q->execute([$partner]);
+        $c = $q->fetch(PDO::FETCH_ASSOC);
+        $rank = null;
+        if ($c && $c['period'] === $period && (int)$c['built_at'] > $now - 300 && (int)$c['built_at'] <= $now) $rank = json_decode((string)$c['data'], true);
+        $members = $this->members($partner);
+        if (!is_array($rank)) {
+            $rank = [];
+            try {
+                $calc = $this->compute($partner, $period, $members, $now, $this->rules($partner));
+                $place = 0;
+                foreach ($calc['all'] as $r) {
+                    $p = ((int)$r['points'] > 0 || (int)$r['sales'] > 0) ? ++$place : 0;
+                    $rank[(string)$r['account']] = ['place' => $p, 'points' => (int)$r['points'], 'sales' => (int)$r['sales'],
+                        'rankSales' => (int)$r['rankSales'], 'rankProfit' => (int)$r['rankProfit'], 'revenue' => (int)$r['revenue'], 'profit' => (int)$r['profit']];
+                }
+                $this->db->prepare('INSERT INTO staff_card_cache(partner_id,period,data,built_at) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE period=VALUES(period),data=VALUES(data),built_at=VALUES(built_at)')
+                    ->execute([$partner, $period, json_encode($rank, JSON_UNESCAPED_UNICODE), $now]);
+            } catch (\Throwable $e) { error_log('VetZimo staff cards: '.get_class($e)); }
+        }
+        $q = $this->db->prepare('SELECT account_id,display_name,title,specialty,bio_short,photo FROM staff_profile WHERE partner_id=?');
+        $q->execute([$partner]);
+        $profiles = [];
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $p) $profiles[(string)$p['account_id']] = $p;
+        $out = [];
+        foreach ($members as $a => $m) {
+            $p = $profiles[$a] ?? [];
+            $r = $rank[$a] ?? [];
+            $row = ['name' => $m['name'], 'displayName' => (string)($p['display_name'] ?? ''), 'title' => (string)($p['title'] ?? ''),
+                'specialty' => (string)($p['specialty'] ?? ''), 'bioShort' => (string)($p['bio_short'] ?? ''), 'photo' => (string)($p['photo'] ?? ''),
+                'manager' => in_array('dealer', $m['roles'], true), 'self' => $a === (string)$actor['account_id'],
+                'place' => (int)($r['place'] ?? 0), 'sales' => (int)($r['sales'] ?? 0), 'points' => (int)($r['points'] ?? 0),
+                'rankSales' => (int)($r['rankSales'] ?? 0), 'rankProfit' => (int)($r['rankProfit'] ?? 0)];
+            if ($manager) { $row['revenue'] = (int)($r['revenue'] ?? 0); $row['profit'] = (int)($r['profit'] ?? 0); }
+            $out[] = $row;
+        }
+        return ['period' => $period, 'ranked' => count(array_filter($out, static fn($x) => $x['place'] > 0)), 'members' => $out];
     }
 
     /** Doğum günü eşleşmesi: 29 Şubat doğumlular artık yıl olmayan yıllarda 28 Şubat'ın ertesinde (1 Mart) kutlanır. */

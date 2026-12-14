@@ -1800,11 +1800,13 @@ try {
         header("Content-Security-Policy: default-src 'none'");
         echo $found[1]; exit;
     }
-    if (preg_match('~^/api/staff-profiles(?:/(photo|remove-photo|publish|unpublish|delete|rules))?$~D',$path,$spApi)) {
+    if (preg_match('~^/api/staff-profiles(?:/(photo|remove-photo|publish|unpublish|delete|rules|cards))?$~D',$path,$spApi)) {
         $staffProfiles=new VetNet\Cpanel\StaffProfiles($db);
         $actor=(new IdentityApi($db))->actor($_COOKIE,$now);
         header('Cache-Control: private, no-store');
         if ($method==='GET' && empty($spApi[1])) reply($staffProfiles->overview($actor,$now));
+        if ($method==='GET' && ($spApi[1] ?? '')==='cards') reply($staffProfiles->cards($actor,$now));
+        if (($spApi[1] ?? '')==='cards') reply(['error'=>'İstenen işlem bulunamadı.'],405);
         if ($method!=='POST') reply(['error'=>'İstenen işlem bulunamadı.'],405);
         if (!hash_equals((string)$actor['membership_id'],(string)($_SERVER['HTTP_X_VETNET_SCOPE'] ?? ''))) throw new RuntimeException('Çalışma alanı oturumu değişti.',409);
         $spAction=$spApi[1] ?? '';
