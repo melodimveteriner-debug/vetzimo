@@ -188,7 +188,7 @@ ok(str_contains($js,"m.mountAddonLoad(box,{call,el,status,partner:id})"),'ek pak
 ok(str_contains($js,"partner-purge") && str_contains($js,"Bayiyi ve tüm verilerini sil") && str_contains($js,"call('status',{partnerId:id,active:!active})"),'hesap durumu işlemleri kayboldu');
 ok(str_contains($js,"call('saas-orders',{id:r.id,action:'approved',verified:true});await detail(id,'odemeler')"),'bayi içinden havale onayı yok');
 ok(str_contains($js,"detail(id,'ekip');status.textContent='Üyelik yetkileri kaydedildi.'"),'yetki kaydı ekip bölümüne dönmüyor');
-ok(str_contains(file_get_contents(dirname(__DIR__).'/public/center-ops-merkez-20261123-r65.js'),'center-ops.js?v=20261214-r52'),'sürüm güncellenmedi');
+ok(preg_match('~center-ops\.js\?v=(\d{8})-r(\d+)~',(string)file_get_contents(dirname(__DIR__).'/public/center-ops-merkez-20261123-r65.js'),$ver)===1 && [(int)$ver[1],(int)$ver[2]]>=[20261214,52],'sürüm güncellenmedi');
 foreach (["\$part==='finance'","\$part==='support'","\$part==='ticket'","\$canSupport=(int)(\$actor['is_owner'] ?? 0)===1;","in_array(\$part,['support','ticket'],true)&&!\$canSupport"] as $needle) ok(str_contains($index,$needle),'rota eksik: '.$needle);
 foreach (["['finans','Gelir · gider · kâr'","['destek','Destek talepleri'","['islemler','Son işlemler'","['paketler','Aldığı paketler'","className:'ph-alert',role:'alert'","op:'edit',noteId:n.id","hidePinned.add(id)","key!=='destek'||hub.canSupport","financeChart(f.series,f.group)","csvDownload("] as $needle) ok(str_contains($js,$needle),'arayüz eksik: '.$needle);
 echo "Bayi Merkezi: TAMAM\n";

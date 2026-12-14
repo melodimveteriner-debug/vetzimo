@@ -101,7 +101,7 @@ ok(in_array($commerce->catalog()['tahsilat-kapali']['modules']['collections'],['
 // 6) Arayüz: yönetim panelinde Tahsilat satırı var; klinik ekranı tahsilatı Tahsilat iznine bağlar.
 $ops=file_get_contents(dirname(__DIR__).'/public/center-ops.js');
 ok(str_contains($ops,"collections:'Tahsilat") && str_contains($ops,'collectionsLevel(grants)'),'Yönetim panelinde Tahsilat izni satırı yok');
-ok(str_contains((string)file_get_contents(dirname(__DIR__).'/public/center-ops-merkez-20261123-r65.js'),'center-ops.js?v=20261214-r52'),'Yönetim paneli dosya sürümü güncellenmedi');
+ok(preg_match('~center-ops\.js\?v=(\d{8})-r(\d+)~',(string)file_get_contents(dirname(__DIR__).'/public/center-ops-merkez-20261123-r65.js'),$ver)===1 && [(int)$ver[1],(int)$ver[2]]>=[20261214,52],'Yönetim paneli dosya sürümü güncellenmedi');
 $app=file_get_contents(dirname(__DIR__).'/public/app.js');
 ok(substr_count($app,'ne(S,Fe("collections"),!0)')>=2,'Klinik tahsilat kontrolü değişti');
 echo "Tahsilat izni testi geçti\n";

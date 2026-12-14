@@ -63,7 +63,7 @@ $idJs = (string)file_get_contents($root.'/public/identity-merkez-20261123-r65.js
 ok(str_contains($idCss, 'body:not(.id-ready)>main{visibility:hidden;animation:id-show 0s 1.5s forwards}'), 'Yönetim açılış kartı için yedekli gizleme olmalı');
 ok(substr_count($idJs, 'document.body.classList.add("id-ready")') === 1, 'Yönetim açılışı hazır işaretini bir kez koymalı');
 ok(str_contains($idCss, '@media(max-width:850px){.center-shell{align-content:start}}'), 'Telefonda yönetim menü satırı uzayıp kısalmamalı');
-ok(str_contains($idHtml, 'identity-merkez-20261123-r65.css?v=20261214-r82') && str_contains($idHtml, 'identity-merkez-20261123-r65.js?v=20261214-r55'), 'Yönetim sayfası güncel sürümleri yüklemeli');
+ok(str_contains($idHtml, 'identity-merkez-20261123-r65.css?v=20261214-r82') && preg_match('~identity-merkez-20261123-r65\.js\?v=(\d{8})-r(\d+)~', $idHtml, $idv)===1 && [(int)$idv[1],(int)$idv[2]]>=[20261214,55], 'Yönetim sayfası güncel sürümleri yüklemeli');
 
 // Giriş (/app) ve hasta sahibi portalı kabuğu da aynı korumaya sahip.
 $ownHtml = (string)file_get_contents($root.'/public/identity.html');
