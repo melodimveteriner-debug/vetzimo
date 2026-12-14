@@ -85,4 +85,10 @@ ok(str_contains($lv, 'ring.hidden = !total;') && str_contains($lv, 'ring.classLi
 ok(str_contains($lvCss, '.lv-ring.lv-ring-wait,.lv-ring.lv-ring-wait .fg{visibility:hidden;animation:none}'), 'Halka yer tutucu stili olmalı');
 ok(str_contains((string)file_get_contents($root.'/public/app.js'), 'import("./livestock.js?v=18")'), 'Uygulama güncel büyükbaş betiğini yüklemeli');
 
+// Üst menü alt listeleri (Ayarlar, Raporlar, Hastalar…) fareyle açıldığında da ekrana sığdırılmalı: sağdan taşmasın, altta kesilmesin.
+$app = (string)file_get_contents($root.'/public/app.js');
+ok(str_contains($app, '.top-menu .nav-group:hover>.subnav,.top-menu .nav-group:focus-within>.subnav'), 'Fareyle açılan üst menü ekrana sığdırılmıyor (Ayarlar menüsü sağdan taşar)');
+ok(str_contains($app, 'document.addEventListener("mouseover",e=>{let g=e.target.closest&&e.target.closest(".top-menu .nav-group")'), 'Üst menü fareyle açılınca sığdırma çalışmıyor');
+ok(str_contains($app, 'm.style.maxHeight=Math.floor(h-8-r.top)+"px";m.style.overflowY="auto"'), 'Uzun üst menü ekran altında kesiliyor (kaydırma yok)');
+ok(substr_count($app, 'function vzClampMenus(') === 1, 'vzClampMenus birden fazla tanımlı');
 echo "yerleşim kararlılığı: tamam\n";
