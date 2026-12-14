@@ -353,9 +353,9 @@ def main():
     listed = set(re.findall(r'<a class="card" href="([^"]+)"', s))
     s = s.replace('</header><div class="cards">', '</header>' + showcase(skip=listed) + '<h2 class="sub-title">Tüm modüller</h2><div class="cards">', 1)
     if 'market-showcase.css' not in s: s = s.replace('</head>', CSS + '</head>', 1)
-    # "Neden bizi tercih etmelisiniz?" karşılaştırması + kapanış yazısı: sayfanın en sonunda (idempotent)
+    # "Neden bizi tercih etmelisiniz?" karşılaştırması + kapanış yazısı: sayfanın EN ÜSTÜNDE, başlığın hemen altında (idempotent)
     s = re.sub(r'<section class="vc-compare" data-ms-compare.*?</article></section>', '', s, flags=re.S)
-    s = s.replace('</main>', compare_html() + '</main>', 1)
+    s = re.sub(r'(<header class="intro">.*?</header>)', lambda m: m.group(1) + compare_html(), s, count=1, flags=re.S)
     s = s.replace('<h3>13 dilde arayüz</h3>', '<h3>14 dilde arayüz</h3>')
     for path, art, eyebrow, title, lead, *_ in FEATURES:
         s = re.sub(r'(<a class="card" href="' + re.escape(path) + r'"[^>]*>)<span class="eyebrow">[^<]*</span><h3>[^<]*</h3><p>[^<]*</p>',

@@ -24,7 +24,8 @@ if (($argv[1] ?? '')==='--render') {
   $sec=$m[0] ?? '';
   echo json_encode(['lang'=>$lang,'len'=>strlen($out),'sec'=>hash('sha256',$sec),
     'tr'=>str_contains($sec,'Neden bizi tercih etmelisiniz') || str_contains($sec,'Karşılaştırılan programlarda yok'),
-    'vz'=>substr_count($sec,'VetZimo')>3]),"\n";
+    'vz'=>substr_count($sec,'VetZimo')>3,
+    'top'=>($c=strpos($out,'data-ms-compare'))!==false && $c>strpos($out,'<header class="intro"') && $c<(int)strpos($out,'data-ms-showcase')]),"\n";
   exit(0);
 }
 
@@ -32,6 +33,10 @@ if (($argv[1] ?? '')==='--render') {
 $tr=(string)file_get_contents($file('/platform/ozellikler'));
 ok(substr_count($tr,'data-ms-compare')===1,'Karşılaştırma bölümü yok ya da birden fazla');
 ok(str_contains($tr,'Neden bizi tercih etmelisiniz?') && str_contains($tr,'HER ZAMAN ON ADIM ÖNDE'),'Başlık veya kapanış yazısı eksik');
+// Karşılaştırma Özellikler sayfasının EN ÜSTÜNDE: başlığın hemen ardından, "Yeni özellikler" vitrininden önce
+ok((bool)preg_match('~<header class="intro">.*?</header><section class="vc-compare" data-ms-compare~s',$tr),'Karşılaştırma sayfanın en üstünde (başlığın hemen altında) değil');
+ok(strpos($tr,'data-ms-compare')<strpos($tr,'data-ms-showcase'),'Karşılaştırma vitrinden sonra kalmış');
+ok(str_contains((string)file_get_contents($root.'/bin/market-features.py'),"lambda m: m.group(1) + compare_html()"),'Üretici karşılaştırmayı en üste koymuyor');
 ok(str_contains($tr,'<h3>14 dilde arayüz</h3>') && !str_contains($tr,'<h3>13 dilde arayüz</h3>'),'Dil sayısı 14 değil');
 preg_match('~<thead>(.*?)</thead>~s',$tr,$th);
 $heads=array_values(array_filter(array_map('trim',preg_split('~<[^>]+>~',$th[1] ?? ''))));
@@ -92,6 +97,7 @@ foreach ($handles as [$proc,$pp,$l]) {
   ok(proc_close($proc)===0 && $e==='','Süreç hatası ('.$l.'): '.$e);
   $j=json_decode(trim($o),true); ok(is_array($j),'Süreç çıktısı okunamadı: '.$l);
   ok(!$j['tr'] && $j['vz'] && $j['len']>20000,"$l: karşılaştırma çevrilmedi ya da eksik");
+  ok(!empty($j['top']),"$l: karşılaştırma sayfanın en üstünde değil");
   $res[$l][]=$j['sec'];
 }
 foreach ($res as $l=>$h) ok(count($h)===2 && $h[0]===$h[1],"$l: eşzamanlı çeviri sonuçları farklı");
