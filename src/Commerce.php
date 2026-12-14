@@ -225,6 +225,11 @@ final class Commerce
             $settings=json_decode($row['settings'],true,32,JSON_THROW_ON_ERROR);
             // Merkezden silinen paket hiçbir listede ve satış sitesinde görünmez.
             if (($settings['deleted'] ?? false)===true) { unset($plans[$id]); continue; }
+            // Yönetim paneli ve satış sitesi Tahsilat iznini bayinin gerçekte aldığı düzeyde görür (packageActor ile aynı kural).
+            if (isset($settings['modules']) && is_array($settings['modules']) && (!isset($settings['modules']['collections'])
+                || ($settings['modules']['collections']==='none' && ($settings['collectionsSet'] ?? false)!==true))) {
+                $settings['modules']['collections']=self::collectionsLevel($settings['modules']);
+            }
             $plans[$id]=array_replace($plans[$id] ?? ['id'=>$id,'terms'=>(object)[]],$settings);
         }
         return $plans;
@@ -294,6 +299,9 @@ final class Commerce
             if (!in_array($grant,['none','read','write'],true)) throw new RuntimeException('Modül yetkisi geçersiz.',422);
             $settings['modules'][$key]=$grant;
         }
+        // Tahsilat: formda açıkça seçildiyse o düzey korunur (Kapalı dahil); gönderilmediyse Satış/Muhasebe düzeyinden türetilir.
+        $settings['collectionsSet']=is_object($modules) && isset($modules->collections);
+        if (!$settings['collectionsSet']) $settings['modules']['collections']=self::collectionsLevel($settings['modules']);
         // Özellikler: işaretlenmeyen özellik bu paketteki bayilerde kapalıdır (menüde görünmez, sunucu da reddeder).
         $caps=$body->capabilities ?? null;
         $settings['capabilities']=[];
@@ -309,6 +317,14 @@ final class Commerce
         $reuse=$create && $this->db->query('SELECT 1 FROM clinic_package_settings WHERE plan_id='.$this->db->quote($id))->fetchColumn();
         $this->db->prepare('INSERT INTO clinic_package_settings(plan_id,settings) VALUES (?,?)'.($create && !$reuse?'':' ON DUPLICATE KEY UPDATE settings=VALUES(settings)'))
             ->execute([$id,json_encode($settings,JSON_THROW_ON_ERROR)]);
+    }
+
+    /** Tahsilat izni seçilmemişse Satış veya Muhasebe izninden hangisi yüksekse o düzeydedir. */
+    public static function collectionsLevel(array $modules): string
+    {
+        $rank=['none'=>0,'read'=>1,'write'=>2];
+        $level=max($rank[$modules['expenses'] ?? 'none'] ?? 0,$rank[$modules['sales'] ?? 'none'] ?? 0);
+        return (string)array_search($level,$rank,true);
     }
 
     public function packageActor(array $actor): array
@@ -327,11 +343,11 @@ final class Commerce
         }
         if (isset($settings['modules'])) {
             $actor['packageModules']=$settings['modules'];
-            // Tahsilat ayrı modül oldu; eski paketlerde Muhasebe veya Satış hangisi açıksa o düzeyde gelir.
-            if (!isset($actor['packageModules']['collections'])) {
-                $rank=['none'=>0,'read'=>1,'write'=>2];
-                $level=max($rank[$settings['modules']['expenses'] ?? 'none'] ?? 0,$rank[$settings['modules']['sales'] ?? 'none'] ?? 0);
-                $actor['packageModules']['collections']=array_search($level,$rank,true);
+            // Tahsilat ayrı modül oldu; eski paketlerde Muhasebe veya Satış hangisi açıksa o düzeyde gelir. Yönetim panelinde
+            // Tahsilat satırı yokken kaydedilen paketlere yanlışlıkla "Kapalı" yazılmıştı: açıkça seçilmediyse yine türetilir.
+            if (!isset($actor['packageModules']['collections'])
+                || ($actor['packageModules']['collections']==='none' && ($settings['collectionsSet'] ?? false)!==true)) {
+                $actor['packageModules']['collections']=self::collectionsLevel($settings['modules']);
             }
         }
         if (isset($settings['capabilities']) && is_array($settings['capabilities'])) $actor['packageFeatures']=array_map(static fn($v)=>$v===true,$settings['capabilities']);

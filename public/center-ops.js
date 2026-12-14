@@ -199,10 +199,12 @@ export async function mountCenterSuite(ui,session){
  }
  const statuses={active:'Etkin',pending:'Beklemede',revoked:'Kapalı'};
  const moduleLabels={appointments:'Randevular',clients:'Müşteriler',patients:'Hastalar ve klinik kayıtlar',
-  followups:'Aşı ve takip',sales:'Satışlar',products:'Ürünler ve stok',expenses:'Muhasebe',
+  followups:'Aşı ve takip',sales:'Satışlar',collections:'Tahsilat (satış bakiyesine sonradan ödeme alma)',products:'Ürünler ve stok',expenses:'Muhasebe',
   reports:'Raporlar',messages:'Mesajlar ve şablonlar',support:'Destek',esmm:'e-SMM ayarları',
   overviewClients:'Genel bakış · Müşteri grafiği',overviewPatients:'Genel bakış · Hasta grafiği',
   vaccines:'Aşı kayıtları',shares:'Bildirimler',exam:'Muayene özetleri',lab:'Laboratuvar fotoğrafları',xray:'Röntgen fotoğrafları'};
+ // Tahsilat izni kaydedilmemiş eski üyelik/paketlerde Satış veya Muhasebe izninden yüksek olanı kadardır (sunucuyla aynı kural).
+ const collectionsLevel=m=>['write','read'].find(x=>[m?.sales,m?.expenses].includes(x))||'none';
  const number=new Intl.NumberFormat('tr-TR');
  async function overview(){
   const [ov,db]=await Promise.all([call('overview'),call('dashboard').catch(()=>({}))]);
@@ -1268,7 +1270,7 @@ export async function mountCenterSuite(ui,session){
   const selects=keys.map(key=>{
    const wrapper=selectField(key,moduleLabels[key],choices);
    const select=wrapper.querySelector('select');
-   select.setAttribute('aria-label',moduleLabels[key]);select.value=grants[key]||'none';
+   select.setAttribute('aria-label',moduleLabels[key]);select.value=grants[key]||(key==='collections'&&member.role!=='customer'?collectionsLevel(grants):'none');
    return select;
   });
   const form=makeForm([],'Yetkileri kaydet',async values=>{

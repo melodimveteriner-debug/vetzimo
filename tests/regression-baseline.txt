@@ -16,6 +16,7 @@ clinic-guide-livestock
 clinic-legal
 clinical-record
 cold
+collections-permission
 concurrency
 consent
 core

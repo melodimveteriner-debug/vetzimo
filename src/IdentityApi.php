@@ -124,6 +124,11 @@ final class IdentityApi
     {
         $keys=$role==='customer'?ClinicAccess::CUSTOMER_SECTIONS:[...array_keys(ClinicAccess::MODULES),...array_unique(array_values(ClinicAccess::ACTION_GRANTS)),...array_keys(ClinicAccess::FEATURES)];
         $result=[];
+        // Tahsilat izni gönderilmediyse (eski formlar) Satış/Muhasebe düzeyinden türetilir; "İzin yok" yazılıp tahsilat kilitlenmez.
+        if ($role!=='customer' && !isset($input->collections)) {
+            $input=clone $input;
+            $input->collections=Commerce::collectionsLevel(['sales'=>is_string($input->sales ?? null)?$input->sales:'none','expenses'=>is_string($input->expenses ?? null)?$input->expenses:'none']);
+        }
         foreach($keys as $key) {
             $value=$input->$key ?? (isset(ClinicAccess::FEATURES[$key]) || ($role==='customer' && in_array($key,ClinicAccess::CUSTOMER_DEFAULT_ON,true)) ? ($role==='customer'?'read':'write') : 'none');
             if(!in_array($value,$role==='customer'?['none','read']:['none','read','write'],true)) throw new RuntimeException('İzin değeri geçersiz.',422);
