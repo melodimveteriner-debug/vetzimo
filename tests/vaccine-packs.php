@@ -217,7 +217,7 @@ foreach (['vpack_plan','vpack','vpack_item','vpack_use'] as $tb) {
   ok((int)$db->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='$tb' AND COLUMN_NAME='partner_id'")->fetchColumn()===1,"$tb bayi silinince temizlenmez (partner_id yok)");
 }
 $idx=file_get_contents(dirname(__DIR__).'/public/index.php'); $app=file_get_contents(dirname(__DIR__).'/public/app.js'); $js=file_get_contents(dirname(__DIR__).'/public/vaccine-packs.js');
-ok(substr_count($idx,'/api/vaccine-packs(?:/(')===1 && str_contains($idx,"'VaccinePacks'] as \$class"),'index.php rotası/yüklemesi eksik');
+ok(substr_count($idx,'/api/vaccine-packs(?:/(')===1 && (bool)preg_match("~'VaccinePacks'[,\\]][^;]*as \\\$class~",$idx),'index.php rotası/yüklemesi eksik');
 ok(str_contains($idx,'HTTP_X_VETNET_SCOPE') && preg_match('~vaccine-packs.{0,900}HTTP_X_VETNET_SCOPE~s',$idx),'yazma isteğinde oturum kapsamı denetlenmiyor');
 ok(substr_count($app,'if(e==="asi-paketleri")return')===1 && substr_count($app,'vzPackAuto(s)')===1 && substr_count($app,'function vzPackAuto(')===1 && substr_count($app,'["asi-paketleri","syringe","Aşı Paketleri"]')===1,'app.js bağlantıları eksik veya tekrarlı');
 ok(str_contains($app,'["vaccineCatalog","syringe","Aşı Listesi"],["asi-paketleri","syringe","Aşı Paketleri"]]') && !str_contains($app,'["siramatik","list","Sıramatik"],["asi-paketleri"'),'Aşı Paketleri, Aşı Takvimi alt sekmesi olmalı (üst menüde ikinci kez seçili görünmesin)');

@@ -35,6 +35,7 @@ final class ClinicAccess
         'vaccinePacks'=>'Aşı paketleri (peşin satış, dozdan düşme, kalan doz)',
         'cashBoxes'=>'Çoklu kasa ve gün sonu (kasalar, aktarım, sayım, Z raporu)',
         'staffHr'=>'İzin, vardiya ve mesai (izin talebi/onayı, vardiya planı, giriş-çıkış)',
+        'bossBoard'=>'Patron ekranı (yöneticinin tek bakış günlük özeti, hedef ve uyarılar)',
     ];
     /** Hasta sahibi portalında gösterilebilecek bölümler. Yeni bölümler (evden takip, borç, belgeler) varsayılan olarak açıktır. */
     public const CUSTOMER_SECTIONS = ['vaccines','appointments','shares','exam','lab','xray','homeCare','balance','documents'];

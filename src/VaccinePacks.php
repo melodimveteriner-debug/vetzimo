@@ -245,7 +245,8 @@ final class VaccinePacks
         return $out;
     }
 
-    private function stats(string $partner, string $branch, int $now, string $today): array
+    /** Paket özeti (Aşı paketleri sayfası ve Patron ekranı). */
+    public function stats(string $partner, string $branch, int $now, string $today): array
     {
         $b = $branch !== '' ? ' AND branch_id=?' : '';
         $args = $branch !== '' ? [$partner, $branch] : [$partner];

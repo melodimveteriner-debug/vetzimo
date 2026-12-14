@@ -251,7 +251,7 @@ foreach (['hr_profile','hr_plan_meta','hr_shift_template','hr_clock'] as $tb) {
 
 // 11) Uygulama bağlantıları
 $root=dirname(__DIR__); $idx=file_get_contents($root.'/public/index.php'); $app=file_get_contents($root.'/public/app.js'); $js=file_get_contents($root.'/public/staff-hr.js');
-ok(str_contains($idx,"'StaffHr']") && str_contains($idx,'/api/hr(?:/(leave|decide|cancel|shift|shift-week|copy-week|template|template-delete|profile|clock-in|clock-out|clock-edit|clock-delete))?$'),'index.php rotası eksik');
+ok((bool)preg_match("~'StaffHr'[,\\]]~",$idx) && str_contains($idx,'/api/hr(?:/(leave|decide|cancel|shift|shift-week|copy-week|template|template-delete|profile|clock-in|clock-out|clock-edit|clock-delete))?$'),'index.php rotası eksik');
 ok((bool)preg_match('~/api/hr.{0,900}HTTP_X_VETNET_SCOPE.{0,200}staffHr->act~s',$idx),'İK yazımında oturum kapsamı denetimi yok');
 ok(str_contains($app,'if(e==="insan-kaynaklari")return!!S.php&&!S.preview&&["dealer","branch","staff"].includes(S.role)&&vzF("staffHr");'),'app.js rota izni eksik');
 ok(str_contains($app,'["insan-kaynaklari","calendar","İzin, vardiya ve mesai"]') && str_contains($app,'"insan-kaynaklari":"settings"'),'app.js alt sekme/grup eksik');

@@ -210,7 +210,7 @@ foreach (['cash_box','cash_move','cash_count'] as $tb) {
 
 // 12) Uygulama bağlantıları
 $root=dirname(__DIR__); $idx=file_get_contents($root.'/public/index.php'); $app=file_get_contents($root.'/public/app.js'); $js=file_get_contents($root.'/public/cash-boxes.js');
-ok(str_contains($idx,"'CashBoxes']") && str_contains($idx,'/api/cash-boxes(?:/(box|box-toggle|defaults|transfer|adjust|reverse|count|reopen))?$'),'index.php rotası eksik');
+ok((bool)preg_match("~'CashBoxes'[,\\]]~",$idx) && str_contains($idx,'/api/cash-boxes(?:/(box|box-toggle|defaults|transfer|adjust|reverse|count|reopen))?$'),'index.php rotası eksik');
 ok(str_contains($idx,"hash_equals((string)\$actor['membership_id'],(string)(\$_SERVER['HTTP_X_VETNET_SCOPE'] ?? ''))) throw new RuntimeException('Çalışma alanı oturumu değişti.',409);\n        reply(\$cashBoxes"),'kasa yazımında oturum kapsamı denetimi yok');
 ok(str_contains($app,'if(e==="kasalar")return!!S.php&&!S.preview&&H("expenses")&&vzF("cashBoxes");'),'app.js rota izni eksik');
 ok(str_contains($app,'["kasalar","wallet","Kasalar ve gün sonu"]') && str_contains($app,'"kasalar":"expenses"'),'app.js alt sekme/grup eksik');
