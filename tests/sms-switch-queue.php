@@ -6,7 +6,7 @@ declare(strict_types=1);
 // süresi dolan kayıt, telefon hattının bozulmaması, bayi izolasyonu ve çoklu süreçle eşzamanlı onarım + gönderim
 // (çift kredi düşümü ve çift gönderim olmaz). Ters yön: telefon hattı seçilince ya da VetZimo SMS kapanınca VetZimo'da bekleyenler
 // telefona döner (kredi iade). Aynı kişiye aynı mesaj ikinci kez gitmez (iki yolda da). Kuyruk = gönderim geçmişi (personel dahil).
-use VetNet\Cpanel\{Database,Installer,DealerLogin,SessionRepository,DealerWorkspace,ClinicApi,IdentityApi,PhoneGateway,OmniInbox,AppointmentReminders,Commerce,SmsProvider,AddonPackages,BulkClinicMessages};
+use VetNet\Cpanel\{Database,Installer,DealerLogin,SessionRepository,DealerWorkspace,ClinicApi,IdentityApi,PhoneGateway,OmniInbox,AppointmentReminders,Commerce,SmsProvider,AddonPackages,BulkClinicMessages,PermitCampaign};
 require __DIR__.'/bootstrap.php';
 function ok(bool $value,string $message): void { if(!$value) throw new RuntimeException($message); }
 $key=base64_encode(str_repeat('k',32));
@@ -213,4 +213,35 @@ $queue=array_column($gw->status($staff,$now)['outbox'] ?? [],'id');
 $hist=array_map(fn($i)=>(int)substr((string)$i['id'],2),array_filter($bulk->history($staff,'sms')['items'],fn($i)=>str_starts_with((string)$i['id'],'gw')));
 ok($queue!==[] && !array_diff(array_map('intval',$queue),$hist),'Kuyrukta görünen mesaj personelin gönderim geçmişinde yok: '.json_encode(array_values(array_diff(array_map('intval',$queue),$hist))));
 ok(in_array($q3,$hist,true),'Bekleyen mesaj geçmişte görünmüyor');
+// 14) KVKK onay kampanyası SMS'i VetZimo'dan gidince de ilerler: telefon eşitlemesi gelmez; zamanlanmış görev (tickAll)
+// yeni kişileri sıraya alır, gönderilenler kampanya kartında "gönderildi" ve VetZimo SMS geçmişinde görünür.
+// (13. adımda hizmet kapatılıp açıldı: sahte Netgsm'in güncel anahtarı yeniden girilir.)
+$sp->save((object)['enabled'=>true,'apiKey'=>$state()['refresh'],'sender'=>'VETZIMO','iys'=>'NONE']);
+$addon->add($partner,'vsms',200-$credit(),'Paket','grant:kvkk',$now);
+$gw->saveSettings($actor,(object)(['sms'=>true,'smsVia'=>'vetzimo','smsPerDay'=>200,'smsInterval'=>60,'smsAscii'=>false]+$open),$now);
+ok($gw->smsVia($partner)==='netgsm','Kampanya testi için yol VetZimo değil');
+$data=$work->read($cookies,$now); $st=$data['state'];
+for ($i=1;$i<=12;$i++) $st->clients[]=(object)['id'=>'k'.$i,'branch'=>'merkez','name'=>'Kampanya '.$i,'phone'=>sprintf('0533 400 %02d %02d',$i,$i),'sms'=>'Var','whatsapp'=>'Var'];
+$api->save($cookies,$actor['membership_id'],$now,(object)['revision'=>$data['revision'],'state'=>$st]);
+$pc=new PermitCampaign($db,'https://klinik.example');
+$opt=fn(array $o)=>(object)($o+['template'=>'','sendStart'=>'00:00','sendEnd'=>'23:59']);
+$o=$pc->save($actor,$opt(['active'=>true,'sms'=>true,'whatsapp'=>false,'dailyLimit'=>100]),$now);
+$kv=fn()=>$db->query("SELECT via,status,COUNT(*) n FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND source='bulk' AND source_ref LIKE 'kvkk:%' GROUP BY via,status")->fetchAll(PDO::FETCH_ASSOC);
+$first=(int)$o['stats']['queuedToday'];
+// VetZimo yolunda parti büyüktür (telefon yolundaki 4 kişilik tampon değil): tüm uygun kişiler (≥12) ilk turda sıraya girer
+ok($first>=12 && !array_filter($kv(),fn($r)=>$r['via']!=='netgsm'),'VetZimo yolunda kampanya telefon sınırına takıldı / telefona gitti: '.json_encode([$first,$kv()]));
+for ($i=0;$i<3;$i++) $sp->dispatch($now+5+$i,300);
+$g=$pc->get($actor,$now+60);
+ok($g['stats']['sentToday']===$first && $g['stats']['waiting']===0,'VetZimo ile giden kampanya mesajı "gönderildi" sayılmadı: '.json_encode([$g['stats'],$kv(),$db->query("SELECT error FROM phone_outbox WHERE source='bulk' AND status='failed' LIMIT 1")->fetchColumn()]));
+$vh=array_filter($gw->history($partner,'sms',500,'vetzimo'),fn($h)=>$h['kind']==='bulk' && str_contains($h['body'],'klinik.example/o/'));
+ok(count($vh)===$first,'Gönderilen kampanya mesajları VetZimo SMS geçmişinde yok');
+// Yeni onaysız kişiler gelir; telefon eşitlemesi olmadan zamanlanmış görev ilerletir (çoklu çağrı → tek tur)
+$data=$work->read($cookies,$now); $st=$data['state'];
+for ($i=13;$i<=15;$i++) $st->clients[]=(object)['id'=>'k'.$i,'branch'=>'merkez','name'=>'Kampanya '.$i,'phone'=>sprintf('0533 400 %02d %02d',$i,$i),'sms'=>'Var','whatsapp'=>'Var'];
+$api->save($cookies,$actor['membership_id'],$now,(object)['revision'=>$data['revision'],'state'=>$st]);
+$added=$pc->tickAll($now+400)+$pc->tickAll($now+401)+(new PermitCampaign($db,'https://klinik.example'))->tickAll($now+402);
+ok($added===3 && (int)$db->query("SELECT COUNT(*) FROM clinic_permit_campaign_log WHERE partner_id=".$db->quote($partner))->fetchColumn()===$first+3,'Zamanlanmış görev kampanyayı ilerletmedi / çift sıraya aldı: '.$added);
+$sp->dispatch($now+410,300);
+ok($pc->get($actor,$now+420)['stats']['sentToday']===$first+3,'Yeni kişilere gönderilmedi');
+ok((int)$db->query("SELECT COUNT(*) FROM (SELECT phone FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND source='bulk' AND source_ref LIKE 'kvkk:%' AND status IN ('sent','unknown') GROUP BY phone HAVING COUNT(*)>1) d")->fetchColumn()===0,'Aynı kişiye kampanya mesajı iki kez gitti');
 echo "sms-switch-queue: tamam\n";

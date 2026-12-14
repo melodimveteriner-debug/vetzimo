@@ -27,6 +27,9 @@ try {
         try { $p = new VetNet\Cpanel\SmsProvider($db); $p->heal(time()); $p->dispatch(time(), 300); $p->reports(time()); }
         catch (Throwable $e) { fwrite(STDERR, 'VetZimo SMS kuyruğu gönderilemedi ('.get_class($e).').'.PHP_EOL); }
     };
+    // KVKK onay kampanyası: SMS'i VetZimo'dan giden klinikte telefon eşitlemesi gelmez; açık kampanyalar burada ilerler.
+    try { (new VetNet\Cpanel\PermitCampaign($db, (string)($config['origin'] ?? '')))->tickAll(time()); }
+    catch (Throwable $e) { fwrite(STDERR, 'KVKK kampanyası ilerletilemedi ('.get_class($e).').'.PHP_EOL); }
     $sms();
     $pregnant = 0;
     try { $pregnant = (int)$db->query('SELECT COUNT(*) FROM clinic_pregnancy WHERE ended IS NULL')->fetchColumn(); } catch (PDOException) {}

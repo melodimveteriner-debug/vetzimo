@@ -25,6 +25,7 @@ final class PermitCampaign
     public const LINK_TTL = 30 * 86400;
     private const FIELDS = ['klinik', 'klinik_telefon', 'sahip', 'link'];
     private const BUFFER = 4;      // kuyrukta aynı anda bekleyen en çok kampanya kişisi
+    private const BUFFER_VZ = 40;  // SMS VetZimo'dan (Netgsm) gidiyorsa: telefon sınırı yok, her turda daha büyük parti
     private const THROTTLE = 120;  // cihaz eşitlemesinde en sık çalışma aralığı (sn)
 
     public function __construct(private readonly PDO $db, private readonly string $origin = '') {}
@@ -189,6 +190,7 @@ final class PermitCampaign
     {
         self::guard($actor, false);
         $s = $this->settings($actor['partner_id']);
+        if ((int)$s['active']) { try { $this->tick($actor['partner_id'], $now); } catch (\Throwable) {} } // 2 dakikada en çok bir kez
         $state = self::state($this->db, $actor['partner_id']);
         [, $stats] = $this->candidates($actor['partner_id'], $state, $now, 0);
         [$today, $total, $signed] = $this->run(function () use ($actor, $now) {
@@ -419,18 +421,38 @@ final class PermitCampaign
      */
     private function room(string $partner, array $channels, array $gs, int $now): int
     {
-        $room = self::BUFFER;
+        $room = PHP_INT_MAX;
+        $gw = new PhoneGateway($this->db);
         foreach ($channels as $ch) {
+            // VetZimo SMS (Netgsm): telefon eşitlemesini beklemez, her turda daha büyük parti sıraya girer.
+            $vz = $ch === 'sms' && $gw->smsVia($partner) === 'netgsm';
             $q = $this->db->prepare("SELECT SUM(source='bulk' AND source_ref LIKE 'kvkk:%' AND status='queued'),
                 SUM(priority<2 AND status='queued'),
                 SUM(status IN ('claimed','sent','unknown') AND COALESCE(claimed_at,done_at)>=?)
                 FROM phone_outbox WHERE partner_id=? AND channel=? AND (status='queued' OR created_at>=?)");
             $q->execute([self::dayStart($now), $partner, $ch, self::dayStart($now) - 3 * 86400]);
             [$waiting, $priority, $used] = array_map('intval', $q->fetch(PDO::FETCH_NUM) ?: [0, 0, 0]);
+            // VetZimo SMS de toplu mesajda kliniğin "günde en fazla SMS" ayarına uyar (SmsProvider::dispatch); yalnız parti büyüktür.
             $perDay = (int)($ch === 'sms' ? ($gs['smsPerDay'] ?? 0) : ($gs['waPerDay'] ?? 0));
-            $room = min($room, self::BUFFER - $waiting, $perDay - $used - $priority - $waiting);
+            $room = min($room, ($vz ? self::BUFFER_VZ : self::BUFFER) - $waiting, $perDay - $used - $priority - $waiting);
         }
-        return max(0, $room);
+        return max(0, $room === PHP_INT_MAX ? 0 : $room);
+    }
+
+    /**
+     * Açık kampanyaların hepsini ilerletir (zamanlanmış görev her çalışmada çağırır). Telefon eşitlemesi yalnız telefon hattı
+     * kullanan klinikte gelir; SMS'i VetZimo'dan giden klinikte kampanya bu çağrıyla ilerler. Her klinik kendi kilidiyle (last_run) çalışır.
+     * @return int kuyruğa eklenen kişi
+     */
+    public function tickAll(int $now, int $maxPartners = 500): int
+    {
+        try { $ids = $this->db->query('SELECT partner_id FROM clinic_permit_campaign WHERE active=1 LIMIT '.max(1, $maxPartners))->fetchAll(PDO::FETCH_COLUMN); }
+        catch (\PDOException) { return 0; }
+        $n = 0;
+        foreach ($ids as $partner) {
+            try { $n += $this->tick((string)$partner, $now); } catch (\Throwable $e) { error_log('KVKK kampanyası: '.get_class($e)); }
+        }
+        return $n;
     }
 
     /**
