@@ -485,9 +485,14 @@ final class SmsProvider
                 $d = $this->db->prepare("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=? AND via='netgsm' AND priority>0 AND status IN ('claimed','sent','unknown') AND claimed_at>=?");
                 $d->execute([$p, PhoneGateway::dayStart($now)]);
                 $today[$p] = (int)$d->fetchColumn();
-                $room = min($cap - count($rows), (int)$settings[$p]['smsPerDay'] - $today[$p]);
+                // Hatırlatmalar (öncelik 1: randevu, aşı, doğum günü) günlük sınıra takılmaz, toplu mesajdan önce gider; günlük sınır
+                // yalnız toplu mesaj/kampanyayı (öncelik 2) keser. Böylece kampanya hatırlatmaların hakkını tüketemez.
+                $r = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND via IN ('netgsm','wacloud') AND status='queued' AND priority=1 AND not_before<=? ORDER BY id LIMIT ".max(1, $cap - count($rows)));
+                $r->execute([$p, $now]);
+                array_push($rows, ...$r->fetchAll(PDO::FETCH_ASSOC));
+                $room = min($cap - count($rows), (int)$settings[$p]['smsPerDay'] - $today[$p] - count(array_filter($rows, static fn($x) => $x['partner_id'] === $p && (int)$x['priority'] === 1)));
                 if ($room <= 0) continue;
-                $b = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND via IN ('netgsm','wacloud') AND status='queued' AND priority>0 AND not_before<=? ORDER BY priority,id LIMIT ".(int)$room);
+                $b = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND via IN ('netgsm','wacloud') AND status='queued' AND priority>1 AND not_before<=? ORDER BY priority,id LIMIT ".(int)$room);
                 $b->execute([$p, $now]);
                 array_push($rows, ...$b->fetchAll(PDO::FETCH_ASSOC));
             }
@@ -509,7 +514,7 @@ final class SmsProvider
                             $d->execute([$p, PhoneGateway::dayStart($now)]);
                             $today[$p] = (int)$d->fetchColumn();
                         }
-                        if ($today[$p] >= (int)$settings[$p]['smsPerDay']) continue;
+                        if ((int)$row['priority'] > 1 && $today[$p] >= (int)$settings[$p]['smsPerDay']) continue;
                     }
                 }
                 $u = $this->db->prepare("UPDATE phone_outbox SET status='claimed',device_id=?,claimed_at=? WHERE id=? AND status='queued'");

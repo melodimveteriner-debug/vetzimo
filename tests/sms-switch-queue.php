@@ -244,4 +244,61 @@ ok($added===3 && (int)$db->query("SELECT COUNT(*) FROM clinic_permit_campaign_lo
 $sp->dispatch($now+410,300);
 ok($pc->get($actor,$now+420)['stats']['sentToday']===$first+3,'Yeni kişilere gönderilmedi');
 ok((int)$db->query("SELECT COUNT(*) FROM (SELECT phone FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND source='bulk' AND source_ref LIKE 'kvkk:%' AND status IN ('sent','unknown') GROUP BY phone HAVING COUNT(*)>1) d")->fetchColumn()===0,'Aynı kişiye kampanya mesajı iki kez gitti');
+
+// ── 15) Yarım kalan hatırlatmalar devam eder + hatırlatma ile toplu mesaj ayrıdır + onay/şifre SMS'i her saatte gider.
+// Eski sürümde VetZimo SMS'e geçişte (kredi yetmeyince) telefon kuyruğundaki hatırlatma "iptal", kuyruğa alınamayan hatırlatma
+// kalıcı "reddedildi" yazılıyordu ve bir daha denenmiyordu. Randevu/aşı saati geçmediyse yeniden kuyruğa alınıp gönderilmeli;
+// kişinin elle iptal ettiği hatırlatma yeniden gönderilmez. Günlük SMS sınırı (toplu/kampanya) dolmuş olsa da hatırlatma gider.
+$pc->save($actor,$opt(['active'=>false,'sms'=>true,'whatsapp'=>false,'dailyLimit'=>100]),$now);
+$data=$work->read($cookies,$now); $st=$data['state'];
+$appt2=(new DateTimeImmutable('@'.($now+6*3600)))->setTimezone($zone);
+$st->appointments[]=(object)['id'=>'a2','branch'=>'merkez','patient'=>'p2','client'=>'c2','date'=>$appt2->format('Y-m-d'),'time'=>$appt2->format('H:i'),'status'=>'Planlandı','service'=>'Kontrol'];
+$api->save($cookies,$actor['membership_id'],$now,(object)['revision'=>$data['revision'],'state'=>$st]);
+$db->exec("DELETE FROM clinic_appointment_reminder"); $db->exec("DELETE FROM phone_outbox WHERE source='reminder'");
+$gw->saveSettings($actor,(object)(['sms'=>true,'smsVia'=>'vetzimo','smsPerDay'=>3,'smsInterval'=>60,'smsAscii'=>false]+$open),$now);
+(new AppointmentReminders($db))->run([],$now);
+$byBody=function(string $needle) use ($db,$partner){ $q=$db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND source='reminder' AND body LIKE ?"); $q->execute([$partner,'%'.$needle.'%']); return $q->fetch(PDO::FETCH_ASSOC); };
+$ra=$byBody('Pamuk için randevunuz'); $rf=$byBody('Kuduz'); $r2=$byBody('Karabaş için randevunuz');
+ok($ra && $rf && $r2,'Hatırlatmalar oluşmadı: '.json_encode(array_column($rems(),'body')));
+// Eski sürümün izleri: (a) kuyruğa alınamadan "reddedildi", (b) geçişte kredi yetmediği için iptal, (c) kişi elle iptal etti
+$db->prepare('DELETE FROM phone_outbox WHERE id=?')->execute([$ra['id']]);
+$db->prepare("UPDATE clinic_appointment_reminder SET status='rejected',provider_reference='' WHERE dispatch_key=?")->execute([$ra['source_ref']]);
+$db->prepare("UPDATE phone_outbox SET status='cancelled',via='',charge='',units=0,error=?,done_at=? WHERE id=?")->execute(["VetZimo SMS'e geçildi; SMS krediniz yetmediği için gönderilmedi.",$now,$rf['id']]);
+$db->prepare("UPDATE clinic_appointment_reminder SET status='rejected' WHERE dispatch_key=?")->execute([$rf['source_ref']]);
+$db->prepare("UPDATE phone_outbox SET status='cancelled',error='İptal eden: Dr. Ayşe',done_at=? WHERE id=?")->execute([$now,$r2['id']]);
+$db->prepare("UPDATE clinic_appointment_reminder SET status='rejected' WHERE dispatch_key=?")->execute([$r2['source_ref']]);
+// Günlük SMS sınırı (3) bugün toplu/kampanya mesajlarıyla zaten dolu; sırada bir toplu mesaj da var
+$usedToday=(int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND via='netgsm' AND priority>0 AND status IN ('claimed','sent','unknown') AND claimed_at>=".PhoneGateway::dayStart($now))->fetchColumn();
+ok($usedToday>=3,'Test hazırlığı: günlük sınır dolu değil: '.$usedToday);
+$db->prepare("INSERT INTO phone_outbox (partner_id,channel,phone,body,source,source_ref,priority,created_at,via) VALUES (?,'sms','+905327770051','Toplu duyuru','bulk','bulk:limit',2,?,'netgsm')")->execute([$partner,$now]);
+$bulkId=(int)$db->lastInsertId();
+$sentBefore=count($state()['sent']);
+// Çoklu süreç: 4 süreç aynı anda hatırlatma + onarım + gönderim çalıştırır
+$procs=[]; $pipes=[];
+for($i=0;$i<4;$i++) $procs[]=proc_open([PHP_BINARY,__FILE__,'work'],[1=>['pipe','w'],2=>['pipe','w']],$pipes[$i]);
+$errs='';
+foreach($procs as $i=>$p){ stream_get_contents($pipes[$i][1]); $errs.=stream_get_contents($pipes[$i][2]); ok(proc_close($p)===0,'İşçi süreç hata verdi: '.$errs); }
+(new AppointmentReminders($db))->run([],time()); $sp->dispatch(time(),100);
+$texts=array_column(array_slice($state()['sent'],$sentBefore),'text');
+$cnt=fn(string $n)=>count(array_filter($texts,fn($t)=>str_contains($t,$n)));
+ok($cnt('Pamuk için randevunuz')===1,'Reddedilmiş kalan randevu hatırlatması devam etmedi / çift gitti: '.$cnt('Pamuk için randevunuz').' '.json_encode([$rems(),$texts]));
+ok($cnt('Kuduz')===1,'Geçişte iptal edilen aşı hatırlatması devam etmedi / çift gitti: '.$cnt('Kuduz').' '.json_encode($texts));
+ok($cnt('Karabaş için randevunuz')===0,'Elle iptal edilen hatırlatma yeniden gönderildi');
+ok($row($bulkId)['status']==='queued','Günlük sınır dolduğu hâlde toplu mesaj gönderildi');
+$st2=$db->query("SELECT dispatch_key,status FROM clinic_appointment_reminder")->fetchAll(PDO::FETCH_KEY_PAIR);
+ok(($st2[$ra['source_ref']] ?? '')==='accepted' && ($st2[$rf['source_ref']] ?? '')==='accepted' && ($st2[$r2['source_ref']] ?? '')==='rejected','Hatırlatma kayıt durumları yanlış: '.json_encode($st2));
+// Kalıcı ret (geçersiz numara) sonsuza dek yeniden denenmez
+$db->prepare("UPDATE clinic_appointment_reminder SET status='rejected',provider_reference='err:422' WHERE dispatch_key=?")->execute([$r2['source_ref']]);
+$n0=count($rems()); (new AppointmentReminders($db))->run([],time()); ok(count($rems())===$n0,'Kalıcı reddedilen hatırlatma yeniden kuyruğa alındı');
+// Gönderim penceresi kapalı + günlük sınır dolu: onay formu ve şifre SMS'i yine hemen gider; hatırlatma pencereyi bekler
+$gw->saveSettings($actor,(object)(['sms'=>true,'smsVia'=>'vetzimo','smsPerDay'=>3,'smsInterval'=>60,'smsAscii'=>false]+$closed),$now);
+$pm=$gw->enqueue($partner,'sms','+905327770061','Onay formu: https://klinik.example/o/abc','manual','permit:t15',0,$now,$now+86400);
+$pw=$gw->enqueue($partner,'sms','+905327770062','Şifre yenileme: https://klinik.example/s/abc','manual','reset:t15:1',0,$now,$now+3600);
+$rm=$gw->enqueue($partner,'sms','+905327770063','Gece hatırlatması','reminder','night:1',1,$now,$now+86400);
+$sp->dispatch($now,50);
+ok($row($pm)['status']==='sent' && $row($pw)['status']==='sent','Pencere dışında onay formu / şifre SMS\'i hemen gitmedi: '.json_encode([$row($pm)['status'],$row($pw)['status']]));
+ok($row($rm)['status']==='queued' && $row($bulkId)['status']==='queued','Pencere dışında hatırlatma/toplu mesaj gönderildi');
+$gw->saveSettings($actor,(object)(['sms'=>true,'smsVia'=>'vetzimo','smsPerDay'=>3,'smsInterval'=>60,'smsAscii'=>false]+$open),$now);
+$sp->dispatch($now,50);
+ok($row($rm)['status']==='sent' && $row($bulkId)['status']==='queued','Pencere açılınca hatırlatma gitmedi ya da sınır dolu toplu mesaj gitti');
 echo "sms-switch-queue: tamam\n";

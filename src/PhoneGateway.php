@@ -583,7 +583,8 @@ final class PhoneGateway
                 $this->db->prepare('UPDATE inbox_message SET status=?,error=? WHERE partner_id=? AND external_id=?')
                     ->execute([$status === 'sent' ? 'sent' : ($status === 'unknown' ? 'sent' : 'failed'), $status === 'sent' ? '' : mb_substr($error, 0, 300, 'UTF-8'), $row['partner_id'], 'gw:'.$row['id']]);
             } elseif ($row['source'] === 'reminder') {
-                $this->db->prepare('UPDATE clinic_appointment_reminder SET status=? WHERE dispatch_key=?')->execute([$mapped, $row['source_ref']]);
+                // Yeniden denenen hatırlatmanın kuyruk referansı "anahtar:rN" biçimindedir; sonuç asıl kayda yazılır.
+                $this->db->prepare('UPDATE clinic_appointment_reminder SET status=? WHERE dispatch_key=?')->execute([$mapped, preg_replace('/:r\d+\z/', '', (string)$row['source_ref'])]);
             } elseif ($row['source'] === 'bulk') {
                 $this->db->prepare('UPDATE clinic_bulk_message SET status=? WHERE id=? AND partner_id=?')->execute([$mapped, $row['source_ref'], $row['partner_id']]);
             }

@@ -301,9 +301,16 @@ $sp->dispatch($now,1000);
 $sentToday=fn()=>(int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND via='netgsm' AND priority>0 AND status IN ('claimed','sent','unknown') AND claimed_at>=".PhoneGateway::dayStart($now))->fetchColumn();
 $base=$sentToday();
 $gw->saveSettings($actor,$settings(['smsVia'=>'vetzimo','smsPerDay'=>$base+3]),$now);
-for($i=0;$i<6;$i++) $gw->enqueue($partner,'sms','0532700'.sprintf('%04d',$i*10+1),'Hatirlatma '.$i,'reminder','lim:'.$i,1,$now);
+// Günlük sınır toplu mesajı/kampanyayı keser; randevu/aşı hatırlatmaları sınıra takılmaz (hatırlatma toplu mesajdan ayrıdır).
+for($i=0;$i<6;$i++) $gw->enqueue($partner,'sms','0532700'.sprintf('%04d',$i*10+1),'Toplu '.$i,'bulk','lim:'.$i,2,$now);
+for($i=0;$i<4;$i++) $gw->enqueue($partner,'sms','0532710'.sprintf('%04d',$i*10+1),'Hatirlatma '.$i,'reminder','limr:'.$i,1,$now);
 $sp->dispatch($now,100);
 $lim=fn(string $st)=>(int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND source_ref LIKE 'lim:%' AND status='".$st."'")->fetchColumn();
+$limr=(int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND source_ref LIKE 'limr:%' AND status='sent'")->fetchColumn();
+ok($limr===4,'Hatırlatmalar günlük sınıra takıldı: '.$limr.'/4');
+ok($lim('sent')===0 && $lim('queued')===6,'VetZimo SMS günlük sınırı toplu mesaja uygulanmadı: '.$lim('sent').' gönderildi');
+$gw->saveSettings($actor,$settings(['smsVia'=>'vetzimo','smsPerDay'=>$base+4+3]),$now);
+$sp->dispatch($now,100);
 ok($lim('sent')===3 && $lim('queued')===3,'VetZimo SMS günlük sınırı uygulanmadı: '.$lim('sent').' gönderildi');
 $before=$credit();
 $gw->act($actor,(object)['action'=>'test','channel'=>'sms','phone'=>'05327009991','text'=>'Deneme sinir'],$now);
@@ -318,7 +325,7 @@ $gw->saveSettings($actor,$settings(['smsVia'=>'vetzimo','smsPerDay'=>$base+20]),
 // Bayiler arası adalet: sınırı dolmuş başka bir bayinin yüzlerce bekleyen mesajı bu bayiyi sıradan atmaz
 $other='p-fair-'.bin2hex(random_bytes(3));
 $db->prepare('INSERT INTO phone_gateway (partner_id,settings,updated_at) VALUES (?,?,?)')->execute([$other,json_encode(array_merge(PhoneGateway::DEFAULTS,$open,['smsVia'=>'vetzimo','smsViaSet'=>true,'smsPerDay'=>1])),$now]);
-$ins=$db->prepare("INSERT INTO phone_outbox (partner_id,channel,phone,body,source,source_ref,priority,created_at,via,units,charge) VALUES (?,'sms','+905327100001',?,'reminder',?,1,?,'netgsm',1,'')");
+$ins=$db->prepare("INSERT INTO phone_outbox (partner_id,channel,phone,body,source,source_ref,priority,created_at,via,units,charge) VALUES (?,'sms','+905327100001',?,'bulk',?,2,?,'netgsm',1,'')");
 for($i=0;$i<120;$i++) $ins->execute([$other,'Diger '.$i,'fair:'.$other.':'.$i,$now-100]);
 $sp->dispatch($now,100);
 ok($lim('queued')===0,'Pencere açılınca bekleyen hatırlatmalar gitmedi');

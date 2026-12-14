@@ -106,7 +106,7 @@ export function mountPhoneGateway(root,api){
    const end=String(Math.floor(endMin/60)).padStart(2,"0")+":"+String(endMin%60).padStart(2,"0");
    const cap=(iv,day,sms)=>Math.min(day,Math.floor(hours*3600/Math.max(1,iv)),sms?hours*58:Infinity);
    const perDay=+f.smsPerDay.value||0,smsCap=via==="vetzimo"?perDay:cap(+f.smsInterval.value,Math.min(perDay,1000),!0),waCap=cap(+f.waInterval.value,+f.waPerDay.value,!1);
-   perDayHint.textContent=via==="vetzimo"?tr("VetZimo SMS: 1–50.000. Her SMS parçası kredinizden düşer."):tr("Telefon hattı: en çok 1.000; Android sınırı ve bekleme süresi ayrıca uygulanır.");
+   perDayHint.textContent=via==="vetzimo"?tr("VetZimo SMS: 1–50.000. Bu sınır yalnız toplu mesaj ve KVKK kampanyası içindir; randevu ve aşı hatırlatmaları bu sınıra takılmaz, onay formu ve şifre SMS'leri her saatte hemen gider. Her SMS parçası kredinizden düşer."):tr("Telefon hattı: en çok 1.000; Android sınırı ve bekleme süresi ayrıca uygulanır.");
    const warn=[];
    if(via==="phone"&&+f.smsInterval.value<60)warn.push(tr("SMS arası 60 saniyeden kısa olamaz: Android 30 dakikada 30'dan fazla SMS'te gönderimi durdurup onay ister."));
    if(via==="phone"&&perDay>1000)warn.push(tr("Telefon hattında günde en fazla 1.000 SMS gönderilir."));

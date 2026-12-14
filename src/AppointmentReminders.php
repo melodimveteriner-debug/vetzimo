@@ -172,6 +172,27 @@ final class AppointmentReminders
         return $clinic !== '' ? $clinic : trim((string)($branch->name ?? ''));
     }
 
+    /**
+     * Telefon/VetZimo yolundaki "reddedildi" hatırlatma yeniden kuyruğa alınabilir mi? Kuyruk kaydı referansını döndürür
+     * (ilk deneme: anahtarın kendisi; sonraki: anahtar + ":rN"), devam edilmeyecekse ''. En çok 2 yeniden deneme.
+     */
+    private function resumable(array $prev, string $key, string $partner): string
+    {
+        if (($prev['status'] ?? '') !== 'rejected') return '';
+        $reference = (string)($prev['provider_reference'] ?? '');
+        if (str_starts_with($reference, 'err:')) return '';
+        $q = $this->db->prepare("SELECT source_ref,status,error FROM phone_outbox WHERE partner_id=? AND source='reminder' AND (source_ref=? OR source_ref LIKE CONCAT(?,':r%')) ORDER BY id");
+        $q->execute([$partner, $key, $key]);
+        $rows = $q->fetchAll(PDO::FETCH_ASSOC);
+        if (!$rows) return $key; // eski sürümde kuyruğa alınamadan reddedilmiş: ilk kez kuyruğa alınır
+        if (count($rows) > 2) return '';
+        foreach ($rows as $r) if (in_array($r['status'], ['queued', 'claimed', 'sent', 'unknown'], true)) return '';
+        $last = end($rows);
+        $retry = ($last['status'] === 'cancelled' && str_starts_with((string)$last['error'], 'VetZimo SMS\'e geçildi'))
+            || $last['status'] === 'failed';
+        return $retry ? $key.':r'.count($rows) : '';
+    }
+
     public function run(array $connections, int $now, ?Notifications $notifications=null): array
     {
         if (!function_exists('curl_init')) throw new RuntimeException('cURL gerekli.');
@@ -181,11 +202,11 @@ final class AppointmentReminders
         try {
             $read = $this->db->prepare('SELECT name FROM partner_account WHERE id=? AND active=1');
             $workspaces = new WorkspaceRepository($this->db);
-            $exists = $this->db->prepare('SELECT 1 FROM clinic_appointment_reminder WHERE dispatch_key=?');
+            $exists = $this->db->prepare('SELECT status,provider_reference FROM clinic_appointment_reminder WHERE dispatch_key=?');
             $claim = $this->db->prepare("INSERT INTO clinic_appointment_reminder (dispatch_key,status) VALUES (?,'sending')");
             $finish = $this->db->prepare('UPDATE clinic_appointment_reminder SET status=?,provider_reference=? WHERE dispatch_key=?');
             $deadline = microtime(true) + 240;
-            $refresh = $this->db->prepare("UPDATE phone_outbox SET body=?,expires_at=? WHERE source='reminder' AND source_ref=? AND partner_id=? AND status='queued'");
+            $refresh = $this->db->prepare("UPDATE phone_outbox SET body=?,expires_at=? WHERE source='reminder' AND (source_ref=? OR source_ref LIKE CONCAT(?,':r%')) AND partner_id=? AND status='queued'");
             // Telefon Bağlantısı açık klinikler: SMS kliniğin kendi hattından, WhatsApp kendi numarasından gider (sağlayıcı gerekmez).
             $gateway = class_exists(PhoneGateway::class) ? new PhoneGateway($this->db) : null;
             $routes = $gateway ? $gateway->routesAll() : [];
@@ -246,27 +267,38 @@ final class AppointmentReminders
                     if (!$job['birthday'] && (strtotime($job['due'].' +03:00') ?: 0) <= time()) continue;
                     $key = hash('sha256', json_encode([$partner,$job['branch'],$job['appointment'],($job['birthday'] ? substr($job['due'],0,10) : $job['due']),$job['channel'],...($job['kind']==='appointments'?[]:[$job['kind']])], JSON_THROW_ON_ERROR));
                     $exists->execute([$key]);
-                    if ($exists->fetchColumn()) {
+                    $prev = $exists->fetch(PDO::FETCH_ASSOC);
+                    $ref = $key;
+                    if ($prev) {
                         // Henüz gönderilmemiş (kuyrukta) hatırlatma güncel metin ve süreyle yenilenir: şablon/klinik adı
                         // düzeltmesi ya da eski "09:00" süresi yüzünden mesaj yanlış gitmez veya süresi dolmaz.
-                        if ($viaPhone) $refresh->execute([$job['message'], strtotime(($job['expires'] ?? $job['due']).' +03:00') ?: null, $key, $partner]);
-                        continue;
+                        if ($viaPhone) $refresh->execute([$job['message'], strtotime(($job['expires'] ?? $job['due']).' +03:00') ?: null, $key, $key, $partner]);
+                        // Yarım kalan hatırlatma devam eder: yol değişiminde (telefon → VetZimo SMS) kredi yetmediği için iptal edilen,
+                        // kuyruğa alınamayıp "reddedildi" kalan ya da bir kez başarısız olan mesaj, randevu/aşı saati geçmediyse yeniden
+                        // kuyruğa alınır. Kişinin elle iptal ettiği, aynı mesajın zaten gittiği ve geçersiz numara tekrar denenmez.
+                        if (!$viaPhone || !($ref = $this->resumable($prev, $key, $partner))) continue;
                     }
                     if ($viaPhone) {
-                        $claim->execute([$key]);
+                        if ($prev) {
+                            $again = $this->db->prepare("UPDATE clinic_appointment_reminder SET status='sending' WHERE dispatch_key=? AND status='rejected'");
+                            $again->execute([$key]);
+                            if ($again->rowCount() !== 1) continue;
+                        } else $claim->execute([$key]);
                         try {
                             $expires = strtotime(($job['expires'] ?? $job['due']).' +03:00') ?: null;
-                            $id = $gateway->enqueue($partner, $job['channel'], $job['phone'], $job['message'], 'reminder', $key, 1, $now, $expires);
+                            $id = $gateway->enqueue($partner, $job['channel'], $job['phone'], $job['message'], 'reminder', $ref, 1, $now, $expires);
                             $finish->execute(['accepted', 'phone:'.$id, $key]);
                             $stats['accepted']++;
                         } catch (\Throwable $failure) {
                             if ($failure->getCode() === 429) {
                                 // SMS kredisi/aylık hak yetmedi: kalıcı "reddedildi" yazılmaz; kredi yüklenince bir sonraki çalışmada
                                 // (randevu saatine kadar) yeniden kuyruğa alınır.
-                                $this->db->prepare('DELETE FROM clinic_appointment_reminder WHERE dispatch_key=? AND status=\'sending\'')->execute([$key]);
+                                if ($prev) $this->db->prepare("UPDATE clinic_appointment_reminder SET status='rejected' WHERE dispatch_key=? AND status='sending'")->execute([$key]);
+                                else $this->db->prepare('DELETE FROM clinic_appointment_reminder WHERE dispatch_key=? AND status=\'sending\'')->execute([$key]);
                                 continue;
                             }
-                            $finish->execute(['rejected', '', $key]); $stats['rejected']++;
+                            // Kalıcı ret (ör. geçersiz numara) nedeniyle kaydedilir; bu kayıt yeniden denenmez.
+                            $finish->execute(['rejected', 'err:'.(int)$failure->getCode(), $key]); $stats['rejected']++;
                         }
                         continue;
                     }
