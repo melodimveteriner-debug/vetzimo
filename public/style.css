@@ -1685,3 +1685,19 @@ input[data-dup]{border-color:#b3261e!important;box-shadow:0 0 0 3px rgba(179,38,
 .vz-listing-btn:hover{filter:brightness(1.06)}
 /* Kayma önleme: içerik yüklenirken alt bilgi ekranda zıplamasın; ana alan en az bir ekran boyu yer tutar. */
 .workspace>#main{min-height:calc(100vh - 52px)}
+/* Satış satırında stok bilgisi + satıştan çıkmadan stok girişi */
+.sl-stock{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;margin:0 10px 8px;padding:6px 10px;border-radius:10px;background:color-mix(in srgb,var(--paper) 88%,var(--ink) 4%);border:1px solid var(--line);font-size:.8rem;color:var(--muted)}
+.sl-stock-msg{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.sl-stock-add{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--paper);color:var(--brand-link,var(--ink));font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
+.sl-stock-add:hover{border-color:currentColor}
+.sl-stock-low{background:#fdecef;border-color:#e7a3b0;color:#9b1c33;font-weight:600}
+.sl-stock-low .sl-stock-add{background:#b4233c;border-color:#b4233c;color:#fff}
+.vz-quick-stock{width:min(440px,calc(100vw - 32px));border:1px solid var(--line);border-radius:16px;padding:0;background:var(--paper);color:var(--ink)}
+.vz-quick-stock::backdrop{background:rgba(15,18,30,.45)}
+.vz-qs-form{display:grid;gap:10px;padding:18px}
+.vz-qs-form header{display:grid;gap:2px}
+.vz-qs-form header strong{font-size:1.05rem}
+.vz-qs-form header small,.vz-qs-now{color:var(--muted);margin:0}
+.vz-qs-form .form-error{color:#b4233c;margin:0;min-height:1em}
+.vz-qs-form .actions{display:flex;justify-content:flex-end;gap:8px}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .sl-stock-low{background:#3a1820;color:#ffb3c1;border-color:#7a2a3a}}
