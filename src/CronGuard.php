@@ -54,6 +54,16 @@ final class CronGuard
             $p = @proc_open([$php, $root.'/bin/'.$job.'.php'], [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'a'], 2 => ['file', '/dev/null', 'a']], $pipes, $root);
             if (is_resource($p)) { fclose($pipes[0]); proc_close($p); }
         }
+        // Sık görevler (saat sınırı yok): API webhook kuyruğu birkaç dakikada bir. Görevin kendi kilidi tek çalışmayı garanti eder.
+        foreach (['api-webhooks' => 240] as $job => $every) {
+            if (!is_file($root.'/bin/'.$job.'.php')) continue;
+            try {
+                $q = $db->prepare('SELECT started_at FROM cron_heartbeat WHERE job=?'); $q->execute([$job]);
+                if ($now - (int)$q->fetchColumn() < $every) continue;
+            } catch (PDOException) { continue; }
+            $p = @proc_open([$php, $root.'/bin/'.$job.'.php'], [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'a'], 2 => ['file', '/dev/null', 'a']], $pipes, $root);
+            if (is_resource($p)) { fclose($pipes[0]); proc_close($p); }
+        }
     }
 
     public static function finish(string $status = 'ok', ?string $detail = null): void

@@ -12,7 +12,7 @@ use VetNet\Cpanel\SessionRepository;
 
 require_once dirname(__DIR__).'/src/StaffPlan.php';
 
-foreach (['CenterSlots','AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','PartnerHub','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','CenterDashboard','FamilyPhotos','StaffProfiles','PetListings','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','SmsProvider','PhoneGateway','ClientPermit','SignDevice','PermitCampaign','PrintTemplates','Support','VetDrugCatalog','Livestock','LivestockHerd','DemoSeed','Commerce','Appearance','MarketSeo','MarketI18n'] as $class) {
+foreach (['CenterSlots','AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','PartnerHub','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','CenterDashboard','FamilyPhotos','StaffProfiles','PetListings','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','SmsProvider','PhoneGateway','ClientPermit','SignDevice','PermitCampaign','PrintTemplates','Support','VetDrugCatalog','Livestock','LivestockHerd','DemoSeed','Commerce','Appearance','MarketSeo','MarketI18n','OpenApi'] as $class) {
     require_once dirname(__DIR__) . '/src/' . $class . '.php';
 }
 
@@ -215,6 +215,19 @@ try {
         header('Content-Type: '.$hookType.'; charset=utf-8');
         header('Cache-Control: no-store');
         echo $hookBody;
+        exit;
+    }
+    // Açık API (salt okuma): çerez değil API anahtarıyla doğrulanır; tarayıcıdan çağrılmak için değildir (CORS başlığı verilmez).
+    if (!$externalWeb && ($path==='/api/v1' || str_starts_with($path,'/api/v1/'))) {
+        $apiHeaders=[];
+        foreach ($_SERVER as $name=>$value) if (str_starts_with($name,'HTTP_') && is_string($value)) $apiHeaders[strtolower(str_replace('_','-',substr($name,5)))]=$value;
+        $apiDb=Database::connect($config['dsn'],$config['username'],$config['password']);
+        [$apiCode,$apiOut,$apiBody]=(new VetNet\Cpanel\OpenApi($apiDb,(string)($config['encryptionKey'] ?? '')))
+            ->serve($method,$path,$_GET,$apiHeaders,(string)($_SERVER['REMOTE_ADDR'] ?? ''),time());
+        http_response_code($apiCode);
+        header('Content-Type: application/json; charset=utf-8');
+        foreach ($apiOut as $hn=>$hv) header($hn.': '.$hv);
+        if ($method!=='HEAD') echo json_encode($apiBody,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
         exit;
     }
     // Bakanlık köprüsü ajanı tarayıcı değildir (Origin göndermez) ve çerezle değil kendi anahtarıyla doğrulanır.
@@ -1817,6 +1830,22 @@ try {
         if ($spAction==='alias') reply($staffProfiles->saveAlias($actor,$body,$now));
         if ($spAction!=='') reply($staffProfiles->act($actor,$spAction,$body,$now));
         reply($staffProfiles->save($actor,$body,$now));
+    }
+    // Açık API yönetimi (bayi yöneticisi): anahtar oluştur/iptal, webhook ekle/durdur/sil/test, kullanım kaydı.
+    if (preg_match('~^/api/open-api(?:/(key|revoke|hook|hook-delete|hook-pause|hook-resume|hook-test))?$~D',$path,$oaApi)) {
+        $actor=(new IdentityApi($db))->actor($_COOKIE,$now);
+        $openApi=new VetNet\Cpanel\OpenApi($db,(string)($config['encryptionKey'] ?? ''));
+        header('Cache-Control: private, no-store');
+        if ($method==='GET' && empty($oaApi[1])) reply($openApi->overview($actor,$now));
+        if ($method!=='POST' || empty($oaApi[1])) reply(['error'=>'İstenen işlem bulunamadı.'],405);
+        if (!hash_equals((string)$actor['membership_id'],(string)($_SERVER['HTTP_X_VETNET_SCOPE'] ?? ''))) throw new RuntimeException('Çalışma alanı oturumu değişti.',409);
+        $body=input(8_000);
+        $oaAction=$oaApi[1];
+        if ($oaAction==='key' || $oaAction==='hook') (new DealerLogin($db,$config['rateSecret']))->throttle('open-api:'.$actor['membership_id'],$now);
+        if ($oaAction==='key') reply($openApi->createKey($actor,$_COOKIE,$body,(string)($_SERVER['REMOTE_ADDR'] ?? ''),$now));
+        if ($oaAction==='revoke') reply($openApi->revokeKey($actor,$body,$now));
+        if ($oaAction==='hook') reply($openApi->createHook($actor,$_COOKIE,$body,$now));
+        reply($openApi->hookAction($actor,substr($oaAction,5),$body,$now));
     }
     // Hayvan ilanları (sahiplendirme, kayıp, bulundu, çiftleştirme): klinik ekibi + hasta sahipleri; bayi içinde ortak pano.
     if (preg_match('~^/api/pet-listing-photo/([a-f0-9]{32})$~D',$path,$plPhoto) && $method==='GET') {

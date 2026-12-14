@@ -59,6 +59,7 @@ market-verification
 merge
 multi-clinic
 no-collisions
+open-api
 owner-duplicates
 package-features
 package-matrix

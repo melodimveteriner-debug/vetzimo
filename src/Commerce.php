@@ -144,7 +144,7 @@ final class Commerce
     /** Demo (Ücretsiz) paketinin satış maddeleri: yönetim panelinden değiştirilebilir. */
     private const DEMO_PRO_FEATURES=['Pro paketin tüm kedi-köpek özellikleri','Örnek verilerle hazır klinik','Kart bilgisi gerekmez','Ödeme gerektiren entegrasyonlar ücretli sürümde'];
     /** Demo süresince ekranda olup ödeme gerektiren (ücretli dönemde açılan) özellikler. */
-    public const PAID_ONLY=['okc','bridge','devices','edocs','phoneGateway'];
+    public const PAID_ONLY=['okc','bridge','devices','edocs','phoneGateway','openApi'];
 
     /**
      * Bir kez çalışır: Ücretsiz (demo) paketinin tickleri, demonun gerçekte açtığı kapsamla eşitlenir (Pro modül ve sınırları,

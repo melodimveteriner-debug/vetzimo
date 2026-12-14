@@ -1700,7 +1700,7 @@ input[data-dup]{border-color:#b3261e!important;box-shadow:0 0 0 3px rgba(179,38,
 .vz-qs-form header small,.vz-qs-now{color:var(--muted);margin:0}
 .vz-qs-form .form-error{color:#b4233c;margin:0;min-height:1em}
 .vz-qs-form .actions{display:flex;justify-content:flex-end;gap:8px}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .sl-stock-low{background:#3a1820;color:#ffb3c1;border-color:#7a2a3a}}
+body[data-clinic-palette=nebula] .sl-stock-low{background:#3a1820;color:#ffb3c1;border-color:#7a2a3a}
 /* Satış formu: Hasta / Müşteri / Personel bilgi kartları */
 .vz-pk-field{position:relative}
 .vz-pk-open{position:absolute;top:0;right:0;display:inline-flex;align-items:center;gap:3px;padding:1px 8px;border-radius:999px;border:1px solid transparent;background:transparent;color:var(--brand-link,var(--accent));font:inherit;font-size:.78rem;font-weight:600;cursor:pointer;line-height:1.6;max-width:60%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1759,13 +1759,13 @@ input[data-dup]{border-color:#b3261e!important;box-shadow:0 0 0 3px rgba(179,38,
 .vz-pk-stats strong{font-size:1.1rem;white-space:nowrap;text-align:center}.vz-pk-stats .is-money strong{font-size:.98rem}.vz-pk-stats small{color:var(--muted);font-size:.74rem;text-align:center}
 .vz-pk-bio{margin:10px 0 0;color:var(--ink);line-height:1.45}
 @media (max-width:420px){.vz-pk-acts{grid-template-columns:minmax(0,1fr)}}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .vz-peek{box-shadow:0 18px 48px rgba(0,0,0,.55)}:root:not([data-theme=light]) .vz-pk-flag.red{background:#3a1820;color:#ffb3c1}:root:not([data-theme=light]) .vz-pk-flag.amber,:root:not([data-theme=light]) .vz-pk-act.is-armed{background:#3a2c10;color:#ffd58a;border-color:#7a5a1a}:root:not([data-theme=light]) .vz-pk-bal.is-debt{color:#ff8fa3}:root:not([data-theme=light]) .vz-pk-bal.is-ok{color:#6ee7a8}}
+body[data-clinic-palette=nebula] .vz-peek{box-shadow:0 18px 48px rgba(0,0,0,.55)}body[data-clinic-palette=nebula] .vz-pk-flag.red{background:#3a1820;color:#ffb3c1}body[data-clinic-palette=nebula] .vz-pk-flag.amber,body[data-clinic-palette=nebula] .vz-pk-act.is-armed{background:#3a2c10;color:#ffd58a;border-color:#7a5a1a}body[data-clinic-palette=nebula] .vz-pk-bal.is-debt{color:#ff8fa3}body[data-clinic-palette=nebula] .vz-pk-bal.is-ok{color:#6ee7a8}
 
 /* Personel kartı: tahsil edilmeyen satışlar */
 .vz-pk-stats .is-pend{border-color:#f2c46d;background:#fff7e6}.vz-pk-stats .is-pend strong{color:#a15c00}
 .vz-pk-pendnote{display:flex;gap:6px;align-items:flex-start;margin:10px 0 0;padding:8px 10px;border-radius:10px;background:#fff7e6;color:#7a4a00;font-size:.82rem;line-height:1.4}
 .vz-pk-pendnote svg{flex:0 0 auto;margin-top:2px}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .vz-pk-stats .is-pend,:root:not([data-theme=light]) .vz-pk-pendnote{background:#3a2c10;border-color:#7a5a1a;color:#ffd58a}:root:not([data-theme=light]) .vz-pk-stats .is-pend strong{color:#ffd58a}}
+body[data-clinic-palette=nebula] .vz-pk-stats .is-pend,body[data-clinic-palette=nebula] .vz-pk-pendnote{background:#3a2c10;border-color:#7a5a1a;color:#ffd58a}body[data-clinic-palette=nebula] .vz-pk-stats .is-pend strong{color:#ffd58a}
 .cr-pend{display:block;margin-top:4px;font-size:.74rem;font-weight:600;color:#9a5b00;white-space:normal}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .cr-pend{color:#f5c26b}}
+body[data-clinic-palette=nebula] .cr-pend{color:#f5c26b}
 :root[data-theme=dark] .cr-pend{color:#f5c26b}

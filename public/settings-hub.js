@@ -38,6 +38,7 @@ export const GROUPS = [
     ["ajanlar", "Ajanlar ve indirmeler", "Klinik ajanı ve telefon ajanı kurulum dosyaları"],
     ["okc", "Yazar kasa (ÖKC)", "Ödeme kaydedici cihazlar"],
     ["web-sitem", "Web sitesi", "Klinik web sitesi ve online randevu"],
+    ["api-erisimi", "API ve webhook", "Muhasebe, CRM ve raporlama yazılımlarına salt okuma erişim ve anlık bildirim"],
     ["evde-hizmet", "Evde hizmet", "Bölgeler, fiyatlar ve rota"],
   ]],
   ["gorunum", "Görünüm ve ses", [
