@@ -74,7 +74,13 @@ export function mountBulkPrice(root, api) {
       api.toast(tr("Fiyatlar güncellendi") + ": " + chosen.length);
       state.imported = null; state.excluded.clear(); state.confirm = false; state.amount = "";
       draw();
-    } catch (e) { api.toast(e.message); }
+    } catch (e) {
+      // Aynı anda başka bir sekme/kişi kaydettiyse hiçbir fiyat yazılmaz; önizleme güncel fiyatlarla yeniden hesaplanır.
+      const conflict = e?.status === 409 || /Kayıt alanı güncellendi|başka bir yerde değişti/.test(String(e?.message || ""));
+      api.toast(conflict ? tr("Bu ürünlerden biri aynı anda başka bir yerde değiştirildi; fiyatlar kaydedilmedi. Önizleme güncel fiyatlarla yenilendi, lütfen tekrar onaylayın.") : e.message);
+      state.confirm = false;
+      draw();
+    }
   }
   async function undo() {
     if (!lastBatch) return;
