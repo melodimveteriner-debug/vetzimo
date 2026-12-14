@@ -156,7 +156,7 @@ $app=(string)file_get_contents(dirname(__DIR__).'/public/app.js');
 ok(str_contains($app,'if(e==="ekip-profilleri")return vzTeamMgr();') && str_contains($app,'if(e==="prim-raporu")return vzTeamMgr()&&'),'ekip/prim sayfası yalnız yöneticiye kısıtlı değil');
 ok(str_contains($app,'function vzTeamMgr(){return!!S.php&&!S.preview&&S.role==="dealer"}'),'yönetici koşulu değişti');
 ok(str_contains($app,'k("Profili düzenle"') && str_contains($app,'location.hash="profilim"') && str_contains($app,'if(e==="profilim")return!!S.php'),'sağ üst menüde Profili düzenle yok');
-ok(str_contains($app,'vzTeamHub(v("teamHubMount"),e==="prim-raporu"?"prim":"ekip")') && substr_count($app,'staff-profiles.js?v=2')===1 && substr_count($app,'commission-report.js?v=3')===1,'tek sayfa iki sekme bağlantısı bozuk');
+ok(str_contains($app,'vzTeamHub(v("teamHubMount"),e==="prim-raporu"?"prim":"ekip")') && preg_match_all('/staff-profiles\.js\?v=(\d+)/',$app,$spv)===1 && (int)$spv[1][0]>=2 && substr_count($app,'commission-report.js?v=3')===1,'tek sayfa iki sekme bağlantısı bozuk');
 $cr=(string)file_get_contents(dirname(__DIR__).'/public/commission-report.js');
 ok(str_contains($cr,'skip.has(assigned)') && str_contains($cr,'input[data-include]'),'prim raporu katılımcı seçimi yok');
 $sp=(string)file_get_contents(dirname(__DIR__).'/public/staff-profiles.js');

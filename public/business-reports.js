@@ -204,11 +204,11 @@ export function mountBusinessReports(root, api) {
     const k = d.kpi, p = d.previous;
     const row = (t, a, b, o = {}) => `<tr class="${o.cls || ""}"><th scope="row">${esc(tr(t))}</th><td class="num">${o.sign && a > 0 ? "−" : ""}${money(a)}</td><td class="num">${o.sign && b > 0 ? "−" : ""}${money(b)}</td><td class="num">${delta(a, b, o.inverse)}</td></tr>`;
     return `<div class="br-grid2">${panel("Kâr / zarar tablosu", `<div class="table-wrap br-table"><table class="br-pnl"><thead><tr><th></th><th class="num">${tr("Bu dönem")}</th><th class="num">${tr("Önceki dönem")}</th><th class="num">${tr("Değişim")}</th></tr></thead><tbody>
-      ${row("Satış cirosu (KDV dahil)", k.revenue, p.revenue)}${row("KDV", k.vat, p.vat, {sign: true, inverse: true})}${row("Net satış", k.net, p.net, {cls: "sub"})}
+      ${row("Tahsil edilen satış (KDV dahil)", k.revenue, p.revenue)}${row("KDV", k.vat, p.vat, {sign: true, inverse: true})}${row("Net satış", k.net, p.net, {cls: "sub"})}
       ${row("Satılan malın maliyeti", k.cost, p.cost, {sign: true, inverse: true})}${row("Brüt kâr", k.grossProfit, p.grossProfit, {cls: "sub"})}
       ${row("Giderler (kasa)", k.expenses, p.expenses, {sign: true, inverse: true})}${row("Diğer gelirler", k.otherIncome, p.otherIncome)}
       ${row(k.netProfit >= 0 ? "Net kâr" : "Net zarar", k.netProfit, p.netProfit, {cls: "total " + (k.netProfit >= 0 ? "pos" : "neg")})}</tbody></table></div>
-      <p class="br-note">${tr("Brüt kâr marjı")}: <b>%${num(k.margin)}</b>. ${tr("Maliyet, ürünün stok partilerindeki ağırlıklı alış fiyatından; yoksa son alış faturasından hesaplanır. Hizmetlerin maliyeti 0 kabul edilir.")}</p>`)}
+      <p class="br-note">${tr("Brüt kâr marjı")}: <b>%${num(k.margin)}</b>. ${tr("Maliyet, ürünün stok partilerindeki ağırlıklı alış fiyatından; yoksa son alış faturasından hesaplanır. Hizmetlerin maliyeti 0 kabul edilir.")} ${tr("Kısmi ödemede satışın kârı, alınan para oranında tahsilat gününe yazılır.")}${k.unpaidSales > 0 ? ` ${tr("Dönemde yapılıp tahsil edilmeyen")}: <b>${money(k.unpaidSales)}</b> (${tr("açık alacakta")}).` : ""}</p>`)}
       ${panel("Nakit akışı", `<div class="br-flow">${[["Kasaya giren", k.cashIn, "in"], ["Kasadan çıkan", k.cashOut, "out"], ["Net nakit", k.cashIn - k.cashOut, k.cashIn >= k.cashOut ? "in" : "out"]].map(([t, v, c]) => `<div class="${c}"><span>${esc(tr(t))}</span><strong data-count="${v}" data-kind="money">${money(v)}</strong></div>`).join("")}</div>
         <dl class="br-dl">${[["Satış anında alınan ve sonraki tahsilatlar", k.cashIn - k.otherIncome], ["Diğer gelirler", k.otherIncome], ["Kasa giderleri", k.expenses], ["Tedarikçi ödemeleri", k.supplierPayments], ["Stok alışları (fatura toplamı)", k.purchases], ["Silinen borçlar (kasaya girmez)", k.writeOffs]].map(([t, v]) => `<div><dt>${esc(tr(t))}</dt><dd>${money(v)}</dd></div>`).join("")}</dl>`)}</div>
       ${panel("Dönemlere göre kâr", columnChart(d.timeline))}`;
@@ -350,7 +350,7 @@ export function mountBusinessReports(root, api) {
     const d = st.data, k = d?.kpi, p = d?.previous;
     const pre = [["today", "Bugün"], ["week", "Bu hafta"], ["month", "Bu ay"], ["lastMonth", "Geçen ay"], ["quarter", "Son 3 ay"], ["year", "Bu yıl"], ["lastYear", "Geçen yıl"], ["custom", "Tarih aralığı"]];
     const branches = api.isDealer() ? api.branches() : [];
-    shell.innerHTML = `<header class="br-head"><div><h2>${tr("İşletme Analizi")}</h2><p>${tr("Ciro, kâr-zarar, ürün, hizmet, müşteri ve personel performansı. Arşivdeki kayıtlar dahil hesaplanır.")}</p></div>
+    shell.innerHTML = `<header class="br-head"><div><h2>${tr("İşletme Analizi")}</h2><p>${tr("Ciro, kâr-zarar, ürün, hizmet, müşteri ve personel performansı. Arşivdeki kayıtlar dahil hesaplanır.")}</p><p class="br-basis">${tr("Tahsilat esası: satış, parası alındığı gün ciro ve kâra yazılır. Alınmayan tutar yalnız açık alacakta görünür.")}</p></div>
       <div class="br-actions">${d && k ? `<button class="button small" data-br-edit aria-pressed="${editing}">${tr("Düzenle")}</button><button class="button small" data-br-xlsx>${tr("Excel'e aktar")}</button>` : ""}<button class="button small" data-br-reload>${tr("Yenile")}</button></div></header>
       <section class="panel br-filters"><div class="br-presets" role="group" aria-label="${esc(tr("Dönem"))}">${pre.map(([kk, t]) => `<button type="button" data-br-preset="${kk}" aria-pressed="${st.preset === kk}">${esc(tr(t))}</button>`).join("")}</div>
         <div class="br-range"><label>${tr("Başlangıç")}<input type="date" id="brFrom" value="${st.from}" max="${iso(new Date())}"></label><label>${tr("Bitiş")}<input type="date" id="brTo" value="${st.to}" max="${iso(new Date())}"></label>
@@ -360,7 +360,7 @@ export function mountBusinessReports(root, api) {
       ${st.loading ? `<div class="br-loading"><span></span>${tr("Rapor hazırlanıyor…")}</div>` : ""}
       ${st.error ? `<p class="callout warning">${esc(st.error)}</p>` : ""}
       ${k ? `<div class="br-kpis">
-        ${card("Ciro", k.revenue, k.revenue, p.revenue, {sub: `${num(k.count)} ${tr("satış")} · ${tr("ort.")} ${money(k.avgTicket)}`, go: "pnl"})}
+        ${card("Ciro", k.revenue, k.revenue, p.revenue, {sub: `${num(k.count)} ${tr("satış")} · ${tr("ort.")} ${money(k.avgTicket)}${k.unpaidSales > 0 ? `<br>${esc(tr("Tahsil edilmeyen"))}: ${money(k.unpaidSales)} (${esc(tr("açık alacakta"))})` : ""}`, go: "pnl"})}
         ${card("Brüt kâr", k.grossProfit, k.grossProfit, p.grossProfit, {tone: "accent", sub: `${tr("marj")} %${num(k.margin)}`, go: "pnl"})}
         ${card(k.netProfit >= 0 ? "Net kâr" : "Net zarar", k.netProfit, k.netProfit, p.netProfit, {tone: k.netProfit >= 0 ? "good" : "bad", go: "pnl"})}
         ${card("Tahsilat", k.cashIn, k.cashIn, p.cashIn, {go: "debt"})}
@@ -390,7 +390,7 @@ export function mountBusinessReports(root, api) {
       rows: rows.map(r => [r.name, r.category, r.qty, r.count, r.customers, c(r.revenue), c(r.net), r.costKnown ? c(r.cost) : "", c(r.profit), r.margin])});
     const bytes = workbook([
       {name: tr("Özet"), headers: [tr("Gösterge"), tr("Bu dönem"), tr("Önceki dönem")], rows: [[tr("Dönem"), `${d.period.from} – ${d.period.to}`, `${d.period.prevFrom} – ${d.period.prevTo}`],
-        [tr("Ciro (KDV dahil)"), c(k.revenue), c(p.revenue)], [tr("KDV"), c(k.vat), c(p.vat)], [tr("Net satış"), c(k.net), c(p.net)], [tr("Satılan malın maliyeti"), c(k.cost), c(p.cost)],
+        [tr("Tahsil edilen satış (KDV dahil)"), c(k.revenue), c(p.revenue)], [tr("Tahsil edilmeyen satış (açık alacakta)"), c(k.unpaidSales), c(p.unpaidSales)], [tr("KDV"), c(k.vat), c(p.vat)], [tr("Net satış"), c(k.net), c(p.net)], [tr("Satılan malın maliyeti"), c(k.cost), c(p.cost)],
         [tr("Brüt kâr"), c(k.grossProfit), c(p.grossProfit)], [tr("Giderler"), c(k.expenses), c(p.expenses)], [tr("Diğer gelirler"), c(k.otherIncome), c(p.otherIncome)], [tr("Net kâr / zarar"), c(k.netProfit), c(p.netProfit)],
         [tr("Tahsilat"), c(k.cashIn), c(p.cashIn)], [tr("Tedarikçi ödemeleri"), c(k.supplierPayments), c(p.supplierPayments)], [tr("Satış adedi"), k.count, p.count], [tr("Açık alacak"), c(d.debt.total), ""], [tr("Stok değeri"), c(d.stock.value), ""]]},
       {name: tr("Dönemler"), headers: [tr("Dönem"), tr("Ciro"), tr("Brüt kâr"), tr("Tahsilat"), tr("Gider"), tr("Satış")], rows: d.timeline.map(r => [r.key, c(r.revenue), c(r.profit), c(r.collected), c(r.expenses), r.count])},

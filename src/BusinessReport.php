@@ -14,6 +14,9 @@ use RuntimeException;
  *
  * Tutarlar kuruş (int). Maliyet: ürünün stok partilerindeki ağırlıklı alış fiyatı, yoksa son alış faturası birim
  * fiyatı; hizmetlerin maliyeti 0. Genel indirim satış kalemlerine oranla dağıtılır. "Borç silme" kasaya girmez.
+ *
+ * TAHSİLAT ESASI: ciro, maliyet ve kâr satışın parası alındığı gün (ve alınan oranda) yazılır. Hiç ödenmeyen satış
+ * ciroda/kârda görünmez, yalnız açık alacakta durur; borç silinirse hiç kâra girmez. Personel sıralaması da bu kurala uyar.
  */
 final class BusinessReport
 {
@@ -74,7 +77,7 @@ final class BusinessReport
         // Önbellek: aynı klinik + şube + aralık + gün, klinikte yeni kayıt olana kadar (en çok 10 dk) yeniden hesaplanmaz.
         // Aynı rapor eşzamanlı istenirse yalnız biri hesaplar; ağır hesaplar sunucu genelinde sınırlı sayıda yürür.
         $revision = (int)(new WorkspaceRepository($this->db))->revision($workspace);
-        $key = sha1(json_encode(['v5', $staffSite, array_keys($allowedBranches), array_values($allowedBranches), $from, $to, date('Y-m-d')]));
+        $key = sha1(json_encode(['v6-cash', $staffSite, array_keys($allowedBranches), array_values($allowedBranches), $from, $to, date('Y-m-d')]));
         $cached = $this->cached((int)$set, $key, $revision);
         if ($cached !== null) return $cached;
         $lockName = 'vzrep-'.$set.'-'.substr($key, 0, 20);
@@ -334,13 +337,19 @@ final class BusinessReport
         });
 
         // ── Tahsilatlar (satış bazında toplam; dönem içi nakit girişi; borç silme ayrı)
+        // Tahsilat esası: ciro ve kâr, paranın alındığı gün yazılır. Bu yüzden dönemlere düşen her tahsilat satış bazında saklanır.
         $collectedBySale = []; $writeOffBySale = []; $cashIn = ['cur' => 0, 'prev' => 0]; $writeOffs = ['cur' => 0, 'prev' => 0]; $methods = []; $collectionSeries = [];
-        $stream('collections', function (array $c) use (&$collectedBySale, &$writeOffBySale, &$cashIn, &$writeOffs, &$methods, &$collectionSeries, &$bb, $bbRow, $siteOf, $inSite, $money, $from, $to, $prevFrom, $prevTo) {
+        $cashEvents = []; $looseCash = [];
+        $stream('collections', function (array $c) use (&$collectedBySale, &$writeOffBySale, &$cashIn, &$writeOffs, &$methods, &$collectionSeries, &$cashEvents, &$looseCash, &$bb, $bbRow, $siteOf, $inSite, $money, $from, $to, $prevFrom, $prevTo) {
             $amount = $money($c['amount'] ?? '0'); $sale = (string)($c['sale'] ?? ''); $d = (string)($c['date'] ?? '');
             $wo = in_array($c['method'] ?? '', [self::WRITE_OFF, 'İndirim'], true); // borç silme ve tahsilat indirimi kasaya girmez
             if ($wo) $writeOffBySale[$sale] = ($writeOffBySale[$sale] ?? 0) + $amount; else $collectedBySale[$sale] = ($collectedBySale[$sale] ?? 0) + $amount;
-            if (!$inSite($c)) return;
             $slot = $d >= $from && $d <= $to ? 'cur' : ($d >= $prevFrom && $d <= $prevTo ? 'prev' : null);
+            if ($slot !== null && !$wo && $amount > 0) {
+                if ($sale !== '') $cashEvents[$sale][] = [$d, $amount];
+                elseif ($inSite($c)) $looseCash[] = [$d, $amount, $slot, $siteOf($c), (string)($c['client'] ?? '')];
+            }
+            if (!$inSite($c)) return;
             if ($slot === null) return;
             if ($wo) { $writeOffs[$slot] += $amount; return; }
             $cashIn[$slot] += $amount;
@@ -348,15 +357,20 @@ final class BusinessReport
                 $bb[$siteOf($c)] ??= $bbRow(); $bb[$siteOf($c)]['cashIn'] += $amount; }
         });
 
-        // ── Satışlar
+        // ── Satışlar (tahsilat esası): satış, parası alındığı gün ve alınan oranda ciroya, maliyete ve kâra yazılır.
+        // Hiç ödenmeyen satış ciroda ve kârda görünmez, yalnız açık alacakta durur; borç silinirse hiçbir zaman kâra girmez.
+        // Kısmi ödemede kalemler, maliyet ve KDV ödenen oranda dağıtılır. Fazla ödeme satış tutarını aşamaz.
         $sum = ['cur' => self::bucket(), 'prev' => self::bucket()];
         $items = []; $customers = []; $staff = []; $species = []; $weekday = array_fill(0, 7, [0, 0]); $series = [];
         $firstSale = []; $periodClients = []; $receivables = [0, 0, 0, 0, 0]; $receivableTotal = 0; $debtors = [];
-        $soldProducts = [];
-        $stream('sales', function (array $s) use (&$sum, &$items, &$customers, &$staff, &$species, &$weekday, &$series, &$firstSale, &$periodClients, &$receivables, &$receivableTotal, &$debtors, &$soldProducts, &$cashIn, &$methods, &$collectionSeries,
+        $soldProducts = []; $unpaid = ['cur' => 0, 'prev' => 0];
+        $stream('sales', function (array $s) use (&$sum, &$items, &$customers, &$staff, &$species, &$weekday, &$series, &$firstSale, &$periodClients, &$receivables, &$receivableTotal, &$debtors, &$soldProducts, &$cashIn, &$methods, &$collectionSeries, &$cashEvents, &$unpaid,
             $money, $products, $nameToProduct, $unitCost, $patients, $collectedBySale, $writeOffBySale, $from, $to, $prevFrom, $prevTo, &$bb, $bbRow, $siteOf, $inSite) {
+            $id = (string)($s['id'] ?? '');
+            $events = $id !== '' ? ($cashEvents[$id] ?? []) : [];
+            if ($id !== '') unset($cashEvents[$id]); // satışa bağlı tahsilat satışla birlikte işlenir (şube süzgecinde de ayrı gelir sayılmaz)
             if (!$inSite($s)) return;
-            $id = (string)($s['id'] ?? ''); $d = (string)($s['date'] ?? ''); $amount = $money($s['amount'] ?? '0');
+            $d = (string)($s['date'] ?? ''); $amount = $money($s['amount'] ?? '0');
             if ($id === '' || $d === '' || $amount <= 0) return;
             $client = (string)($s['client'] ?? ''); $paid = $money($s['paid'] ?? '0');
             if ($client !== '' && (!isset($firstSale[$client]) || $d < $firstSale[$client])) $firstSale[$client] = $d;
@@ -368,13 +382,30 @@ final class BusinessReport
                 $receivableTotal += $open;
                 if ($client !== '') { $debtors[$client] = ($debtors[$client] ?? 0) + $open; }
             }
-            $slot = $d >= $from && $d <= $to ? 'cur' : ($d >= $prevFrom && $d <= $prevTo ? 'prev' : null);
-            if ($slot === null) return;
-            if ($paid > 0) {
-                $cashIn[$slot] += $paid;
-                if ($slot === 'cur') { $m = (string)($s['method'] ?? '') ?: 'Diğer'; $methods[$m] = ($methods[$m] ?? 0) + $paid; $collectionSeries[$d] = ($collectionSeries[$d] ?? 0) + $paid;
+            $slotOf = static fn(string $x): ?string => $x >= $from && $x <= $to ? 'cur' : ($x >= $prevFrom && $x <= $prevTo ? 'prev' : null);
+            $saleSlot = $slotOf($d);
+            if ($saleSlot !== null && $paid > 0) {
+                $cashIn[$saleSlot] += $paid;
+                if ($saleSlot === 'cur') { $m = (string)($s['method'] ?? '') ?: 'Diğer'; $methods[$m] = ($methods[$m] ?? 0) + $paid; $collectionSeries[$d] = ($collectionSeries[$d] ?? 0) + $paid;
                     $bb[$siteOf($s)] ??= $bbRow(); $bb[$siteOf($s)]['cashIn'] += $paid; }
             }
+            // Dönemde müşteriyle iş yapıldı (ziyaret, yeni/tekrar müşteri, satılan ürün): satış günü esas alınır.
+            if ($saleSlot === 'cur' && $client !== '') {
+                $periodClients[$client] = true;
+                $c = &$customers[$client];
+                $c ??= ['id' => $client, 'revenue' => 0, 'profit' => 0, 'count' => 0, 'days' => [], 'last' => ''];
+                $c['days'][$d] = true; if ($d > $c['last']) $c['last'] = $d;
+                unset($c);
+            }
+            // Ödeme olayları: satış anındaki tahsilat + sonradan alınan tahsilatlar (yalnız seçili ve önceki döneme düşenler).
+            $cash = [];
+            if ($paid > 0 && $saleSlot !== null) $cash[] = [$d, $paid];
+            foreach ($events as $ev) $cash[] = $ev;
+            $totalCash = max(0, $paid) + ($collectedBySale[$id] ?? 0);
+            $unpaidPart = max(0, $amount - $totalCash);
+            if ($saleSlot !== null) $unpaid[$saleSlot] += $unpaidPart;
+            if (!$cash || $totalCash <= 0) return;
+            $scale = $totalCash > $amount ? $amount / $totalCash : 1.0;
             // Kalemler: KDV dahil kalem tutarı, kalem indirimi; genel indirim kalemlere oranla dağıtılır.
             $lines = [];
             $raw = isset($s['items']) && is_string($s['items']) ? json_decode($s['items'], true) : null;
@@ -388,7 +419,7 @@ final class BusinessReport
             }
             if (!$lines) $lines[] = ['product' => (string)($s['product'] ?? ''), 'name' => trim((string)($s['detail'] ?? '')) ?: 'Satış', 'qty' => max(1.0, (float)($s['quantity'] ?? 1)), 'rate' => 0.0, 'after' => $amount];
             $totalAfter = array_sum(array_column($lines, 'after'));
-            $saleNet = 0; $saleCost = 0; $saleVat = 0; $costKnown = true; $remaining = $amount; $n = count($lines);
+            $parts = []; $saleNet = 0; $saleCost = 0; $costKnown = true; $remaining = $amount; $n = count($lines);
             foreach ($lines as $i => $l) {
                 $rev = $i === $n - 1 ? $remaining : ($totalAfter > 0 ? (int)round($amount * $l['after'] / $totalAfter) : intdiv($amount, $n));
                 $remaining -= $rev;
@@ -399,48 +430,70 @@ final class BusinessReport
                 $cost = 0;
                 if (!$isService) { if (isset($unitCost[$pid])) $cost = (int)round($unitCost[$pid] * $l['qty']); else $costKnown = false; }
                 elseif ($p && ($unitCost[$pid] ?? 0) > 0) $cost = (int)round($unitCost[$pid] * $l['qty']);
-                $saleNet += $net; $saleVat += $rev - $net; $saleCost += $cost;
-                if ($slot === 'cur') {
-                    $key = $pid !== '' ? 'p:'.$pid : 'n:'.mb_strtolower($l['name'] ?: 'Satış', 'UTF-8');
-                    $it = &$items[$key];
-                    $it ??= ['key' => $key, 'id' => $pid, 'name' => $p['name'] ?? ($l['name'] ?: 'Satış'), 'kind' => $isService ? 'service' : 'product', 'category' => $p['category'] ?? '', 'qty' => 0, 'revenue' => 0, 'net' => 0, 'cost' => 0, 'count' => 0, 'costKnown' => true, 'clients' => []];
-                    $it['qty'] += $l['qty']; $it['revenue'] += $rev; $it['net'] += $net; $it['cost'] += $cost; $it['count']++;
-                    if (!$isService && !isset($unitCost[$pid])) $it['costKnown'] = false;
-                    if ($client !== '' && count($it['clients']) < 5000) $it['clients'][$client] = true;
-                    unset($it);
-                    if (!$isService) $soldProducts[$pid] = true;
-                }
+                $saleNet += $net; $saleCost += $cost;
+                if ($saleSlot === 'cur' && !$isService && $pid !== '') $soldProducts[$pid] = true;
+                $parts[] = ['pid' => $pid, 'p' => $p, 'name' => $l['name'], 'service' => $isService, 'qty' => $l['qty'], 'rev' => $rev, 'net' => $net, 'cost' => $cost];
             }
-            $b = &$sum[$slot];
-            $b['revenue'] += $amount; $b['net'] += $saleNet; $b['vat'] += $saleVat; $b['cost'] += $saleCost; $b['count']++;
-            if (!$costKnown) $b['costUnknown']++;
-            unset($b);
-            if ($slot !== 'cur') return;
-            $profit = $saleNet - $saleCost;
-            $site = $siteOf($s); $bb[$site] ??= $bbRow();
-            $bb[$site]['revenue'] += $amount; $bb[$site]['profit'] += $profit; $bb[$site]['count']++; if ($client !== '') $bb[$site]['customers'][$client] = true;
-            $series[$d] = ($series[$d] ?? [0, 0, 0]);
-            $series[$d][0] += $amount; $series[$d][1] += $profit; $series[$d][2]++;
-            $w = (int)date('N', strtotime($d)) - 1; $weekday[$w][0] += $amount; $weekday[$w][1]++;
-            if ($client !== '') {
-                $periodClients[$client] = true;
-                $c = &$customers[$client];
-                $c ??= ['id' => $client, 'revenue' => 0, 'profit' => 0, 'count' => 0, 'days' => [], 'last' => ''];
-                $c['revenue'] += $amount; $c['profit'] += $profit; $c['count']++; $c['days'][$d] = true; if ($d > $c['last']) $c['last'] = $d;
-                unset($c);
-            }
+            $site = $siteOf($s);
             $who = trim((string)($s['clinician'] ?? '')) ?: 'Belirtilmemiş';
-            $st = &$staff[$who];
-            $st ??= ['name' => $who, 'revenue' => 0, 'profit' => 0, 'count' => 0, 'services' => 0, 'products' => 0, 'exams' => 0, 'appointments' => 0, 'clients' => []];
-            $st['revenue'] += $amount; $st['profit'] += $profit; $st['count']++;
-            if ($client !== '') $st['clients'][$client] = true;
-            $st['sites'][$site] ??= ['revenue' => 0, 'profit' => 0, 'count' => 0];
-            $st['sites'][$site]['revenue'] += $amount; $st['sites'][$site]['profit'] += $profit; $st['sites'][$site]['count']++;
-            unset($st);
             $pt = (string)($s['patient'] ?? '');
             $sp = $pt !== '' && isset($patients[$pt]) ? $patients[$pt]['species'] : 'Hasta seçilmemiş';
-            $species[$sp] = ($species[$sp] ?? [0, 0]); $species[$sp][0] += $amount; $species[$sp][1]++;
+            $counted = [];
+            foreach ($cash as [$ed, $ea]) {
+                $slot = $slotOf((string)$ed);
+                if ($slot === null) continue;
+                $f = min(1.0, $ea * $scale / $amount);
+                if ($f <= 0) continue;
+                $first = !isset($counted[$slot]); $counted[$slot] = true;
+                $rev = (int)round($amount * $f); $net = (int)round($saleNet * $f); $cost = (int)round($saleCost * $f); $profit = $net - $cost;
+                $b = &$sum[$slot];
+                $b['revenue'] += $rev; $b['net'] += $net; $b['vat'] += $rev - $net; $b['cost'] += $cost;
+                if ($first) { $b['count']++; if (!$costKnown) $b['costUnknown']++; }
+                unset($b);
+                if ($slot !== 'cur') continue;
+                foreach ($parts as $pp) {
+                    $key = $pp['pid'] !== '' ? 'p:'.$pp['pid'] : 'n:'.mb_strtolower($pp['name'] ?: 'Satış', 'UTF-8');
+                    $it = &$items[$key];
+                    $it ??= ['key' => $key, 'id' => $pp['pid'], 'name' => $pp['p']['name'] ?? ($pp['name'] ?: 'Satış'), 'kind' => $pp['service'] ? 'service' : 'product', 'category' => $pp['p']['category'] ?? '', 'qty' => 0, 'revenue' => 0, 'net' => 0, 'cost' => 0, 'count' => 0, 'costKnown' => true, 'clients' => []];
+                    $it['qty'] += $pp['qty'] * $f; $it['revenue'] += (int)round($pp['rev'] * $f); $it['net'] += (int)round($pp['net'] * $f); $it['cost'] += (int)round($pp['cost'] * $f);
+                    if ($first) $it['count']++;
+                    if (!$pp['service'] && !isset($unitCost[$pp['pid']])) $it['costKnown'] = false;
+                    if ($client !== '' && count($it['clients']) < 5000) $it['clients'][$client] = true;
+                    unset($it);
+                }
+                $bb[$site] ??= $bbRow();
+                $bb[$site]['revenue'] += $rev; $bb[$site]['profit'] += $profit; if ($first) $bb[$site]['count']++; if ($client !== '') $bb[$site]['customers'][$client] = true;
+                $series[$ed] = ($series[$ed] ?? [0, 0, 0]);
+                $series[$ed][0] += $rev; $series[$ed][1] += $profit; if ($first) $series[$ed][2]++;
+                $w = (int)date('N', strtotime((string)$ed)) - 1; $weekday[$w][0] += $rev; if ($first) $weekday[$w][1]++;
+                if ($client !== '') {
+                    $c = &$customers[$client];
+                    $c ??= ['id' => $client, 'revenue' => 0, 'profit' => 0, 'count' => 0, 'days' => [], 'last' => ''];
+                    $c['revenue'] += $rev; $c['profit'] += $profit; if ($first) $c['count']++;
+                    unset($c);
+                }
+                $st = &$staff[$who];
+                $st ??= ['name' => $who, 'revenue' => 0, 'profit' => 0, 'count' => 0, 'services' => 0, 'products' => 0, 'exams' => 0, 'appointments' => 0, 'clients' => []];
+                $st['revenue'] += $rev; $st['profit'] += $profit; if ($first) $st['count']++;
+                if ($client !== '') $st['clients'][$client] = true;
+                $st['sites'][$site] ??= ['revenue' => 0, 'profit' => 0, 'count' => 0];
+                $st['sites'][$site]['revenue'] += $rev; $st['sites'][$site]['profit'] += $profit; if ($first) $st['sites'][$site]['count']++;
+                unset($st);
+                $species[$sp] = ($species[$sp] ?? [0, 0]); $species[$sp][0] += $rev; if ($first) $species[$sp][1]++;
+            }
         });
+        // Satışa bağlı olmayan tahsilatlar (ör. aktarımdan gelen eski borç ödemesi): kasaya giren para olduğu için ciroya ve kâra yazılır
+        // (maliyeti bilinmez, KDV ayrıştırılmaz). Satışı silinmiş tahsilatlar da bu kurala girer.
+        // Satışı bulunamayan (silinmiş) satışa bağlı tahsilatlar ciroya yazılmaz; yalnız Tahsilat kartında görünür.
+        foreach ($looseCash as [$ed, $ea, $slot, $site, $client]) {
+            $b = &$sum[$slot]; $b['revenue'] += $ea; $b['net'] += $ea; unset($b);
+            if ($slot !== 'cur') continue;
+            $bb[$site] ??= $bbRow(); $bb[$site]['revenue'] += $ea; $bb[$site]['profit'] += $ea;
+            $series[$ed] = ($series[$ed] ?? [0, 0, 0]); $series[$ed][0] += $ea; $series[$ed][1] += $ea;
+            $w = (int)date('N', strtotime((string)$ed)) - 1; $weekday[$w][0] += $ea;
+            if ($client !== '') { $c = &$customers[$client]; $c ??= ['id' => $client, 'revenue' => 0, 'profit' => 0, 'count' => 0, 'days' => [], 'last' => '']; $c['revenue'] += $ea; $c['profit'] += $ea; unset($c); }
+        }
+        unset($cashEvents, $looseCash);
 
         // ── Kasa hareketleri (gelir/gider) ve tedarikçi ödemeleri
         $expenses = ['cur' => 0, 'prev' => 0]; $income = ['cur' => 0, 'prev' => 0]; $expenseGroups = []; $expenseSeries = [];
@@ -526,6 +579,8 @@ final class BusinessReport
         };
         $cur = $kpi($sum['cur'], $expenses['cur'], $income['cur'], $cashIn['cur'], $supplier['cur'], $writeOffs['cur']);
         $prev = $kpi($sum['prev'], $expenses['prev'], $income['prev'], $cashIn['prev'], $supplier['prev'], $writeOffs['prev']);
+        // Tahsilat esası: dönemde yapılıp henüz parası alınmamış satış tutarı (ciroda değil, açık alacakta).
+        $cur['unpaidSales'] = $unpaid['cur']; $prev['unpaidSales'] = $unpaid['prev']; $cur['basis'] = 'cash';
         $cur['purchases'] = $purchasesIn; $prev['purchases'] = $purchasesPrev;
         $newClients = 0; foreach ($periodClients as $id => $_) if (($firstSale[$id] ?? '') >= $from) $newClients++;
         $cur['customers'] = count($periodClients); $cur['newCustomers'] = $newClients; $cur['returningCustomers'] = count($periodClients) - $newClients;

@@ -82,7 +82,8 @@ $api->save($dealer,$scope,$now,(object)['revision'=>$work->read($dealer,$now)['r
 ok((int)$db->query("SELECT amount_cents FROM finance_entry WHERE source_id='i2'")->fetchColumn()===0,'tahsilat indirimi kasaya para olarak girmemeli');
 // 6) İşletme analizi: yönetici görür ve hesap doğrudur; "Ciro ve satış toplamları" izni olmayan personel göremez
 $rep=(new VetNet\Cpanel\BusinessReport($db))->build($identity->actor($dealer,$now),'2026-11-01','2026-11-30','');
-ok($rep['kpi']['revenue']===18000 && $rep['kpi']['count']===2 && $rep['kpi']['writeOffs']===6000 && $rep['debt']['total']===2000,'analiz toplamları: '.json_encode([$rep['kpi']['revenue'],$rep['kpi']['writeOffs'],$rep['debt']['total']]));
+// Tahsilat esası: x2 (80 TL) hiç tahsil edilmedi (50 borç silme + 10 indirim + 20 açık) → ciroya ve kâra girmez, yalnız açık alacakta
+ok($rep['kpi']['revenue']===10000 && $rep['kpi']['count']===1 && $rep['kpi']['unpaidSales']===8000 && $rep['kpi']['writeOffs']===6000 && $rep['debt']['total']===2000,'analiz toplamları: '.json_encode([$rep['kpi']['revenue'],$rep['kpi']['writeOffs'],$rep['debt']['total']]));
 ok(!VetNet\Cpanel\BusinessReport::allowed($accActor),'ciro izni olmayan personel analizi görmemeli');
 rejected(403,fn()=>(new VetNet\Cpanel\BusinessReport($db))->build($accActor,'2026-11-01','2026-11-30',null),'analiz yetkisiz personele kapalı olmalı');
 // 7) Satış yapan personel: stok takipli ürün satışı (stok düşümü) ve tahsilat; fiyat/manuel stok/kasa yasak.

@@ -305,6 +305,7 @@ export function mountStaffProfiles(root, { api, tr, toast, money, readonly = fal
     const money = mgr ? [[T("Satış"), r => r.sales ?? 0, 1], [T("Ciro"), r => fmt(r.revenue), 1], [T("Kâr"), r => fmt(r.profit), 1]] : [];
     const where = byBranch ? " · " + groups.get(boardView) : (groups.size ? " · " + T("Tüm şubeler") : "");
     const p1 = h("div", "sp-panel"); p1.append(h("h3", "", T("Bu ayın canlı sıralaması (ay sonunda kesinleşir)") + where));
+    if (mgr) p1.append(h("p", "sp-bio", T("Ciro ve kâr tahsilat esasıdır: yalnız tahsil edilen para, alındığı ayda sayılır.")));
     p1.append(live.length ? table(live, [...cols, ...money]) : h("p", "sp-bio", T("Bu ay henüz satış yok.")));
     wrap.append(p1);
     const p2 = h("div", "sp-panel"); p2.append(h("h3", "", monthName(b.last.period) + " · " + T("kesinleşen puanlar") + where));

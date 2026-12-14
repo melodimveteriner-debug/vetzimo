@@ -83,7 +83,7 @@ ok($r2['patients']['active'] === 0 && $r2['patients']['new'] === 0, 'dönem dı�
 // Önbellek: ikinci istek önbellekten gelir ve hasta bölümünü taşır
 $r3 = (new BusinessReport($db))->build($identity->actor($dealer, $now), '2026-11-01', '2026-11-30', '');
 ok(!empty($r3['cached']) && $r3['patients'] === $p, 'önbellekten gelen rapor aynı hasta bölümünü taşımalı');
-ok(str_contains((string)file_get_contents(dirname(__DIR__).'/src/BusinessReport.php'), "['v5', \$staffSite"), 'önbellek anahtar sürümü v5 olmalı (eski önbellek yeni alanı gizlemesin)');
+ok(preg_match("~\\['v(\\d+)[a-z-]*', \\\$staffSite~", (string)file_get_contents(dirname(__DIR__).'/src/BusinessReport.php'), $ck) && (int)$ck[1] >= 5, 'önbellek anahtar sürümü v5 ya da daha yenisi olmalı (eski önbellek yeni alanı gizlemesin)');
 
 // Çoklu süreç: 6 eşzamanlı istek aynı sonucu verir
 $procs = []; $env = ['VETNET_TEST_DSN' => getenv('VETNET_TEST_DSN'), 'VETNET_STORAGE' => getenv('VETNET_STORAGE'), 'PATH' => getenv('PATH')];
@@ -100,5 +100,5 @@ $app = (string)file_get_contents(dirname(__DIR__).'/public/app.js');
 ok(str_contains($js, '["patients", "Hastalar"]') && str_contains($js, 'patients: patientsTab') && str_contains($js, 'function pictogram('), 'Hastalar sekmesi ve simge grafiği');
 ok(str_contains($js, 'data-br-edit') && str_contains($js, 'data-br-move') && str_contains($js, 'data-br-vis') && str_contains($js, '"vz-br-layout"'), 'Düzenle: sıra ve görünürlük');
 ok(str_contains($css, '.br-picto-icons i{') && str_contains($css, '@keyframes brPop') && str_contains($css, 'prefers-reduced-motion:reduce){.br-picto'), 'hareketli simgeler ve hareket azaltma');
-ok(str_contains($app, 'business-reports.js?v=6') && str_contains($app, 'business-reports.css?v=3'), 'önbellek kırıcı sürüm');
+ok(preg_match('/business-reports\.js\?v=(\d+)/', $app, $bv) && (int)$bv[1] >= 7 && str_contains($app, 'business-reports.css?v=3'), 'önbellek kırıcı sürüm (bu sürüm ya da daha yenisi)');
 echo "business-report-patients: tamam\n";
