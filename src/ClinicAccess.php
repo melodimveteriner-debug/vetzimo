@@ -34,6 +34,7 @@ final class ClinicAccess
         'queue'=>'Sıramatik (bekleme salonu sırası, TV ekranı ve kiosk)',
         'vaccinePacks'=>'Aşı paketleri (peşin satış, dozdan düşme, kalan doz)',
         'cashBoxes'=>'Çoklu kasa ve gün sonu (kasalar, aktarım, sayım, Z raporu)',
+        'staffHr'=>'İzin, vardiya ve mesai (izin talebi/onayı, vardiya planı, giriş-çıkış)',
     ];
     /** Hasta sahibi portalında gösterilebilecek bölümler. Yeni bölümler (evden takip, borç, belgeler) varsayılan olarak açıktır. */
     public const CUSTOMER_SECTIONS = ['vaccines','appointments','shares','exam','lab','xray','homeCare','balance','documents'];

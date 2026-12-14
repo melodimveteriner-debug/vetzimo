@@ -512,6 +512,7 @@ final class IdentityApi
                 $this->db->prepare('DELETE FROM identity_membership WHERE id=?')->execute([$member['id']]);
                 // Silinen personelin ekip profili, fotoğrafı, puan geçmişi ve kart önbelleği de kalkar (başka şube üyeliği yoksa).
                 if ($member['role']!=='customer') \VetNet\Cpanel\StaffProfiles::purgeAccount($this->db,(string)$actor['partner_id'],(string)$member['account_id'],(string)$member['name']);
+                if ($member['role']!=='customer' && class_exists(\VetNet\Cpanel\StaffHr::class)) \VetNet\Cpanel\StaffHr::purgeMember($this->db,(string)$actor['partner_id'],(string)$member['id']);
             } elseif ($action==='revoke') {
                 // İşten çıkış: üyelik kapatılır ve bu üyeliğin tüm cihazlardaki oturumları anında sonlandırılır.
                 $this->db->prepare("UPDATE identity_membership SET status='revoked' WHERE id=?")->execute([$member['id']]);

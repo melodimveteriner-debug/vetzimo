@@ -130,7 +130,7 @@ final class StaffPlan
         }
     }
 
-    private function available(string $partner,string $account,string $starts,string $ends,string $kind): void
+    public function available(string $partner,string $account,string $starts,string $ends,string $kind): void
     {
         if ($this->query("SELECT 1 FROM clinic_staff_plan WHERE partner_id=? AND account_id=? AND starts<? AND ends>? AND status='approved' LIMIT 1 FOR UPDATE",[$partner,$account,$ends,$starts])->fetchColumn()) {
             throw new RuntimeException('Bu zaman aralığında onaylı vardiya veya izin var.',409);

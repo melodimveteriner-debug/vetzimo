@@ -93,6 +93,7 @@ sms-report
 sms-switch-queue
 staff-booking
 staff-booking-branches
+staff-hr
 staff-mail
 staff-name-key
 staff-profiles
