@@ -207,4 +207,32 @@ $db->exec("UPDATE clinic_permit_campaign_log SET sent_at=sent_at-".(40*86400)." 
 $old=$db->query("SELECT body FROM phone_outbox WHERE source='bulk' AND channel='sms' AND body NOT LIKE '%".$mo[1]."' LIMIT 1")->fetchColumn();
 preg_match('~/o/([A-Za-z0-9]{10})\z~',(string)$old,$mx);
 fails(fn()=>$permits->open($mx[1],time()),'Süresi geçen kampanya bağlantısı açıldı',410);
-echo "PASS KVKK onay kampanyası: bağımsız kanal, önizleme/çıkarma, saat aralığı, öncelik payı, yeniden deneme, tampon, şablon, günlük sınır, tek telefon tek mesaj, belge açılışta, onam önceliği, şifre oluşturma/giriş, cihaz kaydı, eşzamanlı\n";
+// Onaylayan / reddeden kişiye tekrar mesaj gitmez: aynı numara başka müşteri kaydında olsa da; kuyruktayken başka yoldan yanıt verirse mesaj kapanır
+$db->exec("DELETE FROM clinic_permit_campaign_log"); $db->exec("DELETE FROM phone_outbox WHERE source='bulk'"); $db->exec("DELETE FROM clinic_permit_campaign_skip");
+$db->exec("UPDATE clinic_permit_campaign SET daily_limit=100,last_run=0");
+$rd=$permits->create($actor,(object)['client'=>'c5','method'=>'link'],$now);
+$permits->decide(substr($rd['url'],-10),(object)['decision'=>'decline','signerName'=>'Sahip Beş','read'=>true,'signature'=>$sign(),'hash'=>$permits->open(substr($rd['url'],-10),$now)['hash']],$now,[]);
+ok($db->query("SELECT status FROM clinic_client_permit WHERE client_id='c5' ORDER BY created_at DESC LIMIT 1")->fetchColumn()==='declined','c5 reddi kaydedilmedi');
+// c6: onay veren c1 ile aynı numara (mükerrer kayıt / aile)
+$db->exec("UPDATE clinic_record SET record_data=JSON_SET(record_data,'$.phone','05321110001') WHERE collection='clients' AND record_id='c6'");
+$db->exec("UPDATE clinic_record SET content_hash=UNHEX(SHA2(record_data,256)) WHERE collection='clients' AND record_id='c6'");
+$answered=$db->query("SELECT DISTINCT client_id FROM clinic_client_permit WHERE status IN ('signed','declined')")->fetchAll(PDO::FETCH_COLUMN);
+ok(in_array('c1',$answered,true) && in_array('c5',$answered,true),'Yanıtlayan kişiler hazırlanamadı');
+$tA=time()+6*86400; $total=0;
+for($i=0;$i<6;$i++){ $total+=$campaign->tick($actor['partner_id'],$tA+$i*300,true); $db->exec("UPDATE phone_outbox SET status='sent',done_at=".($tA+$i*300)." WHERE source='bulk' AND status='queued' AND source_ref NOT LIKE 'kvkk:%'"); }
+$logged=$db->query("SELECT client_id,phone FROM clinic_permit_campaign_log")->fetchAll(PDO::FETCH_KEY_PAIR);
+ok(!array_intersect(array_keys($logged),$answered) && !isset($logged['c6']),'Onaylayan/reddeden kişiye ya da aynı numaralı kayda tekrar mesaj sıralandı: '.json_encode($logged));
+$answeredPhones=$db->query("SELECT DISTINCT phone FROM clinic_client_permit WHERE status IN ('signed','declined') AND phone<>''")->fetchAll(PDO::FETCH_COLUMN);
+$kv=$db->query("SELECT phone FROM phone_outbox WHERE source='bulk' AND source_ref LIKE 'kvkk:%'")->fetchAll(PDO::FETCH_COLUMN);
+ok(!array_intersect($kv,$answeredPhones),'Yanıt vermiş numaraya kampanya mesajı kuyruğa girdi');
+// Kuyrukta bekleyen kişi bu arada klinikteki bağlantıdan onaylar → mesajı gönderilmeden kapanır, tekrar sıraya alınmaz
+$q=$db->query("SELECT o.id,l.client_id FROM phone_outbox o JOIN clinic_permit_campaign_log l ON o.source_ref=CONCAT('kvkk:',l.token_hash,':sms') WHERE o.status='queued' LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+ok($q!==false,'Kuyrukta bekleyen kampanya mesajı yok');
+$rx=$permits->create($actor,(object)['client'=>$q['client_id'],'method'=>'link'],$tA);
+$permits->decide(substr($rx['url'],-10),(object)['decision'=>'sign','signerName'=>'Sahip','read'=>true,'signature'=>$sign(),'hash'=>$permits->open(substr($rx['url'],-10),$tA)['hash']],$tA,[]);
+$campaign->tick($actor['partner_id'],$tA+3600,true);
+$st=$db->query("SELECT status,error FROM phone_outbox WHERE id=".(int)$q['id'])->fetch(PDO::FETCH_ASSOC);
+ok($st['status']==='cancelled' && str_contains($st['error'],'yanıtladı'),'Yanıt veren kişinin bekleyen kampanya mesajı kapanmadı: '.json_encode($st));
+$campaign->tick($actor['partner_id'],$tA+86400*2,true);
+ok((int)$db->query("SELECT COUNT(*) FROM clinic_permit_campaign_log WHERE client_id=".$db->quote($q['client_id']))->fetchColumn()===1,'Yanıt veren kişi yeniden sıraya alındı');
+echo "PASS KVKK onay kampanyası: bağımsız kanal, önizleme/çıkarma, saat aralığı, öncelik payı, yeniden deneme, tampon, şablon, günlük sınır, tek telefon tek mesaj, belge açılışta, onam önceliği, şifre oluşturma/giriş, cihaz kaydı, eşzamanlı, yanıtlayana/aynı numaraya tekrar yok\n";

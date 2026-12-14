@@ -127,12 +127,21 @@ final class PermitCampaign
         return (new \DateTimeImmutable('@'.$now))->setTimezone(new \DateTimeZone('Europe/Istanbul'))->setTime(0, 0)->getTimestamp();
     }
 
-    /** Onayı olmayan, telefonu geçerli, daha önce kampanyadan mesaj almamış müşteriler (aynı telefona tek mesaj). */
+    /**
+     * Onayı olmayan, telefonu geçerli, daha önce kampanyadan mesaj almamış müşteriler (aynı telefona tek mesaj).
+     * Onaylayan / reddeden (ya da geçerli bağlantısı bekleyen) kişinin telefonu da dışarıda kalır: aynı numara başka
+     * bir müşteri kaydında (mükerrer kayıt, aile üyesi) olsa bile o numaraya tekrar onay mesajı gitmez.
+     */
     private function candidates(string $partner, object $state, int $now, int $limit): array
     {
-        $done = $this->db->prepare("SELECT DISTINCT client_id FROM clinic_client_permit WHERE partner_id=? AND (status IN ('signed','declined') OR (status='pending' AND expires_at>?))");
+        $done = $this->db->prepare("SELECT client_id,phone FROM clinic_client_permit WHERE partner_id=? AND (status IN ('signed','declined') OR (status='pending' AND expires_at>?))");
         $done->execute([$partner, $now]);
-        $skip = array_fill_keys($done->fetchAll(PDO::FETCH_COLUMN), true);
+        $skip = []; $phones = [];
+        foreach ($done->fetchAll(PDO::FETCH_NUM) as [$cid, $ph]) {
+            $skip[$cid] = true;
+            $ph = DealerLogin::normalizePhone((string)$ph);
+            if ($ph !== '') $phones[$ph] = true;
+        }
         $log = $this->run(function () use ($partner) {
             $q = $this->db->prepare('SELECT client_id,phone FROM clinic_permit_campaign_log WHERE partner_id=?');
             $q->execute([$partner]);
@@ -140,7 +149,13 @@ final class PermitCampaign
         });
         $skip += array_fill_keys(array_keys($log), true);
         $skip += array_fill_keys($this->skipped($partner), true);
-        $phones = array_fill_keys(array_values($log), true);
+        $phones += array_fill_keys(array_values($log), true);
+        // Yanıt vermiş müşterinin kayıttaki güncel numarası da (form gönderildikten sonra değişmiş olabilir).
+        foreach ($state->clients ?? [] as $c) {
+            if (!is_object($c) || !is_string($c->id ?? null) || !isset($skip[$c->id])) continue;
+            $ph = DealerLogin::normalizePhone((string)($c->phone ?? ''));
+            if ($ph !== '') $phones[$ph] = true;
+        }
         $out = []; $stats = ['total' => 0, 'noPhone' => 0, 'eligible' => 0];
         foreach ($state->clients ?? [] as $c) {
             if (!is_object($c) || !is_string($c->id ?? null)) continue;
@@ -300,6 +315,7 @@ final class PermitCampaign
         $this->prune($partner, $now);
         $gw = new PhoneGateway($this->db);
         $this->requeueMissed($partner, $gw, $now);
+        $this->cancelAnswered($partner, $gw, $now);
         $q = $this->db->prepare('SELECT COUNT(*) FROM clinic_permit_campaign_log WHERE partner_id=? AND sent_at>=?');
         $q->execute([$partner, self::dayStart($now)]);
         $left = (int)$s['daily_limit'] - (int)$q->fetchColumn();
@@ -359,6 +375,35 @@ final class PermitCampaign
             $room = min($room, self::BUFFER - $waiting, $perDay - $used - $priority - $waiting);
         }
         return max(0, $room);
+    }
+
+    /**
+     * Kuyrukta bekleyen kampanya mesajının kişisi bu arada onay formunu başka yoldan (klinikte, elle gönderilen bağlantı,
+     * hoş geldin mesajı) onayladı / reddettiyse ya da aynı numara yanıt verdiyse mesaj gönderilmeden kapanır.
+     */
+    private function cancelAnswered(string $partner, PhoneGateway $gw, int $now): void
+    {
+        try {
+            $q = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND source='bulk' AND status='queued' AND source_ref LIKE 'kvkk:%' LIMIT 200");
+            $q->execute([$partner]);
+            $rows = $q->fetchAll(PDO::FETCH_ASSOC);
+            if (!$rows) return;
+            $d = $this->db->prepare("SELECT client_id,phone FROM clinic_client_permit WHERE partner_id=? AND status IN ('signed','declined')");
+            $d->execute([$partner]);
+            $clients = []; $phones = [];
+            foreach ($d->fetchAll(PDO::FETCH_NUM) as [$cid, $ph]) { $clients[$cid] = true; if (($ph = DealerLogin::normalizePhone((string)$ph)) !== '') $phones[$ph] = true; }
+            if (!$clients) return;
+            $log = $this->db->prepare('SELECT client_id FROM clinic_permit_campaign_log WHERE token_hash=?');
+            foreach ($rows as $row) {
+                $hash = explode(':', (string)$row['source_ref'])[1] ?? '';
+                $log->execute([$hash]);
+                $cid = (string)$log->fetchColumn();
+                if (!isset($clients[$cid]) && !isset($phones[DealerLogin::normalizePhone((string)$row['phone'])])) continue;
+                $u = $this->db->prepare("UPDATE phone_outbox SET status='claimed' WHERE id=? AND status='queued'");
+                $u->execute([$row['id']]);
+                if ($u->rowCount() === 1) $gw->complete($row, 'cancelled', 'Kişi onay formunu zaten yanıtladı; tekrar gönderilmedi.', $now);
+            }
+        } catch (\PDOException) {}
     }
 
     /** Bitiş saatine kadar gönderilemeyen (süresi dolan) kampanya mesajlarının kişileri yeniden sıraya alınır; hatalı numara veya elle iptal tekrar denenmez. */
