@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Satış sitesi: yeni özellik sayfalarını ve özellikler vitrinini üretir (statik market-pages dosyaları).
 Çalıştırma: python3 bin/market-features.py  (public/market-pages altındaki sayfaları günceller; idempotent)."""
-import hashlib, html, os, re
+import hashlib, html, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from market_extra import ART_NEW, FEATURES_NEW, compare_html  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAGES = os.path.join(ROOT, 'public', 'market-pages')
-CSS = '<link rel="stylesheet" href="/market-showcase.css?v=4">'
+CSS = '<link rel="stylesheet" href="/market-showcase.css?v=5">'
 key = lambda path: os.path.join(PAGES, hashlib.sha256(path.encode()).hexdigest() + '.html')
 e = html.escape
 
@@ -213,6 +215,9 @@ FEATURES = [
   'Dağınıklığa son', ['Yedi sekme ve arama kutusu: aradığınız ayarı adını yazarak bulursunuz.', 'Bildirim tercihleri, bağlı cihazlar, tema, Bas Konuş ve Google yorum bağlantısı aynı yerden yönetilir.', 'Her ekip üyesi yalnız yetkili olduğu ayarları görür; değişiklikler kayıt altına alınır.']),
 ]
 
+ART.update(ART_NEW)
+FEATURES = FEATURES_NEW + FEATURES
+
 def template():
     with open(key('/platform/ozellikler/sms'), encoding='utf-8') as f: return f.read()
 
@@ -329,7 +334,7 @@ def site_links():
     """Tüm satış sayfalarına menü ve alt menü bağlantısı; showcase css sürümü."""
     for name in os.listdir(PAGES):
         p = os.path.join(PAGES, name); t = open(p, encoding='utf-8').read(); o = t
-        t = re.sub(r'market-showcase.css\?v=[0-9]+"', 'market-showcase.css?v=4"', t)
+        t = re.sub(r'market-showcase.css\?v=[0-9]+"', 'market-showcase.css?v=5"', t)
         t = t.replace('market-downloads.css?v=2"', 'market-downloads.css?v=4"').replace('market-downloads.css?v=3"', 'market-downloads.css?v=4"').replace('market-downloads.js?v=1"', 'market-downloads.js?v=2"')
         if 'id="main-nav"' in t and 'data-dl-nav' not in t:
             t = re.sub(r'(<nav id="main-nav"[^>]*>.*?)(</nav>)', lambda m: m.group(1) + NAV_LINK + m.group(2), t, count=1, flags=re.S)
@@ -348,6 +353,10 @@ def main():
     listed = set(re.findall(r'<a class="card" href="([^"]+)"', s))
     s = s.replace('</header><div class="cards">', '</header>' + showcase(skip=listed) + '<h2 class="sub-title">Tüm modüller</h2><div class="cards">', 1)
     if 'market-showcase.css' not in s: s = s.replace('</head>', CSS + '</head>', 1)
+    # "Neden bizi tercih etmelisiniz?" karşılaştırması + kapanış yazısı: sayfanın en sonunda (idempotent)
+    s = re.sub(r'<section class="vc-compare" data-ms-compare.*?</article></section>', '', s, flags=re.S)
+    s = s.replace('</main>', compare_html() + '</main>', 1)
+    s = s.replace('<h3>13 dilde arayüz</h3>', '<h3>14 dilde arayüz</h3>')
     for path, art, eyebrow, title, lead, *_ in FEATURES:
         s = re.sub(r'(<a class="card" href="' + re.escape(path) + r'"[^>]*>)<span class="eyebrow">[^<]*</span><h3>[^<]*</h3><p>[^<]*</p>',
                    lambda m: m.group(1) + f'<span class="eyebrow">{e(eyebrow)}</span><h3>{e(title)}</h3><p>{e(lead)}</p>', s)

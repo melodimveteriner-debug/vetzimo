@@ -46,6 +46,7 @@ lead-bulk
 legal
 livestock
 livestock-herd
+market-compare
 market-keywords
 market-seo
 market-verification
