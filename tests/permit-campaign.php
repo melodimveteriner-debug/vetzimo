@@ -57,8 +57,21 @@ $g=$campaign->get($actor,$now);
 ok($g['routes']['sms']===true && $g['routes']['whatsapp']===false,'Kanal durumu yanlış');
 fails(fn()=>$campaign->save($actor,$opt(['active'=>true,'sms'=>true,'whatsapp'=>true,'dailyLimit'=>2]),$now),'WhatsApp kapalıyken WhatsApp seçimi kabul edildi',422);
 $o=$campaign->save($actor,$opt(['active'=>true,'sms'=>true,'whatsapp'=>false,'dailyLimit'=>2]),$now);
-ok($o['settings']['active'] && $o['stats']['sentToday']===2 && (int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE source='bulk' AND channel='whatsapp'")->fetchColumn()===0,'Yalnız SMS kampanyası başlamadı');
+ok($o['settings']['active'] && $o['stats']['queuedToday']===2 && (int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE source='bulk' AND channel='whatsapp'")->fetchColumn()===0,'Yalnız SMS kampanyası başlamadı');
+// Kuyruğa alınan "gönderildi" sayılmaz: gerçek durum kuyruk/geçmişle aynı kayıtlardan gelir
+ok($o['stats']['sentToday']===0 && $o['stats']['waiting']===2 && count($o['recent'])===2 && $o['recent'][0]['status']==='queued' && !str_contains(json_encode($o['recent']),'53211100'),'Kampanya sayaçları kuyruktakini gönderildi gösteriyor / son mesajlar yok: '.json_encode($o['stats']));
+$hist=$gw->history($actor['partner_id'],'');
+ok(count(array_filter($hist,fn($h)=>$h['kind']==='bulk' && $h['status']==='queued'))===2,'Kampanya mesajı gönderim geçmişinde yok');
+// Durdur: kuyrukta bekleyenler iptal edilir (geçmişte görünür), yeniden başlatınca aynı kişiler yeniden sıraya girer
 $o=$campaign->handle($actor,(object)['action'=>'stop'],$now);
+ok(!$o['settings']['active'] && $o['stoppedQueued']===2 && $o['stats']['waiting']===0 && (int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE source='bulk' AND status='queued'")->fetchColumn()===0,'Durdurulan kampanyanın kuyruktaki mesajları gitmeye devam ediyor');
+ok(count(array_filter($gw->history($actor['partner_id'],''),fn($h)=>$h['kind']==='bulk' && $h['status']==='cancelled' && str_contains($h['error'],'durduruldu')))===2 && (int)$db->query("SELECT COUNT(*) FROM clinic_permit_campaign_log")->fetchColumn()===0,'Durdurulan mesajlar geçmişte görünmüyor / kişiler serbest kalmadı');
+$o=$campaign->save($actor,$opt(['active'=>true,'sms'=>true,'whatsapp'=>false,'dailyLimit'=>2]),$now+60);
+ok($o['stats']['queuedToday']===2 && $o['stats']['waiting']===2 && (int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE source='bulk' AND status='queued'")->fetchColumn()===2,'Yeniden başlatılan kampanya kişileri sıraya almadı: '.json_encode($o['stats']));
+// Telefonun o an aldığı mesaj iptal edilmez (gönderilecek); yalnız bekleyen iptal olur
+$db->exec("UPDATE phone_outbox SET status='claimed',claimed_at=".($now+70)." WHERE source='bulk' AND status='queued' ORDER BY id LIMIT 1");
+$o=$campaign->handle($actor,(object)['action'=>'stop'],$now+80);
+ok($o['stoppedQueued']===1 && $o['stats']['sending']===1 && (int)$db->query("SELECT COUNT(*) FROM clinic_permit_campaign_log")->fetchColumn()===1,'Telefonun aldığı mesaj iptal edildi / kişi serbest kaldı');
 ok(!$o['settings']['active'] && $campaign->tick($actor['partner_id'],$now+86400,true)===0,'Gönderim durdurulamadı');
 $db->exec("DELETE FROM clinic_permit_campaign_log"); $db->exec("DELETE FROM phone_outbox WHERE source='bulk'");
 $gw->saveSettings($actor,(object)['sms'=>true,'whatsapp'=>'assist','smsInterval'=>60,'smsPerDay'=>100,'waInterval'=>120,'waPerDay'=>100,'sendStart'=>'00:00','sendHours'=>16],$now);
@@ -82,7 +95,7 @@ $campaign->handle($actor,(object)['action'=>'skip','client'=>'c2','skip'=>true],
 
 $tpl="{klinik} Tel: {klinik_telefon}\nSayın {sahip}, SMS ile bilgilendirme ve hasta bilgilerinizi görmek için KVKK ve iletişim onayı: {link}";
 $out=$campaign->save($actor,$opt(['active'=>true,'sms'=>true,'whatsapp'=>true,'dailyLimit'=>2,'template'=>$tpl]),$now);
-ok($out['settings']['active'] && $out['stats']['sentToday']===2 && $out['settings']['sendEnd']==='23:59','Günlük pay kuyruğa alınmadı: '.json_encode($out['stats']));
+ok($out['settings']['active'] && $out['stats']['queuedToday']===2 && $out['stats']['sentToday']===0 && $out['stats']['waiting']===4 && $out['settings']['sendEnd']==='23:59','Günlük pay kuyruğa alınmadı: '.json_encode($out['stats']));
 $rows=$db->query("SELECT * FROM phone_outbox WHERE source='bulk' AND source_ref LIKE 'kvkk:%' ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
 ok(count($rows)===4 && count(array_filter($rows,fn($x)=>$x['channel']==='whatsapp'))===2,'SMS + WhatsApp kuyruğa alınmadı: '.count($rows));
 ok(!array_filter($rows,fn($x)=>(int)$x['priority']!==2 || (int)$x['expires_at']<=$now),'Kampanya mesajları toplu öncelikte / bitiş saatli değil');
@@ -92,6 +105,8 @@ ok((int)$db->query("SELECT COUNT(*) FROM clinic_client_permit WHERE created_by='
 ok($campaign->tick($actor['partner_id'],$now+400)===0,'Günlük sınır aşıldı');
 $sent=function(int $t) use ($db) { $db->exec("UPDATE phone_outbox SET status='sent',claimed_at=$t,done_at=$t WHERE source='bulk' AND status='queued'"); };
 $sent($now+500);
+$g=$campaign->get($actor,$now+600);
+ok($g['stats']['sentToday']===4 && $g['stats']['waiting']===0 && $g['recent'][0]['status']==='sent','Gerçekten gönderilen mesajlar sayılmadı: '.json_encode($g['stats']));
 // 2. gün: kuyrukta 2 aşı/randevu hatırlatması bekliyor, telefonun günlük SMS hakkı 3 → kampanyaya yalnız 1 kişilik yer kalır
 $tomorrow=$now+86400;
 $gw->saveSettings($actor,(object)['sms'=>true,'whatsapp'=>'assist','smsInterval'=>60,'smsPerDay'=>3,'waInterval'=>120,'waPerDay'=>100,'sendStart'=>'00:00','sendHours'=>16],$now);

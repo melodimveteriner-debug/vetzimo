@@ -34,6 +34,12 @@ const STYLE = `.kvc{border:1px solid var(--line,#d9e1ea);border-radius:14px;marg
 .kvc-who{display:flex;flex-wrap:wrap;gap:2px 10px;font-weight:600;font-size:.9rem}.kvc-who small{font-weight:400;color:var(--muted,#64748b)}
 .kvc-msg{grid-column:3;white-space:pre-wrap;font-size:.84rem;color:var(--text-2,#334155);overflow-wrap:anywhere;margin:0}
 .kvc-more{justify-self:center}.kvc-reject{border-color:#fecaca!important;color:#b91c1c!important}
+.kvc-recent{display:grid;gap:6px}.kvc-recent h3{margin:0;font-size:.95rem}
+.kvc-rrow{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;border:1px solid var(--line,#e2e8f0);border-radius:10px;padding:7px 10px;font-size:.84rem;min-width:0}
+.kvc-rrow small{color:var(--muted,#64748b);overflow-wrap:anywhere;min-width:0}
+.kvc-st{font-size:.74rem;font-weight:600;padding:2px 8px;border-radius:999px;background:#eef2f7;color:#475569}
+.kvc-st[data-s="sent"],.kvc-st[data-s="unknown"]{background:#dcfce7;color:#166534}.kvc-st[data-s="queued"],.kvc-st[data-s="claimed"]{background:#fef3c7;color:#92400e}
+.kvc-st[data-s="failed"],.kvc-st[data-s="expired"],.kvc-st[data-s="cancelled"]{background:#fee2e2;color:#991b1b}
 @media (max-width:560px){.kvc-item{grid-template-columns:auto minmax(0,1fr)}.kvc-no{display:none}.kvc-msg{grid-column:1/-1}}`;
 
 const LABELS = {klinik: "Klinik adı", klinik_telefon: "Klinik telefonu", sahip: "Hasta sahibi adı", link: "Onay bağlantısı"};
@@ -59,15 +65,33 @@ export async function mountKvkkCampaign(root, call) {
 
   const render = (notice = "") => {
     const s = data.settings, st = data.stats, [clinic, clinicPhone] = data.clinic || ["", ""];
-    badge.textContent = s.active ? "Gönderim açık · bugün " + st.sentToday + " / " + s.dailyLimit : "Kapalı";
+    // Kuyruğa alınmak gönderilmek değildir: "gönderildi" yalnız telefondan / VetZimo'dan gerçekten çıkan mesajlardır.
+    const waiting = (st.waiting || 0) + (st.sending || 0);
+    badge.textContent = s.active ? "Gönderim açık · bugün " + (st.sentToday || 0) + " gönderildi" + (waiting ? " · " + waiting + " kuyrukta" : "") + " · sınır " + s.dailyLimit : (waiting ? "Kapalı · " + waiting + " kuyrukta" : "Kapalı");
     badge.dataset.on = s.active ? "1" : "0";
     body.replaceChildren();
     body.append(el("p", "Onayı olmayan hasta sahiplerine KVKK ve iletişim onay bağlantısı gönderilir. Önce Önizle ile kime hangi mesajın gideceğini görün, istemediğiniz kişileri × ile çıkarın, sonra Onayla ve gönder deyin. Mesajlar hepsi bir anda gitmez: her gün yalnız seçtiğiniz saatler arasında ve günlük sınır kadar, tek tek gider. Onam formu, şifre, aşı ve randevu hatırlatmaları her gün önce gönderilir; kampanya kalan hakla ilerler.", {className: "kvc-note"}));
     const stats = el("div", "", {className: "kvc-stats"});
-    for (const [v, l] of [[st.eligible, "Onayı yok, mesaj bekliyor"], [st.sentToday, "Bugün gönderilen"], [st.sentTotal, "Toplam gönderilen"], [st.signed, "Onaylayan"], [st.skipped, "Listeden çıkarılan"], [st.noPhone, "Telefonu olmayan"]]) {
+    for (const [v, l] of [[st.eligible, "Onayı yok, mesaj bekliyor"], [st.queuedToday, "Bugün kuyruğa alınan"], [waiting, "Kuyrukta bekleyen (henüz gitmedi)"], [st.sentToday, "Bugün gerçekten gönderilen"], [st.notSentToday, "Bugün gönderilemeyen / iptal"], [st.queuedTotal, "Toplam mesaj sırası açılan kişi"], [st.signed, "Onaylayan"], [st.skipped, "Listeden çıkarılan"], [st.noPhone, "Telefonu olmayan"]]) {
       const d = el("div"); d.append(el("b", String(v ?? 0)), el("span", l)); stats.append(d);
     }
     body.append(stats);
+    // Son kampanya mesajları: Telefon Bağlantısı kuyruğu ve Gönderim geçmişindeki kayıtların aynısı.
+    const recent = el("div", "", {className: "kvc-recent"});
+    const rh = el("h3", "Son kampanya mesajları ");
+    const rl = el("a", "Telefon Bağlantısı kuyruğunda aç", {href: "#telefon-baglantisi"}); rl.style.cssText = "font-size:.8rem;font-weight:400";
+    rh.append(rl); recent.append(rh);
+    const ST = {queued: "Kuyrukta, telefon/VetZimo sırası bekleniyor", claimed: "Gönderiliyor", sent: "Gönderildi", unknown: "Gönderildi (iletim bilinmiyor)", failed: "Gönderilemedi", expired: "Saat bitti, yarın yeniden sıraya alınır", cancelled: "İptal edildi"};
+    const time = t => t ? new Date(t * 1000).toLocaleString("tr-TR", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) : "";
+    for (const r of data.recent || []) {
+      const row = el("div", "", {className: "kvc-rrow"});
+      row.append(el("span", ST[r.status] || r.status, {className: "kvc-st"}), el("span", r.phone), el("small", (r.channel === "whatsapp" ? "WhatsApp" : "SMS · " + (r.via === "vetzimo" ? "VetZimo" : "telefon hattı")) + " · sıraya " + time(r.createdAt) + (r.doneAt ? " · " + time(r.doneAt) : "") + (r.error ? " · " + r.error : "")));
+      row.firstChild.dataset.s = r.status;
+      recent.append(row);
+    }
+    if (!(data.recent || []).length) recent.append(el("p", "Son 7 günde kampanya mesajı yok.", {className: "kvc-note"}));
+    else if (waiting && s.active) recent.append(el("p", "Kuyruktaki mesajlar telefonun gönderim saatleri içinde, telefon açık ve uygulama bağlıyken tek tek gider; seçtiğiniz bitiş saatine kadar gidemeyenler ertesi gün yeniden sıraya alınır.", {className: "kvc-note"}));
+    body.append(recent);
 
     const form = el("form", "", {noValidate: true});
     form.style.cssText = "display:grid;gap:12px";
@@ -150,7 +174,7 @@ export async function mountKvkkCampaign(root, call) {
     });
     stopBtn.addEventListener("click", async () => {
       stopBtn.disabled = true;
-      try { data = await call("permit-campaign", {action: "stop"}); render("Gönderim durduruldu. Kuyruktaki son birkaç mesaj gidebilir."); box.open = true; }
+      try { data = await call("permit-campaign", {action: "stop"}); render("Gönderim durduruldu." + (data.stoppedQueued ? " Kuyrukta bekleyen " + data.stoppedQueued + " kampanya mesajı iptal edildi (gönderim geçmişinde 'İptal' olarak görünür); yeniden başlatınca bu kişiler tekrar sıraya alınır." : "")); box.open = true; }
       catch (x) { fail(x); stopBtn.disabled = false; }
     });
 

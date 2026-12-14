@@ -200,6 +200,7 @@ final class PermitCampaign
         try { $a->execute([$actor['partner_id']]); $answered = (int)$a->fetchColumn(); } catch (\PDOException) { $answered = 0; }
         $gw = new PhoneGateway($this->db);
         $gs = $gw->settings($actor['partner_id']);
+        [$real, $recent] = $this->outbox($actor['partner_id'], $now);
         return ['settings' => ['active' => (bool)$s['active'], 'sms' => (bool)$s['sms'], 'whatsapp' => (bool)$s['whatsapp'], 'dailyLimit' => (int)$s['daily_limit'],
                 'template' => $s['template'], 'startedAt' => $s['started_at'] === null ? null : (int)$s['started_at'], 'updatedBy' => $s['updated_by'], 'lastError' => $s['last_error'],
                 'sendStart' => (string)$s['send_start'], 'sendEnd' => (string)$s['send_end']],
@@ -207,7 +208,60 @@ final class PermitCampaign
             'sampleLink' => ClientPermit::shortUrl($this->origin, 'Ab3dE6gH9k'),
             'routes' => ['sms' => (bool)$gw->route($actor['partner_id'], 'sms'), 'whatsapp' => $gw->route($actor['partner_id'], 'whatsapp')],
             'gateway' => ['smsPerDay' => (int)($gs['smsPerDay'] ?? 0), 'smsInterval' => (int)($gs['smsInterval'] ?? 0), 'sendStart' => (string)($gs['sendStart'] ?? ''), 'sendHours' => (int)($gs['sendHours'] ?? 0)],
-            'stats' => $stats + ['sentToday' => $today, 'sentTotal' => $total, 'opened' => $signed, 'signed' => $answered, 'skipped' => count($this->skipped($actor['partner_id']))]];
+            'recent' => $recent,
+            'stats' => $stats + $real + ['queuedToday' => $today, 'queuedTotal' => $total, 'sentTotal' => $total, 'opened' => $signed, 'signed' => $answered, 'skipped' => count($this->skipped($actor['partner_id']))]];
+    }
+
+    /**
+     * Kampanya mesajlarının gerçek durumu (Telefon Bağlantısı kuyruğu / gönderim geçmişiyle aynı kayıtlar):
+     * kuyruğa alınmak gönderilmek değildir; "bugün gönderilen" yalnız telefondan/VetZimo'dan gerçekten çıkanlardır.
+     */
+    private function outbox(string $partner, int $now): array
+    {
+        $day = self::dayStart($now);
+        $real = ['sentToday' => 0, 'waiting' => 0, 'sending' => 0, 'notSentToday' => 0];
+        $recent = [];
+        try {
+            $q = $this->db->prepare("SELECT SUM(status IN ('sent','unknown') AND done_at>=?),SUM(status='queued'),SUM(status='claimed'),SUM(status IN ('failed','expired','cancelled') AND done_at>=?)
+                FROM phone_outbox WHERE partner_id=? AND created_at>=? AND source='bulk' AND source_ref LIKE 'kvkk:%'");
+            $q->execute([$day, $day, $partner, $now - 8 * 86400]);
+            $real = array_combine(array_keys($real), array_map('intval', $q->fetch(PDO::FETCH_NUM) ?: [0, 0, 0, 0]));
+            $r = $this->db->prepare("SELECT id,channel,phone,status,error,via,created_at,done_at FROM phone_outbox
+                WHERE partner_id=? AND created_at>=? AND source='bulk' AND source_ref LIKE 'kvkk:%' ORDER BY id DESC LIMIT 10");
+            $r->execute([$partner, $now - 8 * 86400]);
+            foreach ($r->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $digits = preg_replace('/\D+/', '', (string)$row['phone']);
+                $recent[] = ['id' => (int)$row['id'], 'channel' => $row['channel'], 'phone' => '+90 ••• ••• •• '.substr($digits, -2), 'status' => $row['status'],
+                    'error' => (string)$row['error'], 'via' => $row['via'] === 'netgsm' ? 'vetzimo' : 'phone', 'createdAt' => (int)$row['created_at'], 'doneAt' => $row['done_at'] === null ? null : (int)$row['done_at']];
+            }
+        } catch (\PDOException) {}
+        return [$real, $recent];
+    }
+
+    /**
+     * Kampanya durdurulunca henüz gönderilmemiş (kuyrukta bekleyen) kampanya mesajları iptal edilir ve geçmişte
+     * "durduruldu" olarak görünür; kişiler yeniden başlatıldığında tekrar sıraya alınır. Gönderilmiş olanlara dokunulmaz.
+     */
+    private function cancelQueued(string $partner, int $now): int
+    {
+        $gw = new PhoneGateway($this->db);
+        $n = 0;
+        try {
+            $q = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND source='bulk' AND status='queued' AND source_ref LIKE 'kvkk:%' LIMIT 2000");
+            $q->execute([$partner]);
+            foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $u = $this->db->prepare("UPDATE phone_outbox SET status='claimed' WHERE id=? AND status='queued'");
+                $u->execute([$row['id']]);
+                if ($u->rowCount() !== 1) continue; // telefon tam şu an aldı: gönderilecek
+                $gw->complete($row, 'cancelled', 'KVKK kampanyası durduruldu; mesaj gönderilmedi.', $now);
+                $hash = explode(':', (string)$row['source_ref'])[1] ?? '';
+                $left = $this->db->prepare("SELECT COUNT(*) FROM phone_outbox WHERE source='bulk' AND source_ref LIKE ? AND status IN ('queued','claimed','sent','unknown')");
+                $left->execute(['kvkk:'.$hash.':%']);
+                if ((int)$left->fetchColumn() === 0) $this->db->prepare('DELETE FROM clinic_permit_campaign_log WHERE partner_id=? AND token_hash=? AND permit_id IS NULL')->execute([$partner, $hash]);
+                $n++;
+            }
+        } catch (\PDOException) {}
+        return $n;
     }
 
     /** Önizleme / çıkarma / durdurma; diğer istekler ayar kaydıdır (onayla ve gönder = active:true). */
@@ -221,7 +275,8 @@ final class PermitCampaign
             $this->run(fn() => $this->db->prepare('UPDATE clinic_permit_campaign SET active=0,updated_at=?,updated_by=? WHERE partner_id=?')
                 ->execute([$now, mb_substr((string)($actor['name'] ?? ''), 0, 120), $actor['partner_id']]));
             try { $this->db->prepare('INSERT INTO clinic_audit(partner_id,account_id,action) VALUES (?,?,?)')->execute([$actor['partner_id'], $actor['account_id'] ?? '', 'permit_campaign.stop']); } catch (\PDOException) {}
-            return $this->get($actor, $now);
+            $stopped = $this->cancelQueued($actor['partner_id'], $now);
+            return $this->get($actor, $now) + ['stoppedQueued' => $stopped];
         }
         if ($action !== 'save') throw new RuntimeException('İşlem geçersiz.', 422);
         return $this->save($actor, $input, $now);
@@ -286,8 +341,9 @@ final class PermitCampaign
             started_at=COALESCE(started_at,VALUES(started_at)),updated_at=VALUES(updated_at),updated_by=VALUES(updated_by),last_run=0,last_error=\'\'')
             ->execute([$actor['partner_id'], (int)$active, (int)$sms, (int)$wa, $limit, $template, $active ? $now : null, $start, $end, $now, mb_substr((string)($actor['name'] ?? ''), 0, 120)]));
         try { $this->db->prepare('INSERT INTO clinic_audit(partner_id,account_id,action) VALUES (?,?,?)')->execute([$actor['partner_id'], $actor['account_id'] ?? '', 'permit_campaign.'.($active ? 'start' : 'save')]); } catch (\PDOException) {}
+        $stopped = !$active && (int)$old['active'] ? $this->cancelQueued($actor['partner_id'], $now) : 0;
         if ($active) $this->tick($actor['partner_id'], $now, true);
-        return $this->get($actor, $now) + ['wasActive' => (bool)$old['active']];
+        return $this->get($actor, $now) + ['wasActive' => (bool)$old['active'], 'stoppedQueued' => $stopped];
     }
 
     /** Örnek mesaj (önizleme): ilk uygun müşteriyle doldurulur. */
