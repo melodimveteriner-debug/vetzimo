@@ -847,3 +847,5 @@ if (route==="/iletisim") {
   } else heading("VetZimo erişimi",error.message);
   view.append(link("Giriş ekranı","/app"));
 }
+// Açılış kartı ilk görünüm hazır olana dek gizli durur; panel/giriş geldiğinde ekran kaymadan görünür.
+document.body.classList.add("id-ready");

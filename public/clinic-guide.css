@@ -97,3 +97,6 @@
 @keyframes cg-rise{0%{transform:translateY(0) rotate(0)}100%{transform:translateY(-360px) rotate(25deg);opacity:0}}
 @keyframes cg-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.cg-hero,.cg-bubbles span,.cg-card,.cg-step,.cg-topic-head{animation:none}.cg-bubbles{display:none}.cg-card,.cg-zoom,.cg-request{transition:none}}
+
+/* Geniş ekranda kategoriler alt satıra geçer: son kategori kenarda kesik görünmez. */
+@media (min-width:721px){.cg-chips{flex-wrap:wrap;overflow:visible}}

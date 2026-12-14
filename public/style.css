@@ -1683,3 +1683,5 @@ input[data-dup]{border-color:#b3261e!important;box-shadow:0 0 0 3px rgba(179,38,
 /* Hasta sayfası: İlan Oluştur */
 .vz-listing-btn{background:linear-gradient(135deg,#ec4899,#f97316)!important;color:#fff!important;border-color:transparent!important;font-weight:700}
 .vz-listing-btn:hover{filter:brightness(1.06)}
+/* Kayma önleme: içerik yüklenirken alt bilgi ekranda zıplamasın; ana alan en az bir ekran boyu yer tutar. */
+.workspace>#main{min-height:calc(100vh - 52px)}

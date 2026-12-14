@@ -388,3 +388,9 @@ main:has(.owner-dashboard){max-width:1050px}
 .center-dark .vzlead-danger{background:transparent;color:#ff9d92;border-color:#7a3530}
 .vzlead-row-ops{display:flex;gap:6px;flex-wrap:nowrap}.vzlead-row-ops .vzlead-sm{min-height:32px;padding:5px 11px}
 @media (max-width:640px){.vzlead-actions{margin-left:0;width:100%}.vzlead-actions button{flex:1 1 auto}}
+
+/* Açılış kayması önleme: "Yükleniyor" kartı yerine son görünüm doğrudan gelir (betik çalışmazsa 1.5 sn sonra yine görünür). */
+@keyframes id-show{to{visibility:visible}}
+body:not(.id-ready)>main{visibility:hidden;animation:id-show 0s 1.5s forwards}
+/* Kayma önleme (telefon/tablet): menü satırı içerik yüklenirken boşluğu doldurmak için uzamasın. */
+@media(max-width:850px){.center-shell{align-content:start}}

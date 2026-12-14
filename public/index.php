@@ -67,7 +67,15 @@ function marketLogin(string $html): string {
         .'text-decoration:none;white-space:nowrap;box-shadow:0 6px 18px #12392614;transition:background .2s,color .2s,transform .2s}'
         .'.head-login:hover,.head-login:focus-visible{background:var(--accent-bg,#176345);color:var(--inverse,#fff);transform:translateY(-1px)}'
         .'.head-login svg{flex:none}@media(max-width:760px){.head-login{min-height:40px;padding:.45rem .8rem;font-size:.85rem}}'
-        .'@media(max-width:420px){.head-actions .theme{max-width:8.5rem}}</style>';
+        .'@media(max-width:420px){.head-actions .theme{max-width:8.5rem}}'
+        // Mobilde dil ve tema düğmeleri betikle sonradan gelir; yerini baştan ayır ki başlık yüklenirken kaymasın.
+        .'@media(max-width:760px){.header-inner .head-actions{min-width:6.6rem;min-height:44px;justify-content:flex-end;order:2;margin-left:auto}'
+        // Telefonda sabit iki satır: 1) logo + Giriş yap, 2) sağda dil, tema, Menü. Genişliğe göre tek başına alt satıra düşen düğme kalmaz.
+        .'.header-inner{row-gap:.3rem}.header-inner::after{content:"";order:1;flex-basis:100%;height:0}.header-inner .head-login{margin-left:auto}'
+        .'.header-inner .nav-toggle{order:3}.header-inner nav{order:4}}'
+        // "Bir kliniğin günü" sahneleri aynı hücrede üst üste durur: panel hep en uzun sahne boyunda kalır, sahne değişince alttaki içerik kaymaz.
+        .'.lp-panel{grid-template-areas:"scene"}.lp-panel [data-scene]{display:grid;grid-area:scene;visibility:hidden;animation:none}'
+        .'.lp-panel [data-scene].on{visibility:visible;animation:lp-in .5s ease both}</style>';
     $css.='<style>.head-theme{display:inline-grid;place-items:center;width:44px;height:44px;flex:none;border-radius:50%;border:1.5px solid var(--line,#d9e5dc);'
         .'background:var(--card,#fff);color:var(--text,#142b24);cursor:pointer;transition:transform .2s,background .2s}.head-theme:hover,.head-theme:focus-visible{transform:rotate(-12deg);border-color:var(--accent,#166345)}'
         .'.head-actions{flex-wrap:nowrap;gap:.6rem}.head-actions .head-trial{white-space:nowrap}'

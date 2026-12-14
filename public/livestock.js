@@ -140,7 +140,7 @@ export function mountLivestock(root, ctx) {
         <p>${esc(now.toLocaleDateString(undefined, {weekday: "long", day: "numeric", month: "long", year: "numeric"}))}</p>
         <div class="lv-quick">${[["isler", "check", "İş listesi"], ["tarama", "bolt", "Hızlı tarama"], ["zeka", "pulse", "Sürü zekâsı"], ["hayvanlar", "tag", "Hayvanlar"]].map(([k, ic, l]) => `<a class="lv-qb" href="#buyukbas/${k}">${icon(ic)}<span>${T(l)}</span></a>`).join("")}</div>
       </div>
-      <div class="lv-ring" data-lv-ring hidden><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" class="bg"/><circle cx="60" cy="60" r="52" class="fg" pathLength="100"/></svg>
+      <div class="lv-ring lv-ring-wait" data-lv-ring><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" class="bg"/><circle cx="60" cy="60" r="52" class="fg" pathLength="100"/></svg>
         <div><b data-lv-ring-pct>—</b><span>${T("Satışa uygun")}</span><small data-lv-ring-sub></small></div></div>
       <div data-lv-sync class="lv-sync"></div>
     </header>
@@ -291,7 +291,7 @@ export function mountLivestock(root, ctx) {
     if (!f.querySelector("[data-lv-scan]")) {
       const row = document.createElement("div");
       row.className = "lv-scan"; row.dataset.lvScan = "1";
-      row.innerHTML = `<input type="text" autocomplete="off" enterkeyhint="done" placeholder="${esc(T("Barkod veya karekod okutun"))}" aria-label="${esc(T("Barkodla ürün seç"))}"><button type="button" class="lv-btn ghost">${esc(T("Kamerayla okut"))}</button><small role="status"></small>`;
+      row.innerHTML = `<input type="text" autocomplete="off" enterkeyhint="done" placeholder="${esc(T("Barkod veya karekod okutun"))}" aria-label="${esc(T("Barkodla ürün seç"))}"><button type="button" class="button small">${esc(T("Kamerayla okut"))}</button><small role="status"></small>`;
       (sel.closest("label") || sel).before(row);
       const [inp, cam, msg] = row.children;
       const pick = async code => {
@@ -612,9 +612,11 @@ export function mountLivestock(root, ctx) {
       <p class="lv-muted lv-foot">${T("Uyarılar kural tabanlıdır ve kaynağıyla gösterilir; tanı, doz ve arınma kararı hekimindir.")}</p>`;
     countUp(body);
     const ring = root.querySelector("[data-lv-ring]");
+    // Halka yeri baştan ayrılır (görünmez bekler); veri gelince belirir, pano kaymaz. Hayvan yoksa yer bırakmaz.
+    if (ring) ring.hidden = !total;
     if (ring && total) {
       const ok = Math.max(0, total - s.withdrawals.length), pc = Math.round(ok / total * 100);
-      ring.hidden = false; ring.style.setProperty("--p", pc);
+      ring.classList.remove("lv-ring-wait"); ring.style.setProperty("--p", pc);
       ring.classList.toggle("warn", pc < 90);
       ring.querySelector("[data-lv-ring-pct]").textContent = `%${pc}`;
       ring.querySelector("[data-lv-ring-sub]").textContent = `${ok} / ${total}`;

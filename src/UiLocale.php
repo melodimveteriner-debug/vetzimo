@@ -64,6 +64,8 @@ final class UiLocale
         header('Vary: Accept-Language, Cookie, CF-IPCountry',false);
         if ($force!==null) $locale=$force;
         $html = preg_replace('~<html lang="tr"~i', '<html lang="'.($locale==='zh'?'zh-Hans':$locale).'"', $html, 1) ?? $html;
+        // Farsça açılış sayfaları baştan sağdan sola gelir; yön sonradan betikle çevrilince sayfa yüklenirken ters yöne kayıyordu.
+        if ($locale==='fa') $html = preg_replace('~<main([^>]*\bclass="lp\b[^"]*")(?![^>]*\bdir=)~', '<main$1 dir="rtl"', $html, 1) ?? $html;
         return str_replace('</head>',
             '<meta name="vetzimo-language" content="'.$locale.'" data-mode="'.$mode.'"><link rel="stylesheet" href="/ui-locale.css?v=r64">'.
             '<script type="module" src="/ui-locale.js?v=20261123-r64"></script>'.

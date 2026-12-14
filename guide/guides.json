@@ -1,5 +1,5 @@
 {
- "updated": "2026-11-26",
+ "updated": "2026-12-14",
  "topics": [
   {
    "id": "ilk-bakis",
@@ -780,6 +780,397 @@
    ],
    "tips": [
     "Ek kredi süresizdir ve aylık hak bittikten sonra kullanılır."
+   ]
+  },
+  {
+   "id": "bb-baslangic",
+   "title": "Büyükbaş modülüne başlangıç",
+   "icon": "🐄",
+   "color": "#15803d",
+   "category": "Büyükbaş, Koyun, Keçi",
+   "minutes": 4,
+   "summary": "Sürü panelini, günlük iş listesini, hızlı taramayı ve tür ayarlarını tanıyın.",
+   "keywords": "büyükbaş sığır manda koyun keçi sürü paneli iş listesi hızlı tarama ayarlar çiftlik",
+   "route": "buyukbas/isler",
+   "warn": "Bu bölüm, paketinde Büyükbaş-Koyun-Keçi anahtarı açık olan kliniklerde görünür.",
+   "steps": [
+    {
+     "title": "Sürü paneli ve sekmeler",
+     "text": "Sol menüdeki Sürü paneli büyükbaş modülünü açar. Üstteki sekmelerle İş listesi, Sürü zekâsı, Hayvanlar, İşletmeler, Toplu uygulama, Üreme, Laboratuvar, Saha ziyaretleri, Raporlar ve Ayarlar arasında geçersiniz."
+    },
+    {
+     "title": "Günlük iş listesi",
+     "text": "İş listesi bugün, 3, 7 veya 14 gün içinde yapılacak işleri işletmelere göre toplar: geciken, öncelikli, gebelik muayenesi, protokol, doğum ve kuruya çıkış. Her satırda Kaydet, Yapıldı, Atla ve Kart düğmeleri vardır.",
+     "media": {
+      "type": "image",
+      "src": "bb-isler.webp",
+      "caption": "İş listesi: geciken ve öncelikli işler"
+     }
+    },
+    {
+     "title": "Hızlı tarama",
+     "text": "Hızlı tarama ahırda hayvan hayvan ilerlemek içindir. İşlem türünü seçin (gebelik muayenesi, BCS, lokomosyon, FAMACHA, tartım, kızgınlık), küpe numarasının son hanelerini yazın ve sonucu tek dokunuşla kaydedin.",
+     "media": {
+      "type": "image",
+      "src": "bb-tarama.webp",
+      "caption": "Hızlı tarama: küpenin son haneleri yeterli"
+     }
+    },
+    {
+     "title": "Tür ayarları",
+     "text": "Ayarlar sekmesinde sığır, manda, koyun ve keçi için gebelik süresi, kızgınlık döngüsü, kuruya çıkış, gebelik muayenesi ve sünger/CIDR süreleri gün olarak tutulur. Başlangıç değerleri genel kabul gören ortalamalardır; işletmenize göre değiştirebilirsiniz.",
+     "media": {
+      "type": "image",
+      "src": "bb-ayarlar.webp",
+      "caption": "Tür ayarları ve Bakanlık ilaç kataloğu"
+     }
+    }
+   ],
+   "tips": [
+    "İş listesindeki Protokole al düğmesi seçilen hayvanları senkronizasyon protokolüne ekler.",
+    "Mobilde Hızlı tarama ekranı tek elle kullanılacak şekilde büyük alanlarla açılır."
+   ]
+  },
+  {
+   "id": "bb-kayit",
+   "title": "İşletme ve hayvan kaydı",
+   "icon": "🏷️",
+   "color": "#0f766e",
+   "category": "Büyükbaş, Koyun, Keçi",
+   "minutes": 4,
+   "summary": "İşletme açın, hayvanları küpe numarasıyla kaydedin ve hayvan kartındaki tüm geçmişi görün.",
+   "keywords": "işletme çiftlik hayvan küpe rfid kayıt hayvan kartı zaman çizelgesi grup",
+   "route": "buyukbas/hayvanlar",
+   "warn": "Bu bölüm, paketinde Büyükbaş-Koyun-Keçi anahtarı açık olan kliniklerde görünür.",
+   "steps": [
+    {
+     "title": "İşletme açın",
+     "text": "İşletmeler sekmesinde Yeni işletme ile çiftliği, üretim türünü ve sahibini (müşteri kaydı) girin. Kartta hayvan ve açık vaka sayısı görünür.",
+     "media": {
+      "type": "image",
+      "src": "bb-isletmeler.webp",
+      "caption": "İşletmeler: hayvan ve açık vaka sayıları"
+     }
+    },
+    {
+     "title": "Hayvan ekleyin",
+     "text": "Hayvanlar sekmesinde Yeni hayvan ile küpe numarası, tür, ırk, cinsiyet, doğum tarihi ve grup girin. Liste küpe, eski küpe, işletme, tür, grup ve duruma göre süzülür; tedavide veya arınmadaki hayvanlar renkli etiketle işaretlenir.",
+     "media": {
+      "type": "image",
+      "src": "bb-hayvanlar.webp",
+      "caption": "Hayvan listesi: durum ve arınma etiketleri"
+     }
+    },
+    {
+     "title": "Hayvan kartı",
+     "text": "Hayvan kartının üstünde sağlık, üreme, üretim, süt ve et arınması ile son ağırlık özetlenir. Vaka aç, Muayene, Tedavi planı ve Uygulama kaydet düğmeleri buradadır; alttaki sekmeler zaman çizelgesi, tedavi, üreme, süt-meme, ayak ve tartım geçmişini gösterir.",
+     "media": {
+      "type": "image",
+      "src": "bb-hayvan.webp",
+      "caption": "Hayvan kartı ve zaman çizelgesi"
+     }
+    }
+   ],
+   "tips": [
+    "Küpe değiştiğinde eski numara geçmişte saklanır; aramada eski küpe ile de bulunur.",
+    "Yanlış girilen süt veya tartım kaydı zaman çizelgesinde İptal et ile geri alınır."
+   ]
+  },
+  {
+   "id": "bb-tedavi",
+   "title": "Vaka, tedavi ve arınma süresi",
+   "icon": "💉",
+   "color": "#b91c1c",
+   "category": "Büyükbaş, Koyun, Keçi",
+   "minutes": 5,
+   "summary": "Vaka açın, Bakanlık ilaç kataloğundan ilaç seçin, dozu hesaplatın ve süt-et arınmasını otomatik takip edin.",
+   "keywords": "vaka muayene tedavi uygulama ilaç bakanlık katalog doz arınma süt et kalıntı withdrawal",
+   "route": "buyukbas/hayvanlar",
+   "warn": "Bu bölüm, paketinde Büyükbaş-Koyun-Keçi anahtarı açık olan kliniklerde görünür.",
+   "steps": [
+    {
+     "title": "Vaka ve muayene",
+     "text": "Hayvan kartında Vaka aç ile şikâyeti ve sistemi seçin, ardından Muayene ile bulguları girin. Açık vakalar işletme kartında ve raporlarda sayılır."
+    },
+    {
+     "title": "Katalogdan ilaç seçimi",
+     "text": "Uygulama kaydet penceresinde ürün adını yazmaya başlayın: Bakanlık veteriner ilaç kataloğundaki ürünler etken madde, uygulama yolu ve türe göre listelenir. Ürün kartında etken madde, ambalaj, hedef türler ve uygulama yolu görünür; doz canlı ağırlığa göre (ör. 20 mg/kg · 10 mL / 100 kg) hesaplanır ve Hesaba aktar ile forma geçer.",
+     "media": {
+      "type": "image",
+      "src": "bb-uygulama.webp",
+      "caption": "Fiili uygulama kaydı: katalog ürünü ve doz kartı"
+     }
+    },
+    {
+     "title": "Arınma süresi",
+     "text": "Ürünün süt ve et arınma süreleri kayda otomatik eklenir. Hayvan kartında Süt arınması ve Et arınması kutuları bitiş tarihine kadar uyarı gösterir; listede kırmızı etiket çıkar."
+    },
+    {
+     "title": "Kısa video",
+     "text": "Videoda bir hayvan için uygulama kaydı baştan sona gösterilir.",
+     "media": {
+      "type": "video",
+      "src": "v-bb-uygulama.mp4",
+      "poster": "v-bb-uygulama-poster.webp",
+      "caption": "Uygulama kaydı ve doz hesaplama"
+     }
+    }
+   ],
+   "tips": [
+    "Ürünü stoktan seçebilir ya da adını elle yazabilirsiniz; elle yazılan üründe arınma sürelerini kontrol edin.",
+    "Kamerayla okut düğmesi ilacın karekodunu okuyarak ürünü bulur."
+   ]
+  },
+  {
+   "id": "bb-toplu",
+   "title": "Toplu uygulama",
+   "icon": "📋",
+   "color": "#7c3aed",
+   "category": "Büyükbaş, Koyun, Keçi",
+   "minutes": 3,
+   "summary": "Aşı, parazit ilacı gibi sürüye yapılan işlemleri tek seferde planlayın ve hayvan hayvan işaretleyin.",
+   "keywords": "toplu uygulama aşı parazit sürü grup planla uygulanan aday",
+   "route": "buyukbas/toplu",
+   "warn": "Bu bölüm, paketinde Büyükbaş-Koyun-Keçi anahtarı açık olan kliniklerde görünür.",
+   "steps": [
+    {
+     "title": "Toplu uygulama oluşturun",
+     "text": "Toplu uygulama oluştur ile işletmeyi, ürünü, dozu ve hedef grubu seçin. Uygun hayvanlar aday olarak listeye eklenir.",
+     "media": {
+      "type": "image",
+      "src": "bb-toplu.webp",
+      "caption": "Toplu uygulamalar: uygulanan / aday sayısı"
+     }
+    },
+    {
+     "title": "Hayvanları işaretleyin",
+     "text": "Toplu uygulamayı açın, uygulanan hayvanları seçin ve Seçilenlere uygulandı olarak kaydet düğmesine basın. Uygulanan / aday sütunu ilerlemeyi gösterir; her hayvanın kartına uygulama ve türüne göre arınma süresi ayrı yazılır."
+    }
+   ],
+   "tips": [
+    "Yarım kalan toplu uygulama Açık durumunda kalır; ertesi gün kaldığınız yerden devam edersiniz."
+   ]
+  },
+  {
+   "id": "bb-ureme",
+   "title": "Üreme, doğum ve buzağı",
+   "icon": "🤰",
+   "color": "#db2777",
+   "category": "Büyükbaş, Koyun, Keçi",
+   "minutes": 5,
+   "summary": "Tohumlama, gebelik muayenesi, sünger/CIDR, doğum ve buzağı-düve gelişimini takip edin.",
+   "keywords": "üreme tohumlama gebelik doğum kuruya çıkış sünger cidr senkronizasyon buzağı düve kolostrum",
+   "route": "buyukbas/ureme",
+   "warn": "Bu bölüm, paketinde Büyükbaş-Koyun-Keçi anahtarı açık olan kliniklerde görünür.",
+   "steps": [
+    {
+     "title": "Üreme panosu",
+     "text": "Üreme sekmesi doğumu yaklaşanları, gebelik muayenesi zamanı gelenleri ve kuruya çıkış zamanını üç kartta gösterir. Tarihler Ayarlar'daki tür sürelerinden hesaplanır.",
+     "media": {
+      "type": "image",
+      "src": "bb-ureme.webp",
+      "caption": "Üreme: doğum, gebelik muayenesi ve kuruya çıkış"
+     }
+    },
+    {
+     "title": "Sünger / CIDR takibi",
+     "text": "Koyun-keçi ve sığırda sünger veya CIDR uygulamalarını Toplu sünger tak ve Toplu çıkar düğmeleriyle işleyin. Çıkış zamanı gelen ve kızgınlık beklenen hayvanlar listede etiketlenir."
+    },
+    {
+     "title": "Buzağı ve düve",
+     "text": "Sürü zekâsı › Buzağı ve düve ekranı doğan yavru, yavru ölümü, pasif transfer yetersizliği, kolostrum yönetimi (Brix) ve serum total protein dağılımını gösterir.",
+     "media": {
+      "type": "image",
+      "src": "bb-genc.webp",
+      "caption": "Buzağı ve düve: kolostrum ve pasif bağışıklık"
+     }
+    }
+   ],
+   "tips": [
+    "Gebelik muayenesi sonucu Hızlı tarama ekranından da girilebilir.",
+    "Doğum kaydında her yavru (ikiz dahil) otomatik olarak ayrı hayvan kartı alır."
+   ]
+  },
+  {
+   "id": "bb-meme-ayak",
+   "title": "Meme sağlığı ve topallık",
+   "icon": "🥛",
+   "color": "#0369a1",
+   "category": "Büyükbaş, Koyun, Keçi",
+   "minutes": 4,
+   "summary": "Somatik hücre, klinik mastitis, 4 lob haritası, tırnak lezyonları ve lokomosyon skorlarını izleyin.",
+   "keywords": "meme sağlığı mastitis somatik hücre shs lob ayak tırnak topallık lokomosyon",
+   "route": "buyukbas/zeka/meme",
+   "warn": "Bu bölüm, paketinde Büyükbaş-Koyun-Keçi anahtarı açık olan kliniklerde görünür.",
+   "steps": [
+    {
+     "title": "Meme sağlığı",
+     "text": "Meme sağlığı ekranı yüksek somatik hücreli inek oranını, yeni enfeksiyonları, klinik mastitis sıklığını, somatik hücre sınıflarını ve tank sütü eğilimini gösterir. Klinik vakalar lob haritasında işaretlenir.",
+     "media": {
+      "type": "image",
+      "src": "bb-meme.webp",
+      "caption": "Meme sağlığı: SHS göstergeleri ve lob haritası"
+     }
+    },
+    {
+     "title": "Tırnak ve topallık",
+     "text": "Tırnak ve topallık ekranı topallık yaygınlığını, lezyon türlerini, ayaklara göre lezyon haritasını ve aylık topallık oranını gösterir.",
+     "media": {
+      "type": "image",
+      "src": "bb-tirnak.webp",
+      "caption": "Tırnak ve topallık göstergeleri"
+     }
+    }
+   ],
+   "tips": [
+    "Lokomosyon skorunu Hızlı tarama ile ahırda hızlıca girin."
+   ]
+  },
+  {
+   "id": "bb-zeka",
+   "title": "Sürü zekâsı ve performans",
+   "icon": "📈",
+   "color": "#9333ea",
+   "category": "Büyükbaş, Koyun, Keçi",
+   "minutes": 5,
+   "summary": "Üreme performansı, geçiş dönemi, antibiyotik karnesi ve işletme ekonomisi göstergelerini okuyun.",
+   "keywords": "sürü zekası kpi üreme performansı geçiş dönemi antibiyotik karnesi amu ekonomi besi yem hedef",
+   "route": "buyukbas/zeka/kpi",
+   "warn": "Bu bölüm, paketinde Büyükbaş-Koyun-Keçi anahtarı açık olan kliniklerde görünür.",
+   "steps": [
+    {
+     "title": "Üreme performansı",
+     "text": "Sürü zekâsı bölümleri Üreme, Sağlık, Besleme, Yönetim ve Resmi kayıt başlıklarında toplanır. Üreme performansı 21 günlük gebelik oranı, gebelik başına tohumlama, boş gün ve buzağılama aralığı gibi göstergeleri hedeflerle karşılaştırır.",
+     "media": {
+      "type": "image",
+      "src": "bb-kpi.webp",
+      "caption": "Üreme performansı göstergeleri"
+     }
+    },
+    {
+     "title": "Geçiş dönemi",
+     "text": "Geçiş dönemi ekranı taze inekleri risk sırasıyla, doğuma yaklaşanları ve son atılmaması, süt humması, ketozis gibi geçiş dönemi hastalıklarının sıklığını hedefleriyle gösterir.",
+     "media": {
+      "type": "image",
+      "src": "bb-gecis.webp",
+      "caption": "Geçiş dönemi riskleri"
+     }
+    },
+    {
+     "title": "Antibiyotik karnesi",
+     "text": "Antibiyotik karnesi antimikrobiyal kullanımını hayvan-gün ve 1000 hayvan-gün başına hesaplar; kritik önemdeki (B) antibiyotik payını, meme içi uygulamaları, sınıf ve işletme dağılımını gösterir.",
+     "media": {
+      "type": "image",
+      "src": "bb-amu.webp",
+      "caption": "Antibiyotik karnesi"
+     }
+    },
+    {
+     "title": "Ekonomi ve besi",
+     "text": "İşletme ekonomisi tahmini sağlık ve verim kaybını kayıp kalemleriyle gösterir. Besi ve yem ekranında günlük yem kaydı ile ortalama ağırlık, günlük canlı ağırlık artışı (GCAA) ve yem dönüşüm oranı hesaplanır.",
+     "media": {
+      "type": "image",
+      "src": "bb-ekonomi.webp",
+      "caption": "İşletme ekonomisi"
+     }
+    },
+    {
+     "title": "Kısa tur",
+     "text": "Videoda sürü zekâsı ekranları arasında kısa bir tur yapılır.",
+     "media": {
+      "type": "video",
+      "src": "v-bb-zeka.mp4",
+      "poster": "v-bb-zeka-poster.webp",
+      "caption": "Sürü zekâsı turu"
+     }
+    }
+   ],
+   "tips": [
+    "Hedefler ve maliyetler bölümünde işletmenize özel hedef ve birim maliyetleri girin; göstergeler ve kayıp hesabı bunlara göre değişir."
+   ]
+  },
+  {
+   "id": "bb-kucukbas",
+   "title": "Koyun ve keçi",
+   "icon": "🐑",
+   "color": "#a16207",
+   "category": "Büyükbaş, Koyun, Keçi",
+   "minutes": 3,
+   "summary": "Küçükbaş sürülerinde FAMACHA, kondisyon, kuzulama ve parazit takibini yapın.",
+   "keywords": "koyun keçi küçükbaş kuzu oğlak famacha parazit kuzulama sünger",
+   "route": "buyukbas/zeka/kucukbas",
+   "warn": "Bu bölüm, paketinde Büyükbaş-Koyun-Keçi anahtarı açık olan kliniklerde görünür.",
+   "steps": [
+    {
+     "title": "Koyun ve keçi paneli",
+     "text": "Koyun ve keçi ekranı kuzulama oranı, doğuran başına yavru, yavru yaşama oranı ve FAMACHA dağılımını gösterir; ilaç etkinliği (FECRT) tablosu parazit ilacının işe yarayıp yaramadığını söyler.",
+     "media": {
+      "type": "image",
+      "src": "bb-kucukbas.webp",
+      "caption": "Koyun ve keçi göstergeleri"
+     }
+    },
+    {
+     "title": "FAMACHA ile seçici ilaçlama",
+     "text": "Hızlı tarama ile FAMACHA skorunu girin; yüksek skorlu hayvanlar Hedefli seçici tedavi listesine düşer. Yalnız gereken hayvanları ilaçlamak parazit direncini yavaşlatır."
+    }
+   ],
+   "tips": [
+    "Koyun-keçi süreleri (gebelik 150 gün gibi) Ayarlar sekmesinden işletmenize göre değiştirilebilir."
+   ]
+  },
+  {
+   "id": "bb-saha",
+   "title": "Saha ziyareti, laboratuvar ve raporlar",
+   "icon": "🚜",
+   "color": "#475569",
+   "category": "Büyükbaş, Koyun, Keçi",
+   "minutes": 5,
+   "summary": "Ziyaret planlayın, numune takip edin, dönem raporu alın ve resmi uyumu kontrol edin.",
+   "keywords": "saha ziyareti ziyaret planla laboratuvar numune kültür antibiyogram rapor resmi uyum kayıt",
+   "route": "buyukbas/ziyaret",
+   "warn": "Bu bölüm, paketinde Büyükbaş-Koyun-Keçi anahtarı açık olan kliniklerde görünür.",
+   "steps": [
+    {
+     "title": "Saha ziyaretleri",
+     "text": "Ziyaret planla ile tarih, saat ve işletmeyi seçin. Ziyaretler gün gün listelenir; ziyaret sırasında yapılan işler ve Ziyaret raporu işletmeyle paylaşılabilir.",
+     "media": {
+      "type": "image",
+      "src": "bb-ziyaret.webp",
+      "caption": "Saha ziyaretleri takvimi"
+     }
+    },
+    {
+     "title": "Laboratuvar",
+     "text": "Laboratuvar sekmesi gönderilen numuneleri (ör. kültür + antibiyogram, BHBA) bekleyen ve doğrulanan olarak ayırır. Sonuç gir ile sonucu hayvan kaydına eklersiniz.",
+     "media": {
+      "type": "image",
+      "src": "bb-lab.webp",
+      "caption": "Laboratuvar numuneleri"
+     }
+    },
+    {
+     "title": "Raporlar",
+     "text": "Raporlar sekmesinde dönem ve işletme seçerek yeni vaka insidansı, prevalans, nüks oranı, tedavi uyumu, klinik mastitis ve doğum sayılarını görürsünüz.",
+     "media": {
+      "type": "image",
+      "src": "bb-rapor.webp",
+      "caption": "Dönem raporu göstergeleri"
+     }
+    },
+    {
+     "title": "Resmi uyum",
+     "text": "Resmi uyum ekranı küpe sorunlarını, tescil numarası eksik işletmeleri ve sevk engeli olan hayvanları (küpe yok, aşı eksik, arınma sürüyor) nedeniyle listeler.",
+     "media": {
+      "type": "image",
+      "src": "bb-uyum.webp",
+      "caption": "Resmi uyum kontrolü"
+     }
+    }
+   ],
+   "tips": [
+    "Rapor göstergelerinin hesap yöntemi kartların altında açıklanır.",
+    "Bu ekran resmi sistemlere kendisi gönderim yapmaz; sevk ve bildirim öncesi kontrol listesi olarak kullanın."
    ]
   }
  ]

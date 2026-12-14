@@ -4,6 +4,7 @@ app-hub
 app-usage
 asset-versions
 bridge
+business-report-patients
 care-plan
 care-team
 center
@@ -11,6 +12,7 @@ center-slots
 client-permit
 clinic-alerts
 clinic-guide
+clinic-guide-livestock
 clinic-legal
 clinical-record
 cold
@@ -42,10 +44,13 @@ icu
 inbox
 install
 lab-report
+layout-stability
 lead-bulk
 legal
 livestock
+livestock-acceptance
 livestock-herd
+livestock-load
 market-compare
 market-keywords
 market-seo
@@ -57,6 +62,7 @@ owner-duplicates
 package-features
 package-matrix
 partial-save
+partner-hub
 partner-intake
 partner-lifecycle
 password-reset
@@ -81,6 +87,7 @@ site-contact
 sms-provider
 sms-report
 staff-booking
+staff-booking-branches
 staff-mail
 staff-profiles
 stock-ops

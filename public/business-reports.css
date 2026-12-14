@@ -103,3 +103,30 @@
 .br-sales tfoot th,.br-sales tfoot td{border-top:2px solid var(--br-line);padding-top:10px;text-align:left}.br-sales tfoot td.num{text-align:right}
 .br-sales .br-busy{opacity:.55;transition:opacity .15s}
 .br-sales .br-err{color:var(--br-r)}
+/* Hastalar sekmesi: simgeli (kedi, köpek, kuş, tavşan, çiftlik, pati) hareketli grafikler */
+.br-ico{width:22px;height:22px;flex:none;fill:currentColor}.br-ico .e{fill:var(--panel,var(--bg,#fff))}.br-ico .m{fill:none;stroke:var(--panel,var(--bg,#fff));stroke-width:1.2;stroke-linecap:round}
+.br-ico.cat{color:#d9822b}.br-ico.dog{color:#7a5230}.br-ico.bird{color:#2f9e6a}.br-ico.rabbit{color:#9b7bd1}.br-ico.farm{color:#3f6fb5}.br-ico.paw{color:var(--br-a)}
+.br-ico.big{width:34px;height:34px}.br-ico.tiny{width:16px;height:16px;vertical-align:-3px}
+.br-picto{display:grid;gap:10px}
+.br-picto-row{display:grid;grid-template-columns:minmax(92px,auto) minmax(0,1fr) auto;gap:10px;align-items:center}
+.br-picto-name{display:flex;align-items:center;gap:6px;min-width:0}.br-picto-name b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.br-picto-icons{display:flex;flex-wrap:wrap;gap:2px;min-width:0}
+.br-picto-icons i{display:inline-flex;animation:brPop .42s cubic-bezier(.3,1.6,.5,1) both;animation-delay:calc(var(--k,0)*28ms)}
+.br-picto-icons i.part .br-ico{clip-path:inset(0 calc(100% - var(--p,50%)) 0 0)}
+.br-picto-row strong{font-variant-numeric:tabular-nums;min-width:3ch;text-align:right}
+@keyframes brPop{from{opacity:0;transform:translateY(8px) scale(.4)}to{opacity:1;transform:none}}
+.br-duo{display:flex;gap:4px;min-height:78px;border-radius:16px;overflow:hidden}
+.br-duo>div{flex:0 0 var(--w);display:flex;align-items:center;gap:10px;padding:10px 14px;min-width:0;transform-origin:left;animation:brWide .9s cubic-bezier(.2,.8,.2,1) both}
+.br-duo>div.dog{transform-origin:right;justify-content:flex-end;flex-direction:row-reverse;text-align:right}
+.br-duo .cat{background:color-mix(in srgb,#d9822b 18%,transparent)}.br-duo .dog{background:color-mix(in srgb,#7a5230 18%,transparent)}
+.br-duo b{font-size:1.5rem;font-variant-numeric:tabular-nums}.br-duo small{opacity:.8;white-space:nowrap}
+.br-duo .br-ico.big{width:44px;height:44px;animation:brWag 2.4s ease-in-out infinite}
+@keyframes brWide{from{transform:scaleX(.15);opacity:0}to{transform:none;opacity:1}}
+@keyframes brWag{0%,100%{transform:rotate(0)}10%{transform:rotate(-8deg)}20%{transform:rotate(6deg)}30%{transform:rotate(0)}}
+.br-sp{display:inline-flex;align-items:center;gap:6px}
+.br-edit{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.br-edit li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 10px;border:1px solid var(--br-line);border-radius:12px}
+.br-edit label{display:flex;align-items:center;gap:8px;cursor:pointer}.br-edit span{display:flex;gap:4px}
+.br-kpi[data-br-go]{cursor:pointer}
+@media (max-width:560px){.br-picto-row{grid-template-columns:minmax(0,1fr) auto}.br-picto-icons{grid-column:1/-1;order:3}.br-duo{flex-direction:column}.br-duo>div{flex-basis:auto}.br-duo>div.dog{flex-direction:row;justify-content:flex-start;text-align:left}}
+@media (prefers-reduced-motion:reduce){.br-picto-icons i,.br-duo>div,.br-duo .br-ico.big{animation:none!important}}

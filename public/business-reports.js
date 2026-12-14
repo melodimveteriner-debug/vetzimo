@@ -154,12 +154,12 @@ export function mountBusinessReports(root, api) {
     return `<ol class="br-hbars">${rows.map((r, i) => `<li${link ? ` ${link(r)}` : ""} style="--i:${i}"><span class="n">${i + 1}</span><span class="t">${esc(label(r))}</span>
       <span class="b"><i class="${value(r) < 0 ? "neg" : ""}" style="--w:${Math.max(1.5, Math.abs(value(r)) * 100 / max)}%"></i></span><b>${esc(fmt(r))}</b></li>`).join("")}</ol>`;
   }
-  function donut(rows, value, label) {
+  function donut(rows, value, label, fmt = r => money(value(r))) {
     const total = rows.reduce((a, r) => a + Math.max(0, value(r)), 0);
     if (!total) return `<p class="br-empty">${tr("Bu dönemde kayıt yok.")}</p>`;
     let off = 0;
-    const segs = rows.slice(0, 8).map((r, i) => { const f = Math.max(0, value(r)) / total, s = `<circle r="15.9" cx="18" cy="18" pathLength="100" class="br-seg s${i}" style="--d:${(f * 100).toFixed(2)};--o:${(-off * 100).toFixed(2)};--i:${i}"><title>${esc(label(r))}: ${esc(money(value(r)))} (%${(f * 100).toFixed(1)})</title></circle>`; off += f; return s; }).join("");
-    return `<div class="br-donut"><svg viewBox="0 0 36 36">${segs}</svg><ul>${rows.slice(0, 8).map((r, i) => `<li><span class="k s${i}"></span>${esc(label(r))}<b>${esc(money(value(r)))}</b><small>%${(value(r) * 100 / total).toFixed(1)}</small></li>`).join("")}</ul></div>`;
+    const segs = rows.slice(0, 8).map((r, i) => { const f = Math.max(0, value(r)) / total, s = `<circle r="15.9" cx="18" cy="18" pathLength="100" class="br-seg s${i}" style="--d:${(f * 100).toFixed(2)};--o:${(-off * 100).toFixed(2)};--i:${i}"><title>${esc(label(r))}: ${esc(fmt(r))} (%${(f * 100).toFixed(1)})</title></circle>`; off += f; return s; }).join("");
+    return `<div class="br-donut"><svg viewBox="0 0 36 36">${segs}</svg><ul>${rows.slice(0, 8).map((r, i) => `<li><span class="k s${i}"></span>${esc(label(r))}<b>${esc(fmt(r))}</b><small>%${(value(r) * 100 / total).toFixed(1)}</small></li>`).join("")}</ul></div>`;
   }
   const table = (cols, rows, link) => rows.length ? `<div class="table-wrap br-table" tabindex="0"><table><thead><tr>${cols.map(c => `<th scope="col"${c.num ? ' class="num"' : ""}>${esc(tr(c.t))}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr${link ? ` ${link(r)}` : ""}>${cols.map(c => `<td${c.num ? ' class="num"' : ""}>${c.f(r)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : `<p class="br-empty">${tr("Bu dönemde kayıt yok.")}</p>`;
   const panel = (title, body, extra = "") => `<section class="panel br-panel"><header><h3>${esc(tr(title))}</h3>${extra}</header>${body}</section>`;
@@ -282,13 +282,76 @@ export function mountBusinessReports(root, api) {
       ${panel("Gider kalemleri", table([{t: "Açıklama", f: r => esc(r.name)}, {t: "Adet", num: true, f: r => num(r.count)}, {t: "Tutar", num: true, f: r => money(r.amount)}], d.expenseGroups))}`;
   }
 
-  const TABS = [["summary", "Özet"], ["pnl", "Kâr / Zarar"], ["services", "Hizmetler"], ["products", "Ürünler"], ["customers", "Müşteriler"], ["staff", "Personel"], ["branches", "Şubeler"], ["debt", "Tahsilat ve alacak"], ["stock", "Stok"], ["expenses", "Giderler"]];
+  // ── Hastalar: kedi-köpek ve diğer türler simgelerle (her simge = belirli sayıda hasta), yaş, cinsiyet, ırk, uygulamalar
+  const ICON = {
+    cat: `<path d="M5 9 4 2l5 4h6l5-4-1 7c1 1.3 1.5 2.8 1.5 4.3C20.5 18 16.7 21 12 21s-8.5-3-8.5-7.7C3.5 11.8 4 10.3 5 9Z"/><circle cx="9" cy="13" r="1.2" class="e"/><circle cx="15" cy="13" r="1.2" class="e"/><path d="m11 16 1 .8 1-.8" class="m"/>`,
+    dog: `<path d="M7 5c1.6-1.3 3.2-2 5-2s3.4.7 5 2l3.3-.8c.9 2.6.6 5.6-1.3 7.6.4.9.5 1.8.5 2.7C19.5 18.6 16.2 21 12 21s-7.5-2.4-7.5-6.5c0-.9.1-1.8.5-2.7C3.1 9.8 2.8 6.8 3.7 4.2L7 5Z"/><circle cx="9.2" cy="12" r="1.2" class="e"/><circle cx="14.8" cy="12" r="1.2" class="e"/><ellipse cx="12" cy="15.6" rx="1.7" ry="1.2" class="e"/>`,
+    bird: `<path d="M15 4a4 4 0 0 1 4 4l2.5 1.2L19 10.5V12c0 4.4-3.6 8-8 8H4l3-3.3C5.2 15 4.3 12.6 5 10.2 5.8 7.3 8.7 6 11.4 6.6 12 5 13.4 4 15 4Z"/><circle cx="15.5" cy="8" r="1" class="e"/>`,
+    rabbit: `<path d="M9 2c1.4 0 2 2.6 2 6v1.2c.3-.1.7-.2 1-.2s.7.1 1 .2V8c0-3.4.6-6 2-6s2 3.4 1.2 7.4C18.5 10.8 19.5 13 19.5 15c0 3.6-3.4 6-7.5 6s-7.5-2.4-7.5-6c0-2 1-4.2 2.8-5.6C6.5 5.4 7.6 2 9 2Z"/><circle cx="9.6" cy="14" r="1.1" class="e"/><circle cx="14.4" cy="14" r="1.1" class="e"/>`,
+    farm: `<path d="M4 7c-1.4-.2-2.2-1.4-2-2.6 1.5.1 2.6.6 3.4 1.5C6.6 5 8.2 4.5 10 4.5h4c1.8 0 3.4.5 4.6 1.4.8-.9 1.9-1.4 3.4-1.5.2 1.2-.6 2.4-2 2.6.6.9 1 2 1 3.3V16c0 2.8-2.9 5-6.5 5h-5C5.9 21 3 18.8 3 16v-5.7C3 9 3.4 7.9 4 7Z"/><circle cx="9" cy="11" r="1.1" class="e"/><circle cx="15" cy="11" r="1.1" class="e"/><ellipse cx="12" cy="16.5" rx="3.2" ry="2" class="e"/>`,
+    paw: `<circle cx="6" cy="9" r="2.2"/><circle cx="10" cy="5.5" r="2.2"/><circle cx="14" cy="5.5" r="2.2"/><circle cx="18" cy="9" r="2.2"/><path d="M12 10.5c2.5 0 6 4 6 6.5 0 2.2-1.8 3-3.4 3-1 0-1.8-.5-2.6-.5s-1.6.5-2.6.5C7.8 20 6 19.2 6 17c0-2.5 3.5-6.5 6-6.5Z"/>`,
+  };
+  const kindOf = n => { const s = String(n || "").toLocaleLowerCase("tr-TR");
+    return /kedi|cat/.test(s) ? "cat" : /köpek|kopek|dog/.test(s) ? "dog" : /kuş|kus|papağan|muhabbet|kanarya|bird/.test(s) ? "bird"
+      : /tavşan|tavsan|hamster|gine|şinşilla|rabbit/.test(s) ? "rabbit" : /sığır|inek|buzağı|koyun|keçi|manda|at\b|sigir|keci/.test(s) ? "farm" : "paw"; };
+  const icon = (n, cls = "") => `<svg viewBox="0 0 24 24" class="br-ico ${kindOf(n)} ${cls}" aria-hidden="true">${ICON[kindOf(n)]}</svg>`;
+  function pictogram(rows, value) {
+    rows = rows.filter(r => value(r) > 0).slice(0, 6);
+    if (!rows.length) return `<p class="br-empty">${tr("Bu dönemde kayıt yok.")}</p>`;
+    const max = Math.max(...rows.map(value)), unit = Math.max(1, Math.ceil(max / 20));
+    let k = 0;
+    return `<div class="br-picto">${rows.map(r => { const n = value(r), full = Math.floor(n / unit), part = (n % unit) / unit;
+      const icons = Array.from({length: full}, () => `<i style="--k:${k++}">${icon(r.name)}</i>`).join("") + (part > 0 ? `<i class="part" style="--k:${k++};--p:${(part * 100).toFixed(0)}%">${icon(r.name)}</i>` : "");
+      return `<div class="br-picto-row"><span class="br-picto-name">${icon(r.name, "big")}<b>${esc(tr(r.name))}</b></span><span class="br-picto-icons">${icons}</span><strong>${num(n)}</strong></div>`; }).join("")}
+      <p class="br-note">${icon("Kedi", "tiny")} = ${num(unit)} ${tr("hasta")}</p></div>`;
+  }
+  function patientsTab(d) {
+    const P = d.patients;
+    if (!P) return `<p class="br-empty">${tr("Hasta raporu için Yenile düğmesine basın.")}</p>`;
+    const tile = (t, v, cls = "", go = "") => `<article class="br-kpi ${cls}"${go ? ` data-br-go="${go}" role="button" tabindex="0"` : ""}><span>${esc(tr(t))}</span><strong data-count="${v}" data-kind="count">${num(v)}</strong></article>`;
+    const cats = P.species.filter(r => kindOf(r.name) === "cat").reduce((a, r) => a + r.active, 0), dogs = P.species.filter(r => kindOf(r.name) === "dog").reduce((a, r) => a + r.active, 0);
+    const duo = cats + dogs ? `<div class="br-duo" role="img" aria-label="${esc(tr("Kedi"))} ${cats}, ${esc(tr("Köpek"))} ${dogs}">
+        <div class="cat" style="--w:${Math.max(8, cats * 100 / (cats + dogs)).toFixed(1)}%">${icon("Kedi", "big")}<b>${num(cats)}</b><small>${tr("Kedi")} · %${Math.round(cats * 100 / (cats + dogs))}</small></div>
+        <div class="dog" style="--w:${Math.max(8, dogs * 100 / (cats + dogs)).toFixed(1)}%">${icon("Köpek", "big")}<b>${num(dogs)}</b><small>${tr("Köpek")} · %${Math.round(dogs * 100 / (cats + dogs))}</small></div></div>` : "";
+    return `<div class="br-kpis">${tile("Dönemde görülen hasta", P.active, "accent")}${tile("Yeni kayıtlı hasta", P.new, "good")}${tile("Muayene", P.exams)}${tile("Tedavi işlemi", P.treatments)}
+        ${tile("Aşı ve takip uygulaması", P.care.reduce((a, r) => a + r.count, 0))}${tile("Geciken planlı uygulama", P.overdue, P.overdue ? "bad" : "", P.overdue ? "followups" : "")}${tile("Kayıtlı hasta (toplam)", P.registered)}</div>
+      ${duo ? panel("Kedi mi köpek mi?", duo) : ""}
+      <div class="br-grid2">${panel("Türlere göre görülen hasta", pictogram(P.species, r => r.active))}
+      ${panel("Türlere göre yeni hasta", pictogram([...P.species].sort((a, b) => b.new - a.new), r => r.new))}</div>
+      <div class="br-grid3">${panel("Yaş grupları (görülen hasta)", hbars(P.ages, r => r.count, r => r.name === "?" ? tr("Doğum tarihi yok") : `${r.name} ${tr("yaş")}`, r => num(r.count)))}
+      ${panel("Cinsiyet", donut(P.sexes, r => r.count, r => tr(r.name), r => num(r.count)))}
+      ${panel("Uygulamalar", hbars(P.care, r => r.count, r => tr(r.name), r => num(r.count)))}</div>
+      <div class="br-grid2">${panel("En sık görülen ırklar", hbars(P.breeds, r => r.count, r => r.name, r => num(r.count)))}
+      ${panel("Türlere göre özet", table([{t: "Tür", f: r => `<span class="br-sp">${icon(r.name, "tiny")}<strong>${esc(tr(r.name))}</strong></span>`}, {t: "Görülen", num: true, f: r => num(r.active)}, {t: "Yeni", num: true, f: r => num(r.new)},
+        {t: "Muayene", num: true, f: r => num(r.exams)}, {t: "Uygulama", num: true, f: r => num(r.care)}, {t: "Ciro", num: true, f: r => money(r.revenue)}], P.species))}</div>
+      <p class="br-note">${tr("Görülen hasta: dönemde muayene, aşı/takip uygulaması veya tedavi kaydı olan hasta. Yeni hasta: kayıt tarihi dönem içinde olan hasta. Geciken uygulama: planlanan tarihi geçmiş, yapılmamış aşı ve takipler (vefat eden hastalar hariç).")}</p>`;
+  }
+
+  // ── Düzenle: sekmelerin sırası ve görünürlüğü (bu cihazda saklanır; Özet her zaman görünür)
+  const LKEY = "vz-br-layout";
+  let layout = {order: [], hidden: []};
+  try { const l = JSON.parse(localStorage.getItem(LKEY) || "null"); if (l && Array.isArray(l.order) && Array.isArray(l.hidden)) layout = {order: l.order.map(String), hidden: l.hidden.map(String)}; } catch {}
+  let editing = false;
+  const saveLayout = () => { try { localStorage.setItem(LKEY, JSON.stringify(layout)); } catch {} };
+  function orderedTabs(all) {
+    const pos = k => { const i = layout.order.indexOf(k); return i < 0 ? 1000 + all.findIndex(([x]) => x === k) : i; };
+    return [...all].sort((a, b) => a[0] === "summary" ? -1 : b[0] === "summary" ? 1 : pos(a[0]) - pos(b[0]));
+  }
+  function editor(all) {
+    const list = orderedTabs(all);
+    return panel("Raporları düzenle", `<p class="br-note">${tr("Sekmelerin sırasını değiştirin, kullanmadıklarınızı gizleyin. Ayar bu cihazda saklanır; Özet her zaman ilk sıradadır.")}</p>
+      <ol class="br-edit">${list.map(([k, t], i) => `<li><label><input type="checkbox" data-br-vis="${k}" ${layout.hidden.includes(k) ? "" : "checked"} ${k === "summary" ? "disabled" : ""}> ${esc(tr(t))}</label>
+        <span>${k === "summary" ? "" : `<button type="button" class="button small" data-br-move="${k}:-1" ${i <= 1 ? "disabled" : ""} aria-label="${esc(tr("Yukarı taşı"))}">↑</button><button type="button" class="button small" data-br-move="${k}:1" ${i >= list.length - 1 ? "disabled" : ""} aria-label="${esc(tr("Aşağı taşı"))}">↓</button>`}</span></li>`).join("")}</ol>
+      <div class="br-actions"><button type="button" class="button small" data-br-reset>${tr("Varsayılana dön")}</button><button type="button" class="button primary small" data-br-edit>${tr("Bitti")}</button></div>`);
+  }
+
+  const TABS = [["summary", "Özet"], ["patients", "Hastalar"], ["pnl", "Kâr / Zarar"], ["services", "Hizmetler"], ["products", "Ürünler"], ["customers", "Müşteriler"], ["staff", "Personel"], ["branches", "Şubeler"], ["debt", "Tahsilat ve alacak"], ["stock", "Stok"], ["expenses", "Giderler"]];
   function draw(animate = false) {
     const d = st.data, k = d?.kpi, p = d?.previous;
     const pre = [["today", "Bugün"], ["week", "Bu hafta"], ["month", "Bu ay"], ["lastMonth", "Geçen ay"], ["quarter", "Son 3 ay"], ["year", "Bu yıl"], ["lastYear", "Geçen yıl"], ["custom", "Tarih aralığı"]];
     const branches = api.isDealer() ? api.branches() : [];
     shell.innerHTML = `<header class="br-head"><div><h2>${tr("İşletme Analizi")}</h2><p>${tr("Ciro, kâr-zarar, ürün, hizmet, müşteri ve personel performansı. Arşivdeki kayıtlar dahil hesaplanır.")}</p></div>
-      <div class="br-actions">${d && k ? `<button class="button small" data-br-xlsx>${tr("Excel'e aktar")}</button>` : ""}<button class="button small" data-br-reload>${tr("Yenile")}</button></div></header>
+      <div class="br-actions">${d && k ? `<button class="button small" data-br-edit aria-pressed="${editing}">${tr("Düzenle")}</button><button class="button small" data-br-xlsx>${tr("Excel'e aktar")}</button>` : ""}<button class="button small" data-br-reload>${tr("Yenile")}</button></div></header>
       <section class="panel br-filters"><div class="br-presets" role="group" aria-label="${esc(tr("Dönem"))}">${pre.map(([kk, t]) => `<button type="button" data-br-preset="${kk}" aria-pressed="${st.preset === kk}">${esc(tr(t))}</button>`).join("")}</div>
         <div class="br-range"><label>${tr("Başlangıç")}<input type="date" id="brFrom" value="${st.from}" max="${iso(new Date())}"></label><label>${tr("Bitiş")}<input type="date" id="brTo" value="${st.to}" max="${iso(new Date())}"></label>
         ${branches.length > 1 ? `<label>${tr("Şube")}<select id="brBranch"><option value="">${tr("Tüm şubeler")}</option>${branches.map(b => `<option value="${esc(b.id)}" ${st.branch === b.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></label>` : ""}
@@ -306,8 +369,9 @@ export function mountBusinessReports(root, api) {
         ${card("Müşteri", k.customers, k.customers, undefined, {kind: "count", sub: `${num(k.newCustomers)} ${tr("yeni")} · ${num(k.returningCustomers)} ${tr("tekrar")}`, go: "customers"})}
         ${card("Stok değeri", d.stock.value, undefined, undefined, {note: `${d.stock.idleCount} ${tr("satılmayan ürün")}`, go: "stock"})}
       </div>
-      <nav class="br-tabs" role="tablist">${TABS.filter(([kk]) => kk !== "branches" || (d.branchBreakdown || []).length > 1 || (api.isDealer() && api.branches().length > 1)).map(([kk, t]) => `<button role="tab" data-br-tab="${kk}" aria-selected="${st.tab === kk}">${esc(tr(t))}</button>`).join("")}</nav>
-      <div class="br-body">${({summary, pnl, services: x => items(x, "services"), products: x => items(x, "products"), customers, staff, branches: branchesTab, debt, stock, expenses}[st.tab] || summary)(d)}</div>` : ""}`;
+      ${editing ? editor(TABS.filter(([kk]) => kk !== "branches" || (d.branchBreakdown || []).length > 1 || (api.isDealer() && api.branches().length > 1))) : ""}
+      <nav class="br-tabs" role="tablist">${orderedTabs(TABS.filter(([kk]) => kk !== "branches" || (d.branchBreakdown || []).length > 1 || (api.isDealer() && api.branches().length > 1))).filter(([kk]) => kk === "summary" || kk === st.tab || !layout.hidden.includes(kk)).map(([kk, t]) => `<button role="tab" data-br-tab="${kk}" aria-selected="${st.tab === kk}">${esc(tr(t))}</button>`).join("")}</nav>
+      <div class="br-body">${({summary, patients: patientsTab, pnl, services: x => items(x, "services"), products: x => items(x, "products"), customers, staff, branches: branchesTab, debt, stock, expenses}[st.tab] || summary)(d)}</div>` : ""}`;
     if (animate) countUp();
   }
   function countUp() {
@@ -332,6 +396,7 @@ export function mountBusinessReports(root, api) {
       {name: tr("Dönemler"), headers: [tr("Dönem"), tr("Ciro"), tr("Brüt kâr"), tr("Tahsilat"), tr("Gider"), tr("Satış")], rows: d.timeline.map(r => [r.key, c(r.revenue), c(r.profit), c(r.collected), c(r.expenses), r.count])},
       itemSheet("Hizmetler", d.services.byRevenue), itemSheet("Ürünler", d.products.byRevenue),
       {name: tr("Müşteriler"), headers: [tr("Müşteri"), tr("Telefon"), tr("Ziyaret"), tr("İşlem"), tr("Ciro"), tr("Kâr"), tr("Ort. sepet"), tr("Son ziyaret"), tr("Borç")], rows: d.customers.byRevenue.map(r => [r.name, r.phone, r.visits, r.count, c(r.revenue), c(r.profit), c(r.avgTicket), r.last, c(r.debt)])},
+      ...(d.patients ? [{name: tr("Hastalar"), headers: [tr("Tür"), tr("Görülen"), tr("Yeni"), tr("Muayene"), tr("Uygulama"), tr("Ciro")], rows: d.patients.species.map(r => [tr(r.name), r.active, r.new, r.exams, r.care, c(r.revenue)])}] : []),
       {name: tr("Personel"), headers: [tr("Personel"), tr("Satış"), tr("Ciro"), tr("Brüt kâr"), tr("Ort. sepet"), tr("Müşteri"), tr("Muayene"), tr("Randevu")], rows: d.staff.map(r => [r.name, r.count, c(r.revenue), c(r.profit), c(r.avgTicket), r.customers, r.exams, r.appointments])},
       ...((d.branchBreakdown || []).length ? [{name: tr("Şubeler"), headers: [tr("Şube"), tr("Satış"), tr("Ciro"), tr("Brüt kâr"), tr("Tahsilat"), tr("Gider"), tr("Diğer gelir"), tr("Tedarikçi ödemesi"), tr("Net kâr"), tr("Müşteri"), tr("Muayene"), tr("Randevu")],
         rows: d.branchBreakdown.map(r => [r.name, r.count, c(r.revenue), c(r.profit), c(r.cashIn), c(r.expenses), c(r.income), c(r.supplier), c(r.netProfit), r.customers, r.exams, r.appointments])}] : []),
@@ -360,6 +425,13 @@ export function mountBusinessReports(root, api) {
     }
     if (t.hasAttribute("data-br-reload")) return load();
     if (t.hasAttribute("data-br-xlsx")) return exportXlsx();
+    if (t.hasAttribute("data-br-edit")) { editing = !editing; draw(); return; }
+    if (t.hasAttribute("data-br-reset")) { layout = {order: [], hidden: []}; saveLayout(); draw(); return; }
+    if (t.dataset.brMove) {
+      const [key, dir] = t.dataset.brMove.split(":"), list = orderedTabs(TABS).map(([x]) => x).filter(x => x !== "summary"), i = list.indexOf(key), j = i + Number(dir);
+      if (i >= 0 && j >= 0 && j < list.length) { [list[i], list[j]] = [list[j], list[i]]; layout.order = list; saveLayout(); draw(); shell.querySelector(`[data-br-move="${key}:${dir}"]`)?.focus(); }
+      return;
+    }
     if (t.dataset.brSort) { const [g, k] = t.dataset.brSort.split(":"); st.sort[g] = k; remember(); draw(); return; }
     if (t.dataset.brTab) { st.tab = t.dataset.brTab; remember(); draw(); shell.querySelector(".br-tabs")?.scrollIntoView({block: "nearest", behavior: RM ? "auto" : "smooth"}); return; }
     if (t.dataset.brGo) return api.go(t.dataset.brGo);
@@ -367,6 +439,10 @@ export function mountBusinessReports(root, api) {
     if (t.dataset.brStaff) return api.salesByStaff(t.dataset.brStaff, st.from, st.to);
   });
   shell.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches("[data-br-go],[data-br-search],[data-br-staff],.br-kpi[data-br-tab]")) { e.preventDefault(); e.target.click(); } });
-  shell.addEventListener("change", e => { if (e.target.id === "brBranch") { st.branch = e.target.value; load(); } });
+  shell.addEventListener("change", e => {
+    if (e.target.id === "brBranch") { st.branch = e.target.value; load(); return; }
+    const v = e.target.dataset?.brVis;
+    if (v && v !== "summary") { layout.hidden = layout.hidden.filter(x => x !== v); if (!e.target.checked) layout.hidden.push(v); if (!e.target.checked && st.tab === v) st.tab = "summary"; saveLayout(); draw(); }
+  });
   load();
 }

@@ -643,3 +643,7 @@ a.lv-kpi:hover,a.lv-kpi:focus-visible{transform:translateY(-3px);box-shadow:0 14
 .lv-scan{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0 8px}
 .lv-scan input{flex:1;min-width:min(220px,100%)}
 .lv-scan small{flex-basis:100%;min-height:1em;opacity:.8}
+
+/* Kayma önleme: "Satışa uygun" halkası veri gelene dek görünmez yer tutar. */
+.lv-ring.lv-ring-wait,.lv-ring.lv-ring-wait .fg{visibility:hidden;animation:none}
+.lv-ring[hidden]{display:none}

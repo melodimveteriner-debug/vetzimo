@@ -248,7 +248,7 @@ def showcase(skip=()):
 
 # ───────────────────────── Uygulama indir sayfası ─────────────────────────
 DL_PATH = '/platform/uygulama-indir'
-DL_ASSETS = '<link rel="stylesheet" href="/market-downloads.css?v=4"><script src="/market-downloads.js?v=2" type="module"></script>'
+DL_ASSETS = '<link rel="stylesheet" href="/market-downloads.css?v=5"><script src="/market-downloads.js?v=3" type="module"></script>'
 NAV_LINK = '<a href="/platform/uygulama-indir" class="" data-dl-nav>Uygulama indir</a>'
 FOOT_LINK = '<a href="/platform/uygulama-indir" data-dl-nav>Uygulama indir</a>'
 
@@ -335,7 +335,7 @@ def site_links():
     for name in os.listdir(PAGES):
         p = os.path.join(PAGES, name); t = open(p, encoding='utf-8').read(); o = t
         t = re.sub(r'market-showcase.css\?v=[0-9]+"', 'market-showcase.css?v=5"', t)
-        t = t.replace('market-downloads.css?v=2"', 'market-downloads.css?v=4"').replace('market-downloads.css?v=3"', 'market-downloads.css?v=4"').replace('market-downloads.js?v=1"', 'market-downloads.js?v=2"')
+        t = re.sub(r'market-downloads.css\?v=[0-9]+"', 'market-downloads.css?v=5"', t); t = re.sub(r'market-downloads.js\?v=[0-9]+"', 'market-downloads.js?v=3"', t)
         if 'id="main-nav"' in t and 'data-dl-nav' not in t:
             t = re.sub(r'(<nav id="main-nav"[^>]*>.*?)(</nav>)', lambda m: m.group(1) + NAV_LINK + m.group(2), t, count=1, flags=re.S)
             t = re.sub(r'(<nav aria-label="Alt menü">.*?)(</nav>)', lambda m: m.group(1) + FOOT_LINK + m.group(2), t, count=1, flags=re.S)

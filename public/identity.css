@@ -276,3 +276,7 @@ main:has(.owner-dashboard){max-width:1050px}
 .owner-sos-qr svg{width:160px;height:160px;background:#fff;border-radius:12px;padding:6px;display:block}
 .owner-sos-side{display:grid;gap:8px;flex:1 1 220px;min-width:0}.owner-sos-url{width:100%;min-width:0;box-sizing:border-box}
 .owner-sos-acts{display:flex;flex-wrap:wrap;gap:6px}.owner-sos-check{display:flex;gap:8px;align-items:center;flex-basis:100%}
+
+/* Açılış kayması önleme: "Yükleniyor" kartı yerine son görünüm doğrudan gelir (betik çalışmazsa 1.5 sn sonra yine görünür). */
+@keyframes id-show{to{visibility:visible}}
+body:not(.id-ready)>main{visibility:hidden;animation:id-show 0s 1.5s forwards}

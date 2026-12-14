@@ -79,5 +79,6 @@ function recommend() {
 }
 
 $$("[data-dl-qr]").forEach(drawQr);
-recommend();
+// Önerilen kart öne alınırken kartlar gizli kalır (yer ayrılmış durur); böylece görünür yer değiştirme/kayma olmaz.
+try { recommend(); } finally { $$(".dl-grid").forEach(grid => grid.classList.add("dl-ready")); }
 if (document.querySelector("[data-dl-card]")) { refreshFiles(); stores(); }

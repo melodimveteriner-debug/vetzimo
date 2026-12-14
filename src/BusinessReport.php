@@ -74,7 +74,7 @@ final class BusinessReport
         // Önbellek: aynı klinik + şube + aralık + gün, klinikte yeni kayıt olana kadar (en çok 10 dk) yeniden hesaplanmaz.
         // Aynı rapor eşzamanlı istenirse yalnız biri hesaplar; ağır hesaplar sunucu genelinde sınırlı sayıda yürür.
         $revision = (int)(new WorkspaceRepository($this->db))->revision($workspace);
-        $key = sha1(json_encode(['v4', $staffSite, array_keys($allowedBranches), array_values($allowedBranches), $from, $to, date('Y-m-d')]));
+        $key = sha1(json_encode(['v5', $staffSite, array_keys($allowedBranches), array_values($allowedBranches), $from, $to, date('Y-m-d')]));
         $cached = $this->cached((int)$set, $key, $revision);
         if ($cached !== null) return $cached;
         $lockName = 'vzrep-'.$set.'-'.substr($key, 0, 20);
@@ -328,7 +328,9 @@ final class BusinessReport
         });
         $patients = [];
         $stream('patients', function (array $p) use (&$patients) {
-            $id = (string)($p['id'] ?? ''); if ($id !== '') $patients[$id] = ['species' => (string)($p['species'] ?? '') ?: 'Belirtilmemiş', 'owner' => (string)($p['owner'] ?? ''), 'name' => (string)($p['name'] ?? '')];
+            $id = (string)($p['id'] ?? ''); if ($id !== '') $patients[$id] = ['species' => (string)($p['species'] ?? '') ?: 'Belirtilmemiş', 'owner' => (string)($p['owner'] ?? ''), 'name' => (string)($p['name'] ?? ''),
+                'reg' => substr((string)($p['registered'] ?? $p['createdAt'] ?? ''), 0, 10), 'birth' => substr((string)($p['birth'] ?? ''), 0, 10), 'sex' => (string)($p['sex'] ?? ''),
+                'breed' => trim((string)($p['breed'] ?? '')), 'dead' => in_array($p['deceased'] ?? '', ['Evet', true, '1'], true), 'merged' => !empty($p['mergedInto'])];
         });
 
         // ── Tahsilatlar (satış bazında toplam; dönem içi nakit girişi; borç silme ayrı)
@@ -467,10 +469,14 @@ final class BusinessReport
 
         // ── Ziyaret: satış, muayene ve tamamlanan randevu günleri (müşteri bazında)
         $examsCount = 0; $apptStats = ['total' => 0, 'done' => 0, 'noshow' => 0, 'cancel' => 0];
-        $stream('exams', function (array $x) use (&$customers, &$staff, &$examsCount, &$bb, $bbRow, $siteOf, $inSite, $patients, $from, $to) {
+        $clinical = ['seen' => [], 'exams' => [], 'care' => [], 'careSpecies' => [], 'overdue' => 0, 'treatments' => 0];
+        $stream('exams', function (array $x) use (&$customers, &$staff, &$examsCount, &$bb, &$clinical, $bbRow, $siteOf, $inSite, $patients, $from, $to) {
             if (!$inSite($x)) return;
             $d = (string)($x['date'] ?? ''); if ($d < $from || $d > $to) return;
-            $examsCount++; $bb[$siteOf($x)] ??= $bbRow(); $bb[$siteOf($x)]['exams']++;
+            $examsCount++;
+            $pid = (string)($x['patient'] ?? ''); $sp = $patients[$pid]['species'] ?? 'Belirtilmemiş';
+            if ($pid !== '') $clinical['seen'][$pid] = true;
+            $clinical['exams'][$sp] = ($clinical['exams'][$sp] ?? 0) + 1; $bb[$siteOf($x)] ??= $bbRow(); $bb[$siteOf($x)]['exams']++;
             $owner = $patients[(string)($x['patient'] ?? '')]['owner'] ?? '';
             if ($owner !== '') { $c = &$customers[$owner]; $c ??= ['id' => $owner, 'revenue' => 0, 'profit' => 0, 'count' => 0, 'days' => [], 'last' => '']; $c['days'][$d] = true; if ($d > $c['last']) $c['last'] = $d; unset($c); }
             $who = trim((string)($x['clinician'] ?? ''));
@@ -489,6 +495,25 @@ final class BusinessReport
             if ($client !== '' && in_array($status, ['Tamamlandı', 'Muayenede'], true)) { $c = &$customers[$client]; $c ??= ['id' => $client, 'revenue' => 0, 'profit' => 0, 'count' => 0, 'days' => [], 'last' => '']; $c['days'][$d] = true; if ($d > $c['last']) $c['last'] = $d; unset($c); }
             $who = trim((string)($a['clinician'] ?? ''));
             if ($who !== '') { $st = &$staff[$who]; $st ??= ['name' => $who, 'revenue' => 0, 'profit' => 0, 'count' => 0, 'services' => 0, 'products' => 0, 'exams' => 0, 'appointments' => 0, 'clients' => []]; $st['appointments']++; unset($st); }
+        });
+
+        // Klinik hasta raporu: tamamlanan aşı/parazit/kontrol uygulamaları ve tedaviler (dönem içi), geciken planlı uygulamalar (bugün itibarıyla).
+        $today = date('Y-m-d');
+        $stream('followups', function (array $f) use (&$clinical, $inSite, $patients, $from, $to, $today) {
+            if (!$inSite($f)) return;
+            $status = (string)($f['status'] ?? ''); $pid = (string)($f['patient'] ?? '');
+            if ($status === 'Planlandı' && (string)($f['date'] ?? '') !== '' && (string)$f['date'] < $today && !($patients[$pid]['dead'] ?? false)) { $clinical['overdue']++; return; }
+            $done = substr((string)($f['done'] ?? ''), 0, 10) ?: ($status === 'Tamamlandı' ? (string)($f['date'] ?? '') : '');
+            if ($status !== 'Tamamlandı' || $done < $from || $done > $to) return;
+            $kind = (string)($f['kind'] ?? '') ?: 'Diğer'; $sp = $patients[$pid]['species'] ?? 'Belirtilmemiş';
+            $clinical['care'][$kind] = ($clinical['care'][$kind] ?? 0) + 1;
+            $clinical['careSpecies'][$sp] = ($clinical['careSpecies'][$sp] ?? 0) + 1;
+            if ($pid !== '') $clinical['seen'][$pid] = true;
+        });
+        $stream('treatments', function (array $t) use (&$clinical, $inSite, $from, $to) {
+            if (!$inSite($t) || ($t['status'] ?? '') === 'İptal') return;
+            $d = (string)($t['date'] ?? ''); if ($d < $from || $d > $to) return;
+            $clinical['treatments']++; $pid = (string)($t['patient'] ?? ''); if ($pid !== '') $clinical['seen'][$pid] = true;
         });
 
         // ── Sonuçlar
@@ -566,6 +591,30 @@ final class BusinessReport
             if ($qty > 0 && !isset($soldProducts[$id])) $idle[] = ['id' => $id, 'name' => $p['name'], 'stock' => round($qty, 2), 'value' => (int)round(($unitCost[$id] ?? 0) * $qty), 'price' => $p['price']];
         }
 
+        // Hasta profili: dönemde görülen hastalar (muayene, uygulama veya tedavi) ve dönemde kaydolan yeni hastalar; türe, yaşa, cinsiyete, ırka göre.
+        $spRows = []; $ages = ['0–1' => 0, '1–3' => 0, '3–7' => 0, '7–10' => 0, '10+' => 0, '?' => 0]; $sexes = []; $breeds = []; $newCount = 0; $alive = 0;
+        foreach ($patients as $pid => $pt) {
+            $sp = $pt['species']; $isNew = $pt['reg'] !== '' && $pt['reg'] >= $from && $pt['reg'] <= $to; $isSeen = isset($clinical['seen'][$pid]);
+            if ($pt['merged']) continue; // birleştirilmiş mükerrer kayıt sayılmaz
+            if (!$pt['dead']) $alive++;
+            if (!$isNew && !$isSeen) continue;
+            $row = &$spRows[$sp]; $row ??= ['name' => $sp, 'active' => 0, 'new' => 0, 'exams' => $clinical['exams'][$sp] ?? 0, 'care' => $clinical['careSpecies'][$sp] ?? 0, 'revenue' => $species[$sp][0] ?? 0];
+            if ($isSeen) $row['active']++; if ($isNew) { $row['new']++; $newCount++; } unset($row);
+            if (!$isSeen) continue;
+            $age = $pt['birth'] !== '' && strtotime($pt['birth']) ? (strtotime($to) - strtotime($pt['birth'])) / 31557600 : null;
+            $ages[$age === null || $age < 0 ? '?' : ($age < 1 ? '0–1' : ($age < 3 ? '1–3' : ($age < 7 ? '3–7' : ($age < 10 ? '7–10' : '10+'))))]++;
+            $sx = in_array($pt['sex'], ['Dişi', 'Erkek'], true) ? $pt['sex'] : 'Belirtilmemiş'; $sexes[$sx] = ($sexes[$sx] ?? 0) + 1;
+            if ($pt['breed'] !== '') { $bk = $sp.' · '.$pt['breed']; $breeds[$bk] = ($breeds[$bk] ?? 0) + 1; }
+        }
+        foreach ($clinical['exams'] as $sp => $n) $spRows[$sp] ??= ['name' => $sp, 'active' => 0, 'new' => 0, 'exams' => $n, 'care' => $clinical['careSpecies'][$sp] ?? 0, 'revenue' => $species[$sp][0] ?? 0];
+        $spRows = array_values($spRows); usort($spRows, static fn($a, $b) => [$b['active'], $b['new']] <=> [$a['active'], $a['new']]);
+        arsort($breeds); $breedRows = []; foreach (array_slice($breeds, 0, 12, true) as $k => $n) $breedRows[] = ['name' => $k, 'count' => $n];
+        $careRows = []; foreach ($clinical['care'] as $k => $n) $careRows[] = ['name' => $k, 'count' => $n]; usort($careRows, static fn($a, $b) => $b['count'] <=> $a['count']);
+        $ageRows = []; foreach ($ages as $k => $n) if ($k !== '?' || $n) $ageRows[] = ['name' => $k, 'count' => $n];
+        $sexRows = []; foreach ($sexes as $k => $n) $sexRows[] = ['name' => $k, 'count' => $n];
+        $patientReport = ['active' => count($clinical['seen']), 'new' => $newCount, 'registered' => $alive, 'exams' => $examsCount, 'treatments' => $clinical['treatments'],
+            'overdue' => $clinical['overdue'], 'species' => array_slice($spRows, 0, 20), 'ages' => $ageRows, 'sexes' => $sexRows, 'breeds' => $breedRows, 'care' => $careRows];
+
         $methodRows = []; foreach ($methods as $m => $v) $methodRows[] = ['name' => $m, 'amount' => $v];
         $speciesRows = []; foreach ($species as $k => [$v, $n]) $speciesRows[] = ['name' => $k, 'revenue' => $v, 'count' => $n];
         $expenseRows = []; foreach ($expenseGroups as $k => [$v, $n]) $expenseRows[] = ['name' => $k, 'amount' => $v, 'count' => $n];
@@ -583,6 +632,7 @@ final class BusinessReport
             'debt' => ['total' => $receivableTotal, 'aging' => $receivables, 'top' => $top($debtorRows, 'debt', 50), 'count' => count($debtorRows)],
             'methods' => $top($methodRows, 'amount', 20), 'species' => $top($speciesRows, 'revenue', 20), 'weekday' => $weekRows,
             'expenseGroups' => $top($expenseRows, 'amount', 30),
+            'patients' => $patientReport,
             'stock' => ['value' => $stockValue, 'idle' => $top($idle, 'value', 50), 'idleCount' => count($idle)],
         ];
     }

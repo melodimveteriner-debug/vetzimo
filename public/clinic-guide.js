@@ -1,6 +1,6 @@
 // Klinik Rehberi: yalnız ücretli paketteki kliniklere açık, uygulama içi eğitim sayfası.
 // İçerik ve medya oturumla korunan /api/guide uçlarından gelir; sayfa VetZimo kabuğunun orta alanında açılır.
-const STYLE = "/clinic-guide.css?v=1";
+const STYLE = "/clinic-guide.css?v=2";
 let cache = null;
 
 const h = (tag, cls, text, props = {}) => {
