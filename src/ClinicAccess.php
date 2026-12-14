@@ -33,6 +33,7 @@ final class ClinicAccess
         'openApi'=>'Açık API (salt okuma) ve webhook',
         'queue'=>'Sıramatik (bekleme salonu sırası, TV ekranı ve kiosk)',
         'vaccinePacks'=>'Aşı paketleri (peşin satış, dozdan düşme, kalan doz)',
+        'cashBoxes'=>'Çoklu kasa ve gün sonu (kasalar, aktarım, sayım, Z raporu)',
     ];
     /** Hasta sahibi portalında gösterilebilecek bölümler. Yeni bölümler (evden takip, borç, belgeler) varsayılan olarak açıktır. */
     public const CUSTOMER_SECTIONS = ['vaccines','appointments','shares','exam','lab','xray','homeCare','balance','documents'];
