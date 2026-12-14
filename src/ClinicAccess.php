@@ -32,6 +32,7 @@ final class ClinicAccess
         'emergencyCard'=>'Acil durum QR kartı (hasta sahibi ve klinik)','offline'=>'Bağlantısız çalışma (internet kesilince kayıtları görüntüleme)','qualityNetwork'=>'Klinik kalite ağı (anonim karşılaştırma)',
         'openApi'=>'Açık API (salt okuma) ve webhook',
         'queue'=>'Sıramatik (bekleme salonu sırası, TV ekranı ve kiosk)',
+        'vaccinePacks'=>'Aşı paketleri (peşin satış, dozdan düşme, kalan doz)',
     ];
     /** Hasta sahibi portalında gösterilebilecek bölümler. Yeni bölümler (evden takip, borç, belgeler) varsayılan olarak açıktır. */
     public const CUSTOMER_SECTIONS = ['vaccines','appointments','shares','exam','lab','xray','homeCare','balance','documents'];

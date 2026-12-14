@@ -103,6 +103,7 @@ task-alerts
 tasks
 team-2fa
 vaccine-continuation
+vaccine-packs
 vet-knowledge
 visit-track
 voice-clinical
