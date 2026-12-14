@@ -13,7 +13,7 @@ const STYLE = `.kvc{border:1px solid var(--line,#d9e1ea);border-radius:14px;marg
 .kvc>summary{cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:14px 16px}
 .kvc>summary::-webkit-details-marker{display:none}.kvc>summary h2{margin:0;font-size:1.05rem}
 .kvc-badge{font-size:.78rem;font-weight:600;padding:3px 10px;border-radius:999px;background:#eef2f7;color:#475569}
-.kvc-badge[data-on="1"]{background:#dcfce7;color:#166534}.kvc-body{padding:0 16px 16px;display:grid;gap:14px}
+.kvc-badge[data-on="1"]{background:#dcfce7;color:#166534}.kvc-badge[data-wait="1"]{background:#fef3c7;color:#92400e}.kvc-body{padding:0 16px 16px;display:grid;gap:14px}
 .kvc-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
 .kvc-stats div{border:1px solid var(--line,#e2e8f0);border-radius:10px;padding:8px 10px;display:grid;gap:2px;min-width:0}
 .kvc-stats b{font-size:1.15rem}.kvc-stats span{font-size:.78rem;color:var(--muted,#64748b)}
@@ -67,10 +67,13 @@ export async function mountKvkkCampaign(root, call) {
     const s = data.settings, st = data.stats, [clinic, clinicPhone] = data.clinic || ["", ""];
     // Kuyruğa alınmak gönderilmek değildir: "gönderildi" yalnız telefondan / VetZimo'dan gerçekten çıkan mesajlardır.
     const waiting = (st.waiting || 0) + (st.sending || 0);
-    badge.textContent = s.active ? "Gönderim açık · bugün " + (st.sentToday || 0) + " gönderildi" + (waiting ? " · " + waiting + " kuyrukta" : "") + " · sınır " + s.dailyLimit : (waiting ? "Kapalı · " + waiting + " kuyrukta" : "Kapalı");
+    const why = s.active && Array.isArray(data.why) ? data.why : null;
+    badge.textContent = s.active ? "Gönderim açık · bugün " + (st.sentToday || 0) + " gönderildi" + (waiting ? " · " + waiting + " kuyrukta" : "") + (why && why[2] ? " · bekliyor: " + why[0] : " · sınır " + s.dailyLimit) : (waiting ? "Kapalı · " + waiting + " kuyrukta" : "Kapalı");
     badge.dataset.on = s.active ? "1" : "0";
+    badge.dataset.wait = why && why[2] ? "1" : "0";
     body.replaceChildren();
     body.append(el("p", "Onayı olmayan hasta sahiplerine KVKK ve iletişim onay bağlantısı gönderilir. Önce Önizle ile kime hangi mesajın gideceğini görün, istemediğiniz kişileri × ile çıkarın, sonra Onayla ve gönder deyin. Mesajlar hepsi bir anda gitmez: her gün yalnız seçtiğiniz saatler arasında ve günlük sınır kadar, tek tek gider. Onam formu, şifre, aşı ve randevu hatırlatmaları her gün önce gönderilir; kampanya kalan hakla ilerler.", {className: "kvc-note"}));
+    if (why) body.append(el("p", why[0] + ": " + why[1], {className: "kvc-note " + (why[2] ? "kvc-warn" : "kvc-ok"), role: "status"}));
     const stats = el("div", "", {className: "kvc-stats"});
     for (const [v, l] of [[st.eligible, "Onayı yok, mesaj bekliyor"], [st.queuedToday, "Bugün kuyruğa alınan"], [waiting, "Kuyrukta bekleyen (henüz gitmedi)"], [st.sentToday, "Bugün gerçekten gönderilen"], [st.notSentToday, "Bugün gönderilemeyen / iptal"], [st.queuedTotal, "Toplam mesaj sırası açılan kişi"], [st.signed, "Onaylayan"], [st.skipped, "Listeden çıkarılan"], [st.noPhone, "Telefonu olmayan"]]) {
       const d = el("div"); d.append(el("b", String(v ?? 0)), el("span", l)); stats.append(d);

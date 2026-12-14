@@ -203,6 +203,7 @@ final class PermitCampaign
         $gw = new PhoneGateway($this->db);
         $gs = $gw->settings($actor['partner_id']);
         [$real, $recent] = $this->outbox($actor['partner_id'], $now);
+        $why = (int)$s['active'] ? $this->why($actor['partner_id'], $s, $gw, $gs, $now, (int)$today, (int)($stats['eligible'] ?? 0), $real) : null;
         return ['settings' => ['active' => (bool)$s['active'], 'sms' => (bool)$s['sms'], 'whatsapp' => (bool)$s['whatsapp'], 'dailyLimit' => (int)$s['daily_limit'],
                 'template' => $s['template'], 'startedAt' => $s['started_at'] === null ? null : (int)$s['started_at'], 'updatedBy' => $s['updated_by'], 'lastError' => $s['last_error'],
                 'sendStart' => (string)$s['send_start'], 'sendEnd' => (string)$s['send_end']],
@@ -210,7 +211,7 @@ final class PermitCampaign
             'sampleLink' => ClientPermit::shortUrl($this->origin, 'Ab3dE6gH9k'),
             'routes' => ['sms' => (bool)$gw->route($actor['partner_id'], 'sms'), 'whatsapp' => $gw->route($actor['partner_id'], 'whatsapp')],
             'gateway' => ['smsPerDay' => (int)($gs['smsPerDay'] ?? 0), 'smsInterval' => (int)($gs['smsInterval'] ?? 0), 'sendStart' => (string)($gs['sendStart'] ?? ''), 'sendHours' => (int)($gs['sendHours'] ?? 0)],
-            'recent' => $recent,
+            'recent' => $recent, 'why' => $why,
             'stats' => $stats + $real + ['queuedToday' => $today, 'queuedTotal' => $total, 'sentTotal' => $total, 'opened' => $signed, 'signed' => $answered, 'skipped' => count($this->skipped($actor['partner_id']))]];
     }
 
@@ -238,6 +239,39 @@ final class PermitCampaign
             }
         } catch (\PDOException) {}
         return [$real, $recent];
+    }
+
+    /**
+     * Açık kampanya şu an neden göndermiyor / ne yapıyor: kampanya saati, Telefon Bağlantısı gönderim saati, günlük sınırlar,
+     * kalan kişi. Kart bunu açıkça yazar ki "açık ama gitmiyor" durumu anlaşılsın. Dönüş: [kısa, açıklama, bekliyor mu].
+     */
+    private function why(string $partner, array $s, PhoneGateway $gw, array $gs, int $now, int $today, int $eligible, array $real): array
+    {
+        $local = (new \DateTimeImmutable('@'.$now))->setTimezone(new \DateTimeZone('Europe/Istanbul'));
+        $t = (int)$local->format('G') * 60 + (int)$local->format('i');
+        $range = substr((string)$s['send_start'], 0, 5).'–'.substr((string)$s['send_end'], 0, 5);
+        if (self::window($s, $now) === null) {
+            $when = $t < self::minutes((string)$s['send_start']) ? 'bugün '.substr((string)$s['send_start'], 0, 5) : 'yarın '.substr((string)$s['send_start'], 0, 5);
+            return ['Kampanya saati dışında', 'Kampanya yalnız '.$range.' arasında yeni kişi alır. Şu an bu saatlerin dışındasınız; gönderim '.$when.'\'de kendiliğinden devam eder. Saatleri aşağıdaki Başlangıç / Bitiş saatinden değiştirebilirsiniz.', true];
+        }
+        $wait = PhoneGateway::untilWindow($gs, $now);
+        if ($s['sms'] && $wait > 0) {
+            $end = sprintf('%02d:%02d', intdiv((self::minutes((string)$gs['sendStart']) + (int)$gs['sendHours'] * 60) % 1440, 60), (self::minutes((string)$gs['sendStart']) + (int)$gs['sendHours'] * 60) % 60);
+            return ['Gönderim saati dışında', 'Telefon Bağlantısı › Ayarlar\'daki gönderim saati '.$gs['sendStart'].'–'.$end.'. Toplu mesajlar (VetZimo SMS dahil) bu saatlerde gider; '.$gs['sendStart'].'\'te devam eder.', true];
+        }
+        if ($today >= (int)$s['daily_limit']) return ['Günlük kampanya sınırı doldu', 'Bugün '.$today.' kişi sıraya alındı (sınır '.(int)$s['daily_limit'].'). Yarın kampanya saatinde devam eder.', true];
+        if ($s['sms']) {
+            $q = $this->db->prepare("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=? AND channel='sms' AND priority>0 AND status IN ('claimed','sent','unknown') AND claimed_at>=?");
+            $q->execute([$partner, self::dayStart($now)]);
+            $used = (int)$q->fetchColumn(); $per = (int)($gs['smsPerDay'] ?? 0);
+            if ($used >= $per) return ['Günlük SMS sınırı doldu', 'Telefon Bağlantısı › Ayarlar\'daki "günde en fazla SMS" ('.$per.') bugün doldu (hatırlatmalar dahil '.$used.' SMS). Yarın devam eder; daha fazlası için o sayıyı artırın.', true];
+        }
+        if ($eligible === 0 && $real['waiting'] + $real['sending'] === 0) return ['Bekleyen kişi kalmadı', 'Onay mesajı gönderilecek kişi kalmadı. Yeni onaysız müşteri eklendikçe kendiliğinden gönderilir.', false];
+        if ($real['waiting'] + $real['sending'] > 0) {
+            $via = $s['sms'] && $gw->smsVia($partner) === 'netgsm' ? 'VetZimo SMS' : 'telefon';
+            return ['Gönderiliyor', ($real['waiting'] + $real['sending']).' mesaj sırada, '.$via.' ile tek tek gidiyor. Sıra boşaldıkça yeni kişiler birkaç dakika içinde eklenir.', false];
+        }
+        return ['Sıradaki kişiler ekleniyor', 'Yeni kişiler birkaç dakika içinde sıraya alınır (sayfa açıkken ya da zamanlanmış görev çalıştığında).', false];
     }
 
     /**

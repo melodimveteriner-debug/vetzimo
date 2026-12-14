@@ -250,4 +250,12 @@ $st=$db->query("SELECT status,error FROM phone_outbox WHERE id=".(int)$q['id'])-
 ok($st['status']==='cancelled' && str_contains($st['error'],'yanıtladı'),'Yanıt veren kişinin bekleyen kampanya mesajı kapanmadı: '.json_encode($st));
 $campaign->tick($actor['partner_id'],$tA+86400*2,true);
 ok((int)$db->query("SELECT COUNT(*) FROM clinic_permit_campaign_log WHERE client_id=".$db->quote($q['client_id']))->fetchColumn()===1,'Yanıt veren kişi yeniden sıraya alındı');
+// Açık kampanya neden göndermiyor: kampanya saati dışındaysa kart bunu ve ne zaman devam edeceğini yazar
+$h=(int)(new DateTimeImmutable('now',new DateTimeZone('Europe/Istanbul')))->format('G');
+$db->prepare("UPDATE clinic_permit_campaign SET active=1,send_start=?,send_end=? WHERE partner_id=?")->execute([sprintf('%02d:00',($h+2)%22),sprintf('%02d:59',($h+2)%22),$actor['partner_id']]);
+$w=$campaign->get($actor,time())['why'];
+ok(is_array($w) && $w[0]==='Kampanya saati dışında' && $w[2]===true && str_contains($w[1],'kendiliğinden devam eder'),'Kampanya saati dışında olduğu kartta yazmıyor: '.json_encode($w));
+$db->prepare("UPDATE clinic_permit_campaign SET send_start='00:00',send_end='23:59' WHERE partner_id=?")->execute([$actor['partner_id']]);
+$w=$campaign->get($actor,time())['why'];
+ok(is_array($w) && $w[0]!=='Kampanya saati dışında','Kampanya saati içindeyken dışında yazıyor: '.json_encode($w));
 echo "PASS KVKK onay kampanyası: bağımsız kanal, önizleme/çıkarma, saat aralığı, öncelik payı, yeniden deneme, tampon, şablon, günlük sınır, tek telefon tek mesaj, belge açılışta, onam önceliği, şifre oluşturma/giriş, cihaz kaydı, eşzamanlı, yanıtlayana/aynı numaraya tekrar yok\n";
