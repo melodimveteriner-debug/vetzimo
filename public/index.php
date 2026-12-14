@@ -12,7 +12,7 @@ use VetNet\Cpanel\SessionRepository;
 
 require_once dirname(__DIR__).'/src/StaffPlan.php';
 
-foreach (['CenterSlots','AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','PartnerHub','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','CenterDashboard','FamilyPhotos','StaffProfiles','PetListings','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','SmsProvider','PhoneGateway','ClientPermit','SignDevice','PermitCampaign','PrintTemplates','Support','VetDrugCatalog','Livestock','LivestockHerd','DemoSeed','Commerce','Appearance','MarketSeo','MarketI18n','OpenApi'] as $class) {
+foreach (['CenterSlots','AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','PartnerHub','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','CenterDashboard','FamilyPhotos','StaffProfiles','PetListings','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','SmsProvider','PhoneGateway','ClientPermit','SignDevice','PermitCampaign','PrintTemplates','Support','VetDrugCatalog','Livestock','LivestockHerd','DemoSeed','Commerce','Appearance','MarketSeo','MarketI18n','OpenApi','WaitQueue'] as $class) {
     require_once dirname(__DIR__) . '/src/' . $class . '.php';
 }
 
@@ -824,6 +824,42 @@ try {
         header('Vary: Accept-Language');
         echo VetNet\Cpanel\EmergencyCard::page($db,new VetNet\Cpanel\WorkspaceRepository($db),$sosMatch[1],$now,VetNet\Cpanel\UiLocale::choose($_GET['lang'] ?? null,null,'',(string)($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '')));
         exit;
+    }
+    // Sıramatik: bekleme salonu TV ekranı, giriş kiosku ve hasta sahibinin sıra takip sayfası (oturumsuz, iptal edilebilir anahtarla).
+    if (!$externalWeb && preg_match('~\A/sira/(ekran|kiosk|takip)/([A-Za-z0-9_-]{22,32})\z~',$path,$qsPage) && $method==='GET') {
+        header('Cache-Control: no-store');
+        header('Referrer-Policy: no-referrer');
+        header('X-Robots-Tag: noindex, nofollow');
+        header("Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+        header('Content-Type: text/html; charset=utf-8');
+        header('Vary: Accept-Language');
+        $qsMode=['ekran'=>'tv','kiosk'=>'kiosk','takip'=>'track'][$qsPage[1]];
+        $qsLang=VetNet\Cpanel\UiLocale::choose($_GET['lang'] ?? null,null,'',(string)($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? ''));
+        if ($qsMode==='tv') {
+            // TV dili ekran ayarından gelir (bekleme salonundaki herkes aynı dili görür ve duyar).
+            $qsScreen=(new VetNet\Cpanel\WaitQueue($db))->screen($qsPage[2],'tv',$now);
+            if ($qsScreen) { $qsLang=(string)((new VetNet\Cpanel\WaitQueue($db))->display($qsScreen,0,$now)['settings']['lang'] ?? 'tr'); }
+        }
+        echo VetNet\Cpanel\WaitQueue::page($qsMode,$qsPage[2],$qsLang,VetNet\Cpanel\WaitQueue::PAGE_STRINGS);
+        exit;
+    }
+    if (!$externalWeb && preg_match('~\A/api/queue-(screen|kiosk|track)/([A-Za-z0-9_-]{22,32})\z~',$path,$qsApi)) {
+        header('Cache-Control: no-store');
+        header('X-Robots-Tag: noindex');
+        $wq=new VetNet\Cpanel\WaitQueue($db);
+        if ($qsApi[1]==='track') {
+            if ($method!=='GET') reply(['error'=>'İstenen işlem bulunamadı.'],405);
+            $qsTrack=$wq->track($qsApi[2],$now);
+            reply($qsTrack ?? ['error'=>'Sıra bilgisi bulunamadı veya süresi doldu.'],$qsTrack?200:404);
+        }
+        $qsScreen=$wq->screen($qsApi[2],$qsApi[1]==='screen'?'tv':'kiosk',$now);
+        if (!$qsScreen) reply(['error'=>'Ekran bağlantısı geçersiz veya kaldırılmış.'],404);
+        if ($qsApi[1]==='screen' && $method==='GET') reply($wq->display($qsScreen,(int)($_GET['rev'] ?? 0),$now));
+        if ($qsApi[1]==='kiosk' && $method==='GET') reply($wq->kioskInfo($qsScreen,$now));
+        if ($qsApi[1]==='kiosk' && $method==='POST') {
+            reply($wq->kioskIssue($qsScreen,input(2_000),(string)($_SERVER['REMOTE_ADDR'] ?? ''),$now));
+        }
+        reply(['error'=>'İstenen işlem bulunamadı.'],405);
     }
     if (!$externalWeb && preg_match('~\A/teklif/([A-Za-z0-9_-]{20,64})\z~',$path,$quoteMatch) && in_array($method,['GET','POST'],true)) {
         // Tedavi seçenekleri / fiyat teklifi: hasta sahibi hesapsız görür, bir seçeneği adıyla onaylar veya reddeder.
@@ -1830,6 +1866,16 @@ try {
         if ($spAction==='alias') reply($staffProfiles->saveAlias($actor,$body,$now));
         if ($spAction!=='') reply($staffProfiles->act($actor,$spAction,$body,$now));
         reply($staffProfiles->save($actor,$body,$now));
+    }
+    // Sıramatik (klinik ekibi): günün sırası, bilet ver, çağır, tamamla, aktar; yöneticiler hat/oda ayarı ve ekran bağlantıları.
+    if (preg_match('~^/api/queue(?:/(issue|next|call|recall|serve|done|noshow|cancel|requeue|urgent|transfer|settings|screen|screen-revoke))?$~D',$path,$wqApi)) {
+        $actor=(new VetNet\Cpanel\Commerce($db))->packageActor((new IdentityApi($db))->actor($_COOKIE,$now));
+        $waitQueue=new VetNet\Cpanel\WaitQueue($db);
+        header('Cache-Control: private, no-store');
+        if ($method==='GET' && empty($wqApi[1])) reply($waitQueue->board($actor,(string)($_GET['branch'] ?? ''),$now));
+        if ($method!=='POST' || empty($wqApi[1])) reply(['error'=>'İstenen işlem bulunamadı.'],405);
+        if (!hash_equals((string)$actor['membership_id'],(string)($_SERVER['HTTP_X_VETNET_SCOPE'] ?? ''))) throw new RuntimeException('Çalışma alanı oturumu değişti.',409);
+        reply($waitQueue->act($actor,$wqApi[1],input(8_000),$now));
     }
     // Açık API yönetimi (bayi yöneticisi): anahtar oluştur/iptal, webhook ekle/durdur/sil/test, kullanım kaydı.
     if (preg_match('~^/api/open-api(?:/(key|revoke|hook|hook-delete|hook-pause|hook-resume|hook-test))?$~D',$path,$oaApi)) {

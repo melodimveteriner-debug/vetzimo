@@ -31,6 +31,7 @@ final class ClinicAccess
         'radar'=>'Klinik radar (dikkat gerektiren hastalar)','qualityReports'=>'Kalite raporları (kayıt, önleyici bakım, ilaç güvenliği, finans)','staffOps'=>'Ekip yükü ve personel becerileri',
         'emergencyCard'=>'Acil durum QR kartı (hasta sahibi ve klinik)','offline'=>'Bağlantısız çalışma (internet kesilince kayıtları görüntüleme)','qualityNetwork'=>'Klinik kalite ağı (anonim karşılaştırma)',
         'openApi'=>'Açık API (salt okuma) ve webhook',
+        'queue'=>'Sıramatik (bekleme salonu sırası, TV ekranı ve kiosk)',
     ];
     /** Hasta sahibi portalında gösterilebilecek bölümler. Yeni bölümler (evden takip, borç, belgeler) varsayılan olarak açıktır. */
     public const CUSTOMER_SECTIONS = ['vaccines','appointments','shares','exam','lab','xray','homeCare','balance','documents'];

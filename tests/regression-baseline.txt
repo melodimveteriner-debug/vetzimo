@@ -106,4 +106,5 @@ vaccine-continuation
 vet-knowledge
 visit-track
 voice-clinical
+wait-queue
 xray-rules
