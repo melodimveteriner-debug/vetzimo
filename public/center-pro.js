@@ -235,13 +235,16 @@ export function mountDashboard(content,{ov,db,url,number,currency,session,stages
 
 /* ---------------- Paketler ---------------- */
 export function mountPackages(content,ctx){
- const {catalog,featureFields,termFields,gift,paidOnly,number,currency,call,status,url,onEdit,onCreate,onAssign,onDelete,reload}=ctx;
+ const {catalog,featureFields,moduleFields,termFields,gift,paidOnly,number,currency,call,status,url,onEdit,onCreate,onAssign,onDelete,reload}=ctx;
  const plans=[...catalog].sort((a,b)=>(a.rank??50)-(b.rank??50));
  const capKeys=Object.keys(featureFields||{});
+ const modKeys=Object.keys(moduleFields||{}),scoreTotal=modKeys.length+capKeys.length;
+ /* Satış sitesindeki karşılaştırma tablosuyla aynı kural (Commerce::featureScore): modüller + özellikler. */
+ const score=pl=>modKeys.filter(k=>((pl.modules&&pl.modules[k])??(pl.modules?'none':'write'))!=='none').length+capKeys.filter(k=>(pl.capabilities?pl.capabilities[k]!==false:true)&&!(pl.id==='ucretsiz'&&(paidOnly||[]).includes(k))).length;
  const limit=v=>v==='unlimited'||Number(v)>=999999?'Sınırsız':v==null||v===''?'—':typeof v==='number'?number.format(v):String(v);
  const head=h('section','vzp-pk-head');
  const published=plans.filter(p=>p.published!==false).length;
- const stats=[[number.format(plans.length),'paket'],[number.format(published),'satış sitesinde'],[number.format(capKeys.length),'yönetilebilir özellik'],[gift.enabled?'Açık':'Kapalı','hediye SMS']];
+ const stats=[[number.format(plans.length),'paket'],[number.format(published),'satış sitesinde'],[number.format(scoreTotal),'yönetilebilir özellik'],[gift.enabled?'Açık':'Kapalı','hediye SMS']];
  const sgrid=h('div','vzp-pk-stats');for(const [v,l] of stats){const d=h('div');d.append(h('strong','',v),h('small','',l));sgrid.append(d);}
  const actions=h('div','vzp-pk-actions');
  const create=h('button','vzp-btn');create.type='button';create.append(icon('plus'),h('span','','Yeni paket'));create.addEventListener('click',onCreate);
@@ -275,11 +278,11 @@ export function mountPackages(content,ctx){
  const cards=h('div','vzp-pk-grid');
  plans.forEach((pl,i)=>{
   const c=h('article','vzp-pk-card'+(pl.published===false?' is-draft':''));c.style.setProperty('--accent',PALETTE[i%6]);c.style.setProperty('--i',i);
-  const on=capKeys.filter(k=>pl.capabilities?pl.capabilities[k]!==false:true).length;
+  const on=score(pl);
   const top=h('div','vzp-pk-top');top.append(h('span','vzp-pk-rank','Seviye '+(pl.rank??'—')),h('span','vzp-chip '+(pl.published===false?'':'is-ok'),pl.published===false?'Taslak':'Yayında'));
   if(pl.id==='ucretsiz')top.append(h('span','vzp-chip is-demo','Demo paketi'));
   const price=h('div','vzp-pk-price');price.append(h('strong','',pl.id==='ucretsiz'?'Ücretsiz':pl.monthly==null?'Teklif ile':currency(pl.monthly)),h('small','',pl.id==='ucretsiz'?(pl.terms?.trial||14)+' gün deneme':pl.monthly==null?'':'aylık · '+(pl.vat==='excluded'?'+ KDV':'KDV dahil')+(pl.yearly!=null?' · yıllık '+currency(pl.yearly):'')));
-  const ring=h('div','vzp-pk-ring');ring.style.setProperty('--p',capKeys.length?Math.round(on/capKeys.length*100):0);ring.append(h('b','',on+'/'+capKeys.length),h('small','','özellik'));
+  const ring=h('div','vzp-pk-ring');ring.style.setProperty('--p',scoreTotal?Math.round(on/scoreTotal*100):0);ring.append(h('b','',on+'/'+scoreTotal),h('small','','özellik'));
   const lim=h('ul','vzp-pk-limits');
   for(const [k,l] of [['users','Kullanıcı'],['branches','Şube'],['patients','Hasta'],['sms','Aylık SMS']]){const li=h('li');li.append(h('small','',l),h('b','',limit(pl.terms?.[k])));lim.append(li);}
   const body=h('div','vzp-pk-body');const t=h('div');t.append(h('h3','',pl.name),h('p','',pl.description||''));body.append(t,ring);

@@ -1,7 +1,7 @@
 import {waveChart} from './wave-chart.js';
 import {sitePalettes,darkPalette,loadAppearance} from './theme.js?v=2';
 import {paginate} from './paged.js?v=2';
-import {icon,GROUP_ICONS,commandPalette,mountDashboard,mountPackages,packageEditorLayout,capabilityBoard} from './center-pro.js?v=2';
+import {icon,GROUP_ICONS,commandPalette,mountDashboard,mountPackages,packageEditorLayout,capabilityBoard} from './center-pro.js?v=3';
 let opsFeatureFields={};
 export async function opsFetch(path,body,scope){
  const headers=scope?{'X-VeTNet-Scope':scope}:{};
@@ -294,7 +294,7 @@ export async function mountCenterSuite(ui,session){
  }
  let paidOnlyKeys=[];
  async function plans(){
-  const {plans:catalog,termFields,featureFields,gift={enabled:false,kind:'vsms',stats:{}},paidOnly=[]}=await call('plans');opsFeatureFields=featureFields||{};paidOnlyKeys=paidOnly;
+  const {plans:catalog,termFields,featureFields,gift={enabled:false,kind:'vsms',stats:{}},paidOnly=[],moduleFields={}}=await call('plans');opsFeatureFields=featureFields||{};paidOnlyKeys=paidOnly;
   const assign=plan=>{
     const picker=partnerPicker('Bayi');
     content.classList.remove('vzp-plain');
@@ -307,7 +307,7 @@ export async function mountCenterSuite(ui,session){
    const result=await call('plans',{id:plan.id,delete:true});
    await plans();status.textContent='“'+(result.deleted||plan.name)+'” paketi silindi.';
   };
-  mountPackages(content,{catalog,featureFields,termFields,gift,paidOnly,number,currency,call,status,url,reload:plans,
+  mountPackages(content,{catalog,featureFields,moduleFields,termFields,gift,paidOnly,number,currency,call,status,url,reload:plans,
    onCreate:()=>editPackage({name:'',description:'',vat:'included',published:false,modules:{}},termFields),
    onEdit:(plan,focus)=>editPackage(plan,termFields,featureFields,focus),onAssign:assign,onDelete:remove});
  }

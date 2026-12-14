@@ -438,11 +438,34 @@ final class Commerce
     }
 
     /** Satış sitesi karşılaştırmasında modül satırları (paketin modül iznine göre ✓ / ✗). */
-    private const MODULE_ROWS=[
+    public const MODULE_ROWS=[
         'clients'=>'Hasta sahibi kartları, belgeler ve ziyaretçiler','patients'=>'Hasta kartı, muayene, tetkik, reçete ve tedavi',
         'appointments'=>'Randevu takvimi','followups'=>'Aşı takvimi ve takip','sales'=>'Satış ve tahsilat','products'=>'Ürün, stok ve alış',
         'expenses'=>'Kasa ve muhasebe','reports'=>'Raporlar','messages'=>'SMS ve WhatsApp şablonları','support'=>'VetZimo destek talepleri','esmm'=>'e-SMM portal erişimi',
     ];
+
+    /**
+     * Paketin özellik sayısı: satış sitesindeki karşılaştırma tablosunun ✓ / ✗ satırlarıyla birebir aynı (temel modüller +
+     * özellikler). Yönetim paneli, satış sitesi ve bayi mağazasındaki yuvarlak göstergeler bu tek hesabı kullanır.
+     * @return array{on:int,total:int}
+     */
+    public static function featureScore(array $plan): array
+    {
+        $on=0;
+        foreach (array_keys(self::MODULE_ROWS) as $k) if ((($plan['modules'][$k] ?? (isset($plan['modules'])?'none':'write')))!=='none') $on++;
+        // Tablodaki yeşil tikler sayılır; demo sütunundaki "Ücretli sürümde" hücreleri pakette çalışmadığı için sayılmaz.
+        $demo=($plan['id'] ?? '')==='ucretsiz';
+        foreach (array_keys(ClinicAccess::FEATURES) as $k) if ((($plan['capabilities'][$k] ?? true))!==false && !($demo && in_array($k,self::PAID_ONLY,true))) $on++;
+        return ['on'=>$on,'total'=>count(self::MODULE_ROWS)+count(ClinicAccess::FEATURES)];
+    }
+
+    /** Yuvarlak özellik göstergesi (satış sitesi kartı). */
+    private static function scoreRing(array $plan): string
+    {
+        ['on'=>$on,'total'=>$total]=self::featureScore($plan);
+        $p=$total?(int)round($on/$total*100):0;
+        return '<div class="pk-ring" style="--p:'.$p.'"><b>'.$on.'/'.$total.'</b><small>özellik</small></div>';
+    }
 
     /** Paket karşılaştırması: kartlar + tüm özelliklerin satır satır ✓ / ✗ tablosu + sınırlar (999999 ve üzeri = Sınırsız). */
     public function marketPackages(): string
@@ -464,7 +487,7 @@ final class Commerce
         $gift=$this->giftSettings();
         foreach ($plans as $n=>$plan) {
             $featured=($plan['id'] ?? '')==='plus' ? ' featured' : '';
-            $cards.='<article class="pk-card'.$featured.'" style="--i:'.$n.'">'.($featured?'<span class="pk-badge">En çok tercih edilen</span>':'').'<h2>'.$e($plan['name']).'</h2><p>'.$e($plan['description']).'</p>';
+            $cards.='<article class="pk-card'.$featured.'" style="--i:'.$n.'">'.($featured?'<span class="pk-badge">En çok tercih edilen</span>':'').'<div class="pk-head"><div><h2>'.$e($plan['name']).'</h2><p>'.$e($plan['description']).'</p></div>'.self::scoreRing($plan).'</div>';
             foreach (['monthly'=>'Aylık','yearly'=>'Yıllık'] as $key=>$label) {
                 $price=$plan[$key];
                 $free=(int)($plan['rank'] ?? -1)===0 && $price===null && ($plan['id'] ?? '')==='ucretsiz';
@@ -525,7 +548,7 @@ final class Commerce
         }
         $legend='<p class="pk-legend">'.$tick.' Pakette var '.$cross.' Pakette yok · Sınırlar aylık gönderim ve toplam kayıt sayısıdır.</p>'
             .'<p class="pk-legend">'.$paid.' Demoda ekranı görünür; ödeme gerektiren entegrasyonlar ücretli sürümde çalışır.</p>';
-        return '<link rel="stylesheet" href="/market-plans.css?v=4"><div class="pk-cards">'.$cards.'</div>'
+        return '<link rel="stylesheet" href="/market-plans.css?v=5"><div class="pk-cards">'.$cards.'</div>'
             .'<section class="pk-compare"><h2 class="sub-title">Paketleri karşılaştırın</h2>'.$legend
             .'<div class="table-scroll pk-table" tabindex="0" role="region" aria-label="Paket karşılaştırması"><table>'.$head.'<tbody>'.$body.'</tbody></table></div></section>';
     }

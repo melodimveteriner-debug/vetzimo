@@ -41,7 +41,7 @@ const reduced=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function ensureStyles(){
   if (document.getElementById("vzs-style")) return;
   const link=document.createElement("link");
-  link.id="vzs-style";link.rel="stylesheet";link.href="/store-shop.css?v=1";
+  link.id="vzs-style";link.rel="stylesheet";link.href="/store-shop.css?v=2";
   document.head.append(link);
 }
 
@@ -172,6 +172,8 @@ export async function mountCreditShop(ui,{section=""}={}) {
   function subscriptionTab(){
     const toggle=div("vzs-period");toggle.setAttribute("role","group");toggle.setAttribute("aria-label","Ödeme dönemi");
     const grid=div("vzs-grid plans");
+    // Yuvarlak özellik göstergesi: satış sitesindeki karşılaştırma tablosuyla aynı sayı (modüller + özellikler).
+    const scoreRing=sc=>{const on=Number(sc?.on),all=Number(sc?.total);if(!(all>0)||!Number.isFinite(on))return "";const p=Math.round(Math.min(on,all)/all*100);return `<div class="vzs-pk-ring" style="--p:${p}"><b>${on}/${all}</b><small>özellik</small></div>`;};
     const draw=()=>{
       toggle.replaceChildren(...["monthly","yearly"].map(k=>{const b=click(periodLabel[k],()=>{period=k;draw();});b.setAttribute("aria-pressed",String(period===k));if(k==="yearly")b.insertAdjacentHTML("beforeend",'<em>avantajlı</em>');return b;}));
       // Ücretsiz paket zaten sistemde: mağazada gösterilmez. Fiyat gösterimi satış sitesiyle aynıdır (+ KDV / KDV dahil).
@@ -190,7 +192,7 @@ export async function mountCreditShop(ui,{section=""}={}) {
         for (const key of ["users","branches","patients","storage","sms","whatsapp","support"]) if (Object.hasOwn(row.terms||{},key)) feats.push((saasTerms.find(([id])=>id===key)?.[1]||key)+" · "+termValue(row.terms[key]));
         for (const f of (row.features||[]).slice(0,6)) feats.push(f);
         c.innerHTML=`${mine?'<span class="vzs-badge cur">Mevcut paketiniz</span>':row.id===featured?'<span class="vzs-badge">En çok tercih edilen</span>':""}
-          <div class="vzs-card-icon">${icon("abonelik")}</div><h3>${esc(row.name)}</h3>
+          <div class="vzs-pk-top"><div class="vzs-card-icon">${icon("abonelik")}</div>${scoreRing(row.score)}</div><h3>${esc(row.name)}</h3>
           ${row.description?`<p>${esc(row.description)}</p>`:""}
           <div class="vzs-price big"><strong>${base!=null?money(base):"Teklif alın"}</strong><small>${base!=null?periodLabel[period]+" · "+(row.vat==="excluded"?"+ KDV":"KDV dahil"):"Fiyat için görüşün"}</small></div>
           <div class="vzs-unit">${monthlyEq!=null?`Aylık yalnızca <b>${money(monthlyEq)}</b>`:"&nbsp;"}${period==="yearly"&&yearSave>0?` <em>%${yearSave} tasarruf</em>`:""}</div>

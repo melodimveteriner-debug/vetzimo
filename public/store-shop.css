@@ -199,3 +199,13 @@
   .vzs-card.is-popular::after{display:none}
   .vzs-card,.vzs-tab,.vzs-buy.button{transition:none}
 }
+
+/* Paket kartı: yuvarlak özellik göstergesi (satış sitesi ve yönetim paneliyle aynı sayı) */
+.vzs-pk-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.vzs-pk-ring{--p:0;flex:none;display:grid;place-content:center;justify-items:center;width:66px;height:66px;border-radius:50%;line-height:1.05;
+  background:radial-gradient(closest-side,var(--paper,#fff) 76%,transparent 77% 100%),conic-gradient(var(--c,#0f9f7a) calc(var(--p)*1%),var(--line,#e2e8f0) 0);
+  animation:vzsRingIn .9s cubic-bezier(.2,.8,.2,1) both}
+.vzs-pk-ring b{font-size:.86rem;font-weight:800;color:var(--ink,#0f172a);letter-spacing:-.01em}
+.vzs-pk-ring small{font-size:.62rem;font-weight:650;color:var(--muted,#64748b)}
+@keyframes vzsRingIn{from{opacity:0;transform:scale(.7) rotate(-40deg)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.vzs-pk-ring{animation:none}}

@@ -996,7 +996,7 @@ try {
             'addonKinds'=>array_map(static fn($k)=>$k[0],VetNet\Cpanel\AddonPackages::KINDS),
             'addonBalances'=>(new VetNet\Cpanel\AddonPackages($db))->balances($actor['partner_id']),
             'vetzimoSms'=>['available'=>(new VetNet\Cpanel\SmsProvider($db))->ready(),'active'=>(new VetNet\Cpanel\PhoneGateway($db))->smsVia($actor['partner_id'])==='netgsm'],
-            'plans'=>array_map(static fn($plan)=>$plan+['amounts'=>['monthly'=>VetNet\Cpanel\SaasPayment::amount($plan,'monthly'),'yearly'=>VetNet\Cpanel\SaasPayment::amount($plan,'yearly')],
+            'plans'=>array_map(static fn($plan)=>$plan+['score'=>VetNet\Cpanel\Commerce::featureScore($plan),'amounts'=>['monthly'=>VetNet\Cpanel\SaasPayment::amount($plan,'monthly'),'yearly'=>VetNet\Cpanel\SaasPayment::amount($plan,'yearly')],
                 'purchasable'=>($methods['card']||$methods['bank']) && (VetNet\Cpanel\SaasPayment::amount($plan,'monthly')!==null || VetNet\Cpanel\SaasPayment::amount($plan,'yearly')!==null)],
                 array_values((new VetNet\Cpanel\Commerce($db))->publishedCatalog())),
         ]);
@@ -1192,7 +1192,7 @@ try {
             reply((new VetNet\Cpanel\AddonPackages($db))->status($id));
         }
         if ($method==='GET' && $action==='addons') reply(['hidden'=>(new VetNet\Cpanel\AddonPackages($db))->hidden(),'packages'=>(new VetNet\Cpanel\AddonPackages($db))->catalog(),'kinds'=>array_map(static fn($k)=>$k[0],VetNet\Cpanel\AddonPackages::KINDS)]);
-        if ($method==='GET' && $action==='plans') reply(['plans'=>array_values($commerce->catalog()),'termFields'=>VetNet\Cpanel\Commerce::TERMS,'featureFields'=>ClinicAccess::FEATURES,
+        if ($method==='GET' && $action==='plans') reply(['plans'=>array_values($commerce->catalog()),'termFields'=>VetNet\Cpanel\Commerce::TERMS,'featureFields'=>ClinicAccess::FEATURES,'moduleFields'=>VetNet\Cpanel\Commerce::MODULE_ROWS,
             'gift'=>$commerce->giftSettings()+['stats'=>$commerce->giftStats()],'paidOnly'=>VetNet\Cpanel\Commerce::PAID_ONLY]);
         if ($method==='GET' && $action==='subscriptions') reply(['terms'=>$db->query(
             'SELECT p.name,s.partner_id,s.plan_name,s.kind,s.starts_on,s.ends_on FROM clinic_subscription s JOIN partner_account p ON p.id=s.partner_id ORDER BY s.ends_on DESC,s.id DESC LIMIT 300'

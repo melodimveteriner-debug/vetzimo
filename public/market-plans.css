@@ -57,3 +57,13 @@
 @media (prefers-reduced-motion:reduce){.pk-gift{animation:none}}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .pk-gift{color:#f9a8d4}}
 :root[data-theme=dark] .pk-gift{color:#f9a8d4}
+/* Yuvarlak özellik göstergesi: karşılaştırma tablosundaki ✓ satırlarının sayısı (yönetim panelindeki halkayla aynı hesap) */
+.pk-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.pk-head>div{min-width:0}.pk-head p{margin:6px 0 0;opacity:.8;line-height:1.5;font-size:.94rem}
+.pk-ring{--p:0;flex:none;width:70px;height:70px;border-radius:50%;display:grid;place-content:center;text-align:center;position:relative;
+  background:conic-gradient(var(--pk-ring,var(--brand-bg,#713fa9)) calc(var(--p)*1%),color-mix(in srgb,currentColor 12%,transparent) 0);animation:pk-ring-in 1s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i,0) * 110ms + .2s)}
+.pk-ring::before{content:"";position:absolute;inset:7px;border-radius:50%;background:var(--lp-card,var(--surface,#fff))}
+.pk-ring b,.pk-ring small{position:relative;line-height:1.1}.pk-ring b{font-size:.86rem}.pk-ring small{font-size:.62rem;opacity:.7}
+.pk-card:nth-child(6n+2){--pk-ring:#12a08a}.pk-card:nth-child(6n+3){--pk-ring:#c8501e}.pk-card:nth-child(6n+4){--pk-ring:#2f8fd6}.pk-card:nth-child(6n+5){--pk-ring:#d23c78}.pk-card:nth-child(6n){--pk-ring:#b07a10}
+@keyframes pk-ring-in{from{opacity:0;transform:scale(.6) rotate(-90deg)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.pk-ring{animation:none}}
