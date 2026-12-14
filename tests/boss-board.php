@@ -189,7 +189,7 @@ foreach (['boss_cache','boss_target'] as $tb) {
 
 // 10) Uygulama bağlantıları
 $root=dirname(__DIR__); $idx=file_get_contents($root.'/public/index.php'); $app=file_get_contents($root.'/public/app.js'); $js=file_get_contents($root.'/public/boss-board.js'); $css=file_get_contents($root.'/public/boss-board.css');
-ok(str_contains($idx,"'BossBoard']") && str_contains($idx,"preg_match('~^/api/boss(?:/(target))?$~D'"),'index.php rotası eksik');
+ok((bool)preg_match("~'BossBoard'[,\\]]~",$idx) && str_contains($idx,"preg_match('~^/api/boss(?:/(target))?$~D'"),'index.php rotası eksik');
 ok((bool)preg_match('~/api/boss.{0,900}HTTP_X_VETNET_SCOPE.{0,200}boss->act~s',$idx) && (bool)preg_match('~/api/boss.{0,300}packageActor~s',$idx),'patron ekranı yazımında oturum kapsamı veya paket denetimi yok');
 ok(str_contains($app,'if(e==="patron-ekrani")return!!S.php&&!S.preview&&["dealer","branch"].includes(S.role)&&vzF("bossBoard");'),'app.js rota izni eksik');
 ok(str_contains($app,'["patron-ekrani","spark","Patron ekranı"]') && str_contains($app,'"patron-ekrani":"reports"'),'app.js menü/grup eksik');

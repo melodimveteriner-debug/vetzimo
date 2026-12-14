@@ -46,6 +46,7 @@ homecare-triage
 icu
 inbox
 install
+iys-consent
 lab-report
 layout-stability
 lead-bulk

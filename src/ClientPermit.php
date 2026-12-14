@@ -519,9 +519,8 @@ TXT;
             $q->execute([$partner, $partner]);
             $map = [];
             foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) $map[$r['client_id']] = json_decode((string)$r['choices'], true) ?: [];
-        } catch (\PDOException) { return; }
-        if (!$map) return;
-        foreach ($clients as $client) {
+        } catch (\PDOException) { $map = []; }
+        foreach ($map ? $clients : [] as $client) {
             if (!is_object($client) || !isset($map[$client->id ?? ''])) continue;
             $c = $map[$client->id];
             $client->sms = !empty($c['sms']) ? 'Var' : 'Yok';
@@ -529,6 +528,8 @@ TXT;
             $client->emailPermission = !empty($c['email']) ? 'Var' : 'Yok';
             $client->marketingConsent = !empty($c['marketing']) ? 'Var' : 'Yok';
         }
+        // İYS'de ret görünen numaralara ticari ileti gönderilmez (yalnız entegrasyon açıksa; onay hiçbir zaman buradan verilmez).
+        if (class_exists(IysConsent::class)) IysConsent::applyRefusals($this->db, $partner, $clients);
     }
 
     // ───────────────────────────── HTML ─────────────────────────────

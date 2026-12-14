@@ -55,7 +55,7 @@ final class CronGuard
             if (is_resource($p)) { fclose($pipes[0]); proc_close($p); }
         }
         // Sık görevler (saat sınırı yok): API webhook kuyruğu birkaç dakikada bir. Görevin kendi kilidi tek çalışmayı garanti eder.
-        foreach (['api-webhooks' => 240] as $job => $every) {
+        foreach (['api-webhooks' => 240, 'iys-sync' => 600] as $job => $every) {
             if (!is_file($root.'/bin/'.$job.'.php')) continue;
             try {
                 $q = $db->prepare('SELECT started_at FROM cron_heartbeat WHERE job=?'); $q->execute([$job]);
