@@ -239,7 +239,39 @@ final class ClinicLegal
         $by = mb_substr((string)($actor['name'] ?? ''), 0, 160);
         $this->db->prepare('UPDATE clinic_legal_profile SET data=?,updated_at=?,updated_by=? WHERE partner_id=?')
             ->execute([json_encode($data, JSON_UNESCAPED_UNICODE), $now, $by, $partner]);
-        $logo = $input->logo ?? null;
+        $this->storeLogo($partner, $input->logo ?? null);
+        return $this->overview($actor);
+    }
+
+    /**
+     * Ayarlar › İşletme bilgileri'nden yalnız logo yükleme/kaldırma (şirket bilgilerine dokunmaz).
+     * Sürüm (updated_at) değişir; onam, KVKK onay, yasal sayfa ve çıktılardaki logo önbelleği tazelenir.
+     */
+    public function saveLogo(array $actor, object $input, int $now): array
+    {
+        self::guard($actor, true);
+        $partner = (string)$actor['partner_id'];
+        $this->key($partner);
+        if (!property_exists($input, 'logo') || !($input->logo === false || is_string($input->logo))) throw new RuntimeException('Logo geçersiz.', 422);
+        $by = mb_substr((string)($actor['name'] ?? ''), 0, 160);
+        // Yazma ve yanıt tek kilitli işlemde: eşzamanlı yükleme/kaldırmada yanıt kendi yazdığı durumu döndürür.
+        $this->db->beginTransaction();
+        try {
+            $this->db->prepare('SELECT public_key FROM clinic_legal_profile WHERE partner_id=? FOR UPDATE')->execute([$partner]);
+            $this->storeLogo($partner, $input->logo);
+            // Aynı saniyede art arda değişimde bile adres değişsin diye sürüm her zaman ileri gider.
+            $this->db->prepare('UPDATE clinic_legal_profile SET updated_at=GREATEST(?,COALESCE(updated_at,0)+1),updated_by=? WHERE partner_id=?')->execute([$now, $by, $partner]);
+            $row = $this->row($partner);
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
+        }
+        return ['logo' => !empty($row['has_logo']) ? '/yasal/'.$row['public_key'].'/logo?v='.(int)$row['updated_at'] : null, 'canEdit' => true, 'updatedAt' => (int)($row['updated_at'] ?? 0)];
+    }
+
+    private function storeLogo(string $partner, mixed $logo): void
+    {
         if ($logo === false || $logo === '') {
             $this->db->prepare('UPDATE clinic_legal_profile SET logo=NULL,logo_type=NULL WHERE partner_id=?')->execute([$partner]);
         } elseif (is_string($logo)) {
@@ -251,7 +283,6 @@ final class ClinicLegal
             }
             $this->db->prepare('UPDATE clinic_legal_profile SET logo=?,logo_type=? WHERE partner_id=?')->execute([$bytes, $info['mime'], $partner]);
         }
-        return $this->overview($actor);
     }
 
     public function saveDoc(array $actor, object $input, int $now): array

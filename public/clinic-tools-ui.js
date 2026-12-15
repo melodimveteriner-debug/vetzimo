@@ -103,7 +103,7 @@ export async function mountTemplates(ui,params,{branch:activeBranch}) {
   function documentPreview(template,values,{sample=false}={}) {
     const page=el("article","",{className:"template-paper"});
     const top=el("header","",{className:"template-paper-head"});
-    const mark=/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(values.logo||"")?
+    const mark=/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$|^\/yasal\/[a-z0-9]{6,40}\/logo\?v=\d+$/.test(values.logo||"")?
       el("img","",{alt:"Klinik logosu",src:values.logo}):
       el("span",String(values.klinik||"VT").trim().split(/\s+/).slice(0,2).map(word=>word[0]).join("").toLocaleUpperCase("tr"),{className:"template-paper-mark"});
     const org=el("div");

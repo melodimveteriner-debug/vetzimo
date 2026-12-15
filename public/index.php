@@ -809,6 +809,7 @@ try {
         $legalAction=$body->action ?? '';
         if ($legalAction==='profile') reply($clinicLegal->saveProfile($actor,$body,$now));
         if ($legalAction==='doc') reply($clinicLegal->saveDoc($actor,$body,$now));
+        if ($legalAction==='logo') reply($clinicLegal->saveLogo($actor,$body,$now));
         throw new RuntimeException('İşlem geçersiz.',422);
     }
     if ($path==='/api/legal-link' && $method==='GET') {
@@ -2119,7 +2120,7 @@ try {
         } catch (RuntimeException $error) {
             (new DealerLogin($db,$config['rateSecret']))->throttle('consent-miss:'.($_SERVER['REMOTE_ADDR']??''),$now);
             http_response_code($error->getCode()===410?410:404);
-            echo '<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Onam formu</title><link rel="stylesheet" href="/permit-sign.css?v=4"><main class="pm"><section class="pm-card"><h1>'.($error->getCode()===410?'Form kapandı':'Bağlantı geçersiz').'</h1><p>'.htmlspecialchars($error->getMessage(),ENT_QUOTES,'UTF-8').'</p></section></main></html>';
+            echo '<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Onam formu</title><link rel="stylesheet" href="/permit-sign.css?v=5"><main class="pm"><section class="pm-card"><h1>'.($error->getCode()===410?'Form kapandı':'Bağlantı geçersiz').'</h1><p>'.htmlspecialchars($error->getMessage(),ENT_QUOTES,'UTF-8').'</p></section></main></html>';
         }
         exit;
     }
@@ -2142,7 +2143,7 @@ try {
             // Kısa bağlantılar tahminle denenmesin: geçersiz denemeler IP başına sınırlanır.
             (new DealerLogin($db,$config['rateSecret']))->throttle('permit-miss:'.($_SERVER['REMOTE_ADDR']??''),$now);
             http_response_code($error->getCode()===410?410:404);
-            echo '<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Onay formu</title><link rel="stylesheet" href="/permit-sign.css?v=4"><main class="pm"><section class="pm-card"><h1>'.($error->getCode()===410?'Form kapandı':'Bağlantı geçersiz').'</h1><p>'.htmlspecialchars($error->getMessage(),ENT_QUOTES,'UTF-8').'</p></section></main></html>';
+            echo '<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Onay formu</title><link rel="stylesheet" href="/permit-sign.css?v=5"><main class="pm"><section class="pm-card"><h1>'.($error->getCode()===410?'Form kapandı':'Bağlantı geçersiz').'</h1><p>'.htmlspecialchars($error->getMessage(),ENT_QUOTES,'UTF-8').'</p></section></main></html>';
         }
         exit;
     }

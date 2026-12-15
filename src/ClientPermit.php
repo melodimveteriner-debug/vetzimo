@@ -151,6 +151,12 @@ TXT;
         return [$state, $client];
     }
 
+    /** Ayarlar › İşletme bilgileri'nden yüklenen klinik logosu (belgeye kaydedilmez, her açılışta güncel okunur; imza özeti değişmez). */
+    private function logo(string $partner): ?string
+    {
+        return (new ClinicLegal($this->db))->letterhead($partner)['logo'] ?? null;
+    }
+
     public static function out(array $r, bool $full = false): array
     {
         $out = ['id' => $r['id'], 'client' => $r['client_id'], 'clientName' => $r['client_name'], 'phone' => $r['phone'], 'status' => $r['status'], 'method' => $r['method'],
@@ -304,6 +310,7 @@ TXT;
         if (!$row) throw new RuntimeException('Form bulunamadı.', 404);
         $this->client($actor, $row['client_id']);
         $out = self::out($row, true);
+        if (is_array($out['doc'])) $out['doc']['logo'] = $this->logo((string)$row['partner_id']);
         if ($row['decided_at'] !== null && ($device = (new SignDevice($this->db))->get('permit', $row['id'], $actor['partner_id']))) $out['device'] = $device;
         return $out;
     }
@@ -332,6 +339,7 @@ TXT;
         $row = $this->byToken($token);
         if ($row['opened_at'] === null) $this->db->prepare('UPDATE clinic_client_permit SET opened_at=? WHERE id=?')->execute([$now, $row['id']]);
         $doc = json_decode((string)$row['doc'], true);
+        if (is_array($doc)) $doc['logo'] = $this->logo((string)$row['partner_id']);
         return ['doc' => $doc, 'hash' => $row['doc_hash'], 'expiresAt' => (int)$row['expires_at'], 'maskedPhone' => $row['phone'] !== '' ? substr($row['phone'], 0, 6).' ••• •• '.substr($row['phone'], -2) : ''];
     }
 
@@ -583,9 +591,11 @@ TXT;
         }
         $onboard = $mode === 'sign' && !empty($doc['onboard']);
         $legal = !empty($doc['legalUrl']) ? '<p class="pm-legal"><a href="'.$e($doc['legalUrl']).'" target="_blank" rel="noopener">Kliniğin tüm yasal metinleri (KVKK, açık rıza, gizlilik, çerez, kullanım koşulları) ↗</a></p>' : '';
+        $logo = (string)($doc['logo'] ?? '');
+        $brand = preg_match('~\A/yasal/[a-z0-9]{6,40}/logo\?v=\d+\z~', $logo) ? '<img class="pm-logo" src="'.$e($logo).'" alt="'.$e($doc['clinic']['klinik'].' logosu').'">' : '';
         $head = '<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">'
-            .'<title>'.$e($onboard ? $doc['clinic']['klinik'].' · Hoş geldiniz' : $doc['title']).'</title><link rel="stylesheet" href="/permit-sign.css?v=4"></head><body><main class="pm">'
-            .'<div id="pmFlow"><header class="pm-head"><span class="pm-badge">'.$e($doc['clinic']['klinik']).'</span><h1>'.$e($onboard ? 'Hoş geldiniz! Önce kısa bir onay' : $doc['title']).'</h1>'
+            .'<title>'.$e($onboard ? $doc['clinic']['klinik'].' · Hoş geldiniz' : $doc['title']).'</title><link rel="stylesheet" href="/permit-sign.css?v=5"></head><body><main class="pm">'
+            .'<div id="pmFlow"><header class="pm-head">'.$brand.'<span class="pm-badge">'.$e($doc['clinic']['klinik']).'</span><h1>'.$e($onboard ? 'Hoş geldiniz! Önce kısa bir onay' : $doc['title']).'</h1>'
             .($onboard
                 ? '<p>Sayın <b>'.$e($doc['client'] ?: 'Müşterimiz').'</b>, <b>'.$e($doc['clinic']['klinik']).'</b> ailesine hoş geldiniz. Hasta sahibi hesabınızı açmadan önce kişisel verilerinizin işlenmesine ilişkin bilgilendirmeyi okuyup onayınızı imzanızla vermeniz gerekir. Onayladıktan sonra aynı sayfada şifrenizi oluşturacaksınız.</p>'
                 : '<p>Sayın <b>'.$e($doc['client'] ?: 'Müşterimiz').'</b>, kişisel verilerinizin işlenmesi ve size hangi kanallardan ulaşabileceğimiz hakkındaki bilgilendirmeyi okuyup onayınızı imzanızla verebilirsiniz.</p>')

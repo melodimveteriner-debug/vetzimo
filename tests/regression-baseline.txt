@@ -19,6 +19,7 @@ clinic-alerts
 clinic-guide
 clinic-guide-livestock
 clinic-legal
+clinic-logo
 clinical-record
 cold
 collections-permission

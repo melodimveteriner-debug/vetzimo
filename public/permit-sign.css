@@ -7,6 +7,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-app
 .pm-head h1{margin:8px 0 6px;font-size:clamp(1.35rem,4vw,1.9rem);line-height:1.25}
 .pm-head p{margin:0;color:var(--muted)}
 .pm-badge{display:inline-block;padding:4px 12px;border-radius:99px;background:color-mix(in srgb,var(--accent) 14%,var(--paper));color:var(--accent);font-weight:700;font-size:.85rem}
+.pm-logo{display:block;max-width:min(180px,70vw);max-height:72px;width:auto;height:auto;object-fit:contain;margin:0 0 10px;padding:6px 10px;border-radius:10px;background:#fff;box-sizing:content-box}
+@media print{.pm-logo{max-height:60px}}
 .pm-card{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:18px clamp(14px,3vw,24px);display:grid;gap:10px;min-width:0}
 .pm-card h2{margin:4px 0 0;font-size:1.12rem}
 .pm-card h2 small{font-weight:500;color:var(--muted);font-size:.85rem}
