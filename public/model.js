@@ -175,7 +175,7 @@ export const config = {
   ]},
   stays:{label:"Yatış ve Konaklama",singular:"Konaklama",action:"Yeni konaklama",description:"Hospitalizasyon ve pansiyon kayıtları, oda takibi ve taburcu bilgileri.",columns:["start","patient","kind","room","end","status"],fields:[
     patient,field("kind","Konaklama tipi","select",{required:true,values:["Hospitalizasyon","Pansiyon"]}),field("room","Oda / kafes","text",required),
-    field("status","Durum","select",{required:true,values:["Planlandı","Yatışta","Taburcu","İptal"]}),
+    field("status","Durum","select",{required:true,values:["Planlandı","Yatışta","Taburcu","Exitus (Ex)","İptal"]}),
     field("start","Giriş tarihi ve saati","datetime-local",required),field("end","Çıkış tarihi ve saati","datetime-local"),
     field("clinician","Sorumlu personel"),field("food","Kullandığı mama"),field("belongings","Eşyaları"),field("medications","Kullandığı ilaçlar","textarea",wide),
     field("allergies","Bilinen hastalıklar ve alerjiler","textarea",wide),field("notes","Yatış ve taburcu notları","textarea",wide),
@@ -468,6 +468,7 @@ export function propose(state, type, row, prior, todayDate) {
   if (type === "stays" && row.status !== "İptal") {
     if (row.end && row.end <= row.start) throw Error("Çıkış, giriş tarihinden sonra olmalı.");
     if (row.status === "Taburcu" && !row.end) throw Error("Taburcu kaydı için çıkış tarihi ve saati gerekli.");
+    if (row.status === "Exitus (Ex)" && !row.end) throw Error("Exitus kaydı için ölüm tarihi ve saatini çıkış alanına girin.");
     // Yalnız şu an bölmeyi tutan kayıtlar çakışır (Yatışta ya da süresi geçmemiş Planlandı). Taburcu/eski kayıtlar,
     // oda girilmemiş kayıtlar ve sahipsiz (hastasız) hayvanlar birbiriyle çakışmaz.
     const active = item => item.status === "Yatışta" || (item.status === "Planlandı" && !(item.end && String(item.end) < (todayDate || today())));

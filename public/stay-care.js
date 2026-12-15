@@ -112,7 +112,7 @@ export function mountStayCare(formBody, stay) {
   }
   controls.append(field("Planlanan saat", due), field("Bakım talimatı", text), action("Talimat ekle", add));
   function draw() {
-    const closed = ["Taburcu", "İptal"].includes(status.value);
+    const closed = ["Taburcu", "Exitus (Ex)", "İptal"].includes(status.value);
     controls.hidden = closed;
     due.min = start.value;
     due.max = end.value;

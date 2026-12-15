@@ -1769,3 +1769,6 @@ body[data-clinic-palette=nebula] .vz-pk-stats .is-pend,body[data-clinic-palette=
 .cr-pend{display:block;margin-top:4px;font-size:.74rem;font-weight:600;color:#9a5b00;white-space:normal}
 body[data-clinic-palette=nebula] .cr-pend{color:#f5c26b}
 :root[data-theme=dark] .cr-pend{color:#f5c26b}
+/* Yatış: Exitus (Ex) durumu — sakin, saygılı koyu ton */
+.badge.exitus{background:#ece9f3;color:#4a4560}.badge.exitus i{background:#6b6385}
+html[data-theme=dark] .badge.exitus{background:#2c2838;color:#d9d4ea}html[data-theme=dark] .badge.exitus i{background:#a59fc0}

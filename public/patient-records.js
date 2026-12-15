@@ -11,7 +11,7 @@ const TYPES = {
   appointments: {label: "Randevu", hue: "#4b8a3c", icon: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/>'},
   weights: {label: "Kilo kaydı", hue: "#7a7f8c", icon: '<path d="M5 20h14l-2-12H7z"/><circle cx="12" cy="5" r="2"/>'},
 };
-const DONE = new Set(["Tamamlandı", "Yapıldı", "Taburcu", "Görüşüldü"]);
+const DONE = new Set(["Tamamlandı", "Yapıldı", "Taburcu", "Exitus (Ex)", "Görüşüldü"]);
 const CANCEL = new Set(["İptal", "İptal Edildi", "Reddedildi", "Gelmedi"]);
 const lang = () => document.documentElement.lang || "tr";
 const make = (tag, text = "", className = "") => {

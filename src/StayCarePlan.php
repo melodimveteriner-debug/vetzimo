@@ -40,6 +40,8 @@ final class StayCarePlan
         if ($old && $stay->patient !== $previous->patient) self::invalid();
 
         $open = in_array($stay->status ?? '', ['Planlandı', 'Yatışta'], true);
+        // Exitus (Ex): kaydedilmiş bekleyen talimatlar sunucuda iptale çevrilir (ölüm sonrası uygulanamaz); ekip ayrıca tek tek kapatmak zorunda kalmaz.
+        if (($stay->status ?? '') === 'Exitus (Ex)') foreach ($new as $id => $item) if (isset($old[$id]) && ($old[$id]->status ?? '') === 'pending' && ($item->status ?? '') === 'pending') $item->status = 'cancelled';
         $seen = [];
         foreach ($new as $id => $item) {
             $before = $old[$id] ?? null;
