@@ -93,6 +93,7 @@ sensing-cores
 server-errors
 settings-ids
 site-contact
+sms-priority
 sms-provider
 sms-pump
 sms-report
