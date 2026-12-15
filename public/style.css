@@ -1772,3 +1772,19 @@ body[data-clinic-palette=nebula] .cr-pend{color:#f5c26b}
 /* Yatış: Exitus (Ex) durumu — sakin, saygılı koyu ton */
 .badge.exitus{background:#ece9f3;color:#4a4560}.badge.exitus i{background:#6b6385}
 html[data-theme=dark] .badge.exitus{background:#2c2838;color:#d9d4ea}html[data-theme=dark] .badge.exitus i{background:#a59fc0}
+/* Kasa: dönemin gelir ve gider kalemleri yan yana */
+.cash-cats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 14px;padding:12px}
+.cash-cats>div{min-width:0;border-radius:13px;padding:12px 14px}
+.cash-cats-in{background:#f1fbf6}.cash-cats-out{background:#fdf3f6}
+.cash-cats h3{margin:0 0 8px;font-size:.95rem}
+.cash-cats-in h3{color:#075c45}.cash-cats-out h3{color:#942b47}
+.cash-cats ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.cash-cats li{display:flex;justify-content:space-between;gap:10px;font-size:.9rem;padding:4px 0;border-bottom:1px dashed rgba(100,116,139,.25)}
+.cash-cats li span{min-width:0;overflow-wrap:anywhere}.cash-cats li b{white-space:nowrap;font-variant-numeric:tabular-nums}
+.cash-cats p{margin:0;color:var(--muted,#64748b);font-size:.88rem}
+.cash-cats .button{margin-top:10px}
+html[data-theme=dark] .cash-cats-in,body[data-clinic-palette=nebula] .cash-cats-in{background:rgba(74,222,128,.08)}
+html[data-theme=dark] .cash-cats-out,body[data-clinic-palette=nebula] .cash-cats-out{background:rgba(248,113,113,.08)}
+html[data-theme=dark] .cash-cats-in h3,body[data-clinic-palette=nebula] .cash-cats-in h3{color:#6ee7b7}
+html[data-theme=dark] .cash-cats-out h3,body[data-clinic-palette=nebula] .cash-cats-out h3{color:#fda4af}
+@media (max-width:640px){.cash-cats{grid-template-columns:1fr}}
