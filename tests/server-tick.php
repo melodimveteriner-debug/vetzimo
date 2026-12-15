@@ -99,7 +99,11 @@ for ($i=0;$i<40 && ($count("status='queued'")>0 || $count("source='bulk' AND sou
 ok($count("status='queued'")===0,'Geri dönüşte bekleyen mesaj kaldı: '.$count("status='queued'"));
 $kvAll=$count("source='bulk' AND source_ref LIKE 'kvkk:%'");
 $kvTo=(int)$db->query("SELECT COUNT(DISTINCT phone) FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND source='bulk' AND source_ref LIKE 'kvkk:%'")->fetchColumn();
-ok($kvAll>=300 && $kvTo===$kvAll && $count("source='bulk' AND source_ref LIKE 'kvkk:%' AND status IN ('sent','failed')")===$kvAll,'Kampanya kişi başına bir kez tamamlanmadı: '.$kvAll.'/'.$kvTo);
+// Süresi dolan (hiç gönderilmemiş) kayıt yeniden kuyruğa alınabilir; ölçüt: her kişiye tam bir kez gerçekten gitti (çift gönderim yok).
+$kvDone=(int)$db->query("SELECT COUNT(DISTINCT phone) FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND source='bulk' AND source_ref LIKE 'kvkk:%' AND status IN ('sent','failed')")->fetchColumn();
+$kvTwice=(int)$db->query("SELECT COUNT(*) FROM (SELECT phone FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND source='bulk' AND source_ref LIKE 'kvkk:%' AND status IN ('sent','failed','unknown','claimed') GROUP BY phone HAVING COUNT(*)>1) x")->fetchColumn();
+$kvOther=$count("source='bulk' AND source_ref LIKE 'kvkk:%' AND status NOT IN ('sent','failed','expired')");
+ok($kvTo>=300 && $kvDone===$kvTo && $kvTwice===0 && $kvOther===0,'Kampanya kişi başına bir kez tamamlanmadı: '.$kvAll.' kayıt, '.$kvTo.' kişi, '.$kvDone.' giden, '.$kvTwice.' çift');
 ok($count("source='reminder' AND status='sent'")===3,'Hatırlatmaların hepsi gitmedi');
 $mock=json_decode((string)file_get_contents($base.'/__state'),true)['sent']??[];
 $pairs=array_map(fn($m)=>$m['to'].'|'.$m['text'],$mock);
