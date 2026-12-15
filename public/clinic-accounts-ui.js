@@ -267,6 +267,206 @@ export async function mountClinicAccounts(ui,params) {
     return details;
   }
 
+  // Kişi kartı (ekip): aynı telefonun tüm şube üyelikleri tek yerde — görev, şubeden çıkar / geri al, taşı, şube ekle, izinler.
+  const countBadge=(n,label,tone)=>{const b=el("span","",{className:"ca-badge "+tone});b.append(el("b",String(n)),document.createTextNode(" "),el("span",label));return b;};
+  const branchName=(data,id)=>data.branches.find(item=>item.id===id)?.name||"Kaldırılmış şube";
+  function personCard(phone,data,resendTools) {
+    const rows=data.members.filter(item=>item.role!=="customer"&&item.phone===phone)
+      .sort((a,b)=>(a.status==="revoked")-(b.status==="revoked")||branchName(data,a.branch_id).localeCompare(branchName(data,b.branch_id),"tr"));
+    const card=el("section","",{className:"panel suite-panel ca-person"});
+    if (!rows.length) { card.append(el("h2","Kişi bulunamadı",{tabIndex:-1})); return card; }
+    const open=rows.filter(item=>item.status!=="revoked"), closed=rows.filter(item=>item.status==="revoked");
+    const main=open[0]||rows[0];
+    const reload=async(message,undo=null)=>{ reopenPhone=phone; undoAction=undo; await management(); status.textContent=message; };
+    const fail=(error,anchor)=>{ status.textContent=error.message; anchor?.removeAttribute?.("aria-busy"); };
+
+    // Başlık: baş harfler, ad, telefon, e-posta, özet rozetleri
+    const head=el("header","",{className:"ca-person-head"});
+    const avatar=el("span",(main.name||"?").split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]).join("").toLocaleUpperCase("tr-TR"),{className:"ca-avatar"});
+    avatar.setAttribute("aria-hidden","true");
+    const info=el("div","",{className:"ca-person-info"});
+    info.append(el("h2",main.name||phone,{tabIndex:-1}),el("p",[phone,main.email?"✉ "+main.email:""].filter(Boolean).join(" · "),{className:"suite-muted"}));
+    const badges=el("div","",{className:"ca-badges"});
+    const count=(list,state)=>list.filter(item=>item.status===state).length;
+    if (count(rows,"active")) badges.append(countBadge(count(rows,"active"),"şubede etkin","ok"));
+    if (count(rows,"pending")) badges.append(countBadge(count(rows,"pending"),"aktivasyon bekliyor","wait"));
+    if (closed.length) badges.append(countBadge(closed.length,"kapalı yetki","off"));
+    if (rows.some(item=>item.role==="branch"&&item.status!=="revoked")) badges.append(el("span","Şube yöneticisi",{className:"ca-badge role"}));
+    info.append(badges);
+    const back=el("button","Üyelik listesine dön",{type:"button",className:"button"});
+    back.addEventListener("click",()=>{undoAction=null;const host=card.parentElement;host.parentElement?.querySelectorAll("[data-member-list]").forEach(x=>{x.hidden=false;});host.replaceChildren();});
+    head.append(avatar,info,back);card.append(head);
+
+    // Geri al: son kapatma işlemi tek dokunuşla geri alınır.
+    if (undoAction?.phone===phone) {
+      const note=el("div","",{className:"ca-undo",role:"status"});
+      const undo=el("button","Geri al",{type:"button",className:"button small primary"});
+      const action=undoAction;
+      undo.addEventListener("click",async()=>{
+        undo.disabled=true;
+        try { await withReauth(note,action.run); await reload("Geri alındı; yetki yeniden açıldı."); }
+        catch(error) { fail(error); undo.disabled=false; }
+      });
+      note.append(el("span",action.text),undo);card.append(note);
+    }
+
+    // 1) Şube yetkileri tablosu
+    const branchesBox=el("section","",{className:"ca-block"});
+    branchesBox.append(el("h3","Şube yetkileri"),el("p","Her satır kişinin bir şubedeki yetkisidir. Görevini değiştirebilir, şubeden çıkarabilir (geri alınabilir), başka şubeye taşıyabilir veya yeni şube ekleyebilirsiniz.",{className:"suite-muted"}));
+    const wrap=el("div","",{className:"suite-table"});
+    const table=el("table"),hr=table.createTHead().insertRow(),tb=table.createTBody();
+    table.className="ca-branch-table";
+    for (const label of ["Şube","Görev","Durum","İşlemler"]) hr.append(el("th",label,{scope:"col"}));
+    const editable=activeBranches(data);
+    const usedBranches=new Set(rows.map(item=>item.branch_id));
+    for (const row of rows) {
+      const tr=tb.insertRow(); tr.dataset.state=row.status;
+      tr.insertCell().append(el("strong",branchName(data,row.branch_id)));
+      const roleCell=tr.insertCell();
+      if (row.status==="revoked") roleCell.append(el("span",roles[row.role]||row.role,{className:"suite-muted"}));
+      else {
+        const pick=el("select","",{className:"ca-role-pick"});
+        pick.setAttribute("aria-label",branchName(data,row.branch_id)+" görevi");
+        for (const [key,label] of Object.entries(roles).filter(([key])=>key==="staff"||(key==="branch"&&(data.quotas.branchCap||row.role==="branch")))) pick.append(new Option(label,key,false,key===row.role));
+        pick.addEventListener("change",async()=>{
+          const next=pick.value; pick.disabled=true;
+          try { await withReauth(roleCell,()=>api("role",{membershipId:row.id,role:next})); await reload(branchName(data,row.branch_id)+" şubesinde görev "+roles[next]+" olarak değiştirildi. Açık oturumları kapatıldı."); }
+          catch(error) { pick.value=row.role; pick.disabled=false; fail(error); }
+        });
+        roleCell.append(pick);
+      }
+      tr.insertCell().append(el("span",memberStatus[row.status]||row.status,{className:"ca-badge "+({active:"ok",pending:"wait",revoked:"off"})[row.status]}));
+      const actions=tr.insertCell(); actions.className="ca-row-actions";
+      if (row.status!=="revoked") {
+        const last=open.length===1;
+        const out=el("button",last?"Erişimi kapat":"Bu şubeden çıkar",{type:"button",className:"button small danger-outline"});
+        out.addEventListener("click",async()=>{
+          if (!window.confirm(last?"Bu kişinin son açık şube yetkisi kapatılsın mı? Hiçbir şubeye giriş yapamaz (geri alınabilir).":branchName(data,row.branch_id)+" şubesindeki yetkisi kapatılsın mı? Diğer şubelerde çalışmaya devam eder (geri alınabilir).")) return;
+          out.disabled=true;
+          try { await withReauth(actions,()=>api("revoke",{membershipId:row.id}));
+            await reload(branchName(data,row.branch_id)+" şubesindeki yetki kapatıldı; bu şubedeki açık oturumları sonlandırıldı.",{phone,text:branchName(data,row.branch_id)+" şubesinden çıkarıldı.",run:()=>api("restore",{membershipId:row.id})}); }
+          catch(error) { out.disabled=false; fail(error); }
+        });
+        actions.append(out);
+        const targets=editable.filter(item=>!usedBranches.has(item.id));
+        if (targets.length) {
+          const move=el("details","",{className:"ca-move"});
+          const target=el("select");target.setAttribute("aria-label","Taşınacak şube");
+          for (const item of targets) target.append(new Option(item.name,item.id));
+          const go=el("button","Taşı",{type:"button",className:"button small"});
+          go.addEventListener("click",async()=>{
+            go.disabled=true;
+            try { await withReauth(move,()=>api("edit",{membershipId:row.id,name:row.name,branchId:target.value}));
+              await reload("Yetki "+branchName(data,row.branch_id)+" → "+branchName(data,target.value)+" şubesine taşındı.",{phone,text:"Şube taşındı.",run:()=>api("edit",{membershipId:row.id,name:row.name,branchId:row.branch_id})}); }
+            catch(error) { go.disabled=false; fail(error); }
+          });
+          move.append(el("summary","Başka şubeye taşı"),target,go);actions.append(move);
+        }
+        if (row.status==="pending") actions.append(resendTools(row));
+      } else {
+        const restore=el("button","Geri aç",{type:"button",className:"button small primary"});
+        restore.addEventListener("click",async()=>{
+          restore.disabled=true;
+          try { await withReauth(actions,()=>api("restore",{membershipId:row.id})); await reload(branchName(data,row.branch_id)+" şubesindeki yetki yeniden açıldı."); }
+          catch(error) { restore.disabled=false; fail(error); }
+        });
+        const remove=el("button","Kalıcı sil",{type:"button",className:"button small danger-outline"});
+        remove.addEventListener("click",async()=>{
+          if (!window.confirm(branchName(data,row.branch_id)+" şubesindeki kapalı yetki kalıcı olarak silinsin mi? Bu işlem geri alınamaz.")) return;
+          remove.disabled=true;
+          try { await withReauth(actions,()=>api("delete",{membershipId:row.id,confirm:true})); await reload("Kapalı yetki kalıcı olarak silindi."); }
+          catch(error) { remove.disabled=false; fail(error); }
+        });
+        actions.append(restore,remove);
+      }
+    }
+    wrap.append(table);branchesBox.append(wrap);
+    const addable=editable.filter(item=>!usedBranches.has(item.id));
+    if (addable.length && open.length) {
+      const add=el("div","",{className:"ca-add-branch"});
+      const target=el("select");target.setAttribute("aria-label","Eklenecek şube");
+      for (const item of addable) target.append(new Option(item.name,item.id));
+      const go=el("button","+ Şube ekle",{type:"button",className:"button small"});
+      go.addEventListener("click",async()=>{
+        go.disabled=true;
+        try { await withReauth(add,()=>api("add-branch",{membershipId:main.id,branchId:target.value})); await reload(branchName(data,target.value)+" şubesi eklendi; aynı şifre ve izinlerle çalışır."); }
+        catch(error) { go.disabled=false; fail(error); }
+      });
+      add.append(el("span","Başka şubede de çalışsın:",{className:"suite-muted"}),target,go);branchesBox.append(add);
+    }
+    card.append(branchesBox);
+
+    // 2) Kişi bilgileri: ad + e-posta tüm şube yetkilerine birlikte yazılır
+    const infoBox=el("details","",{className:"ca-block suite-reauth"});
+    const nameField=field("name","Ad soyad",{maxLength:160,value:main.name,required:true});
+    const mailField=field("email","E-posta (kişisel bildirimler)",{type:"email",maxLength:254,value:main.email||"",required:false,autocomplete:"off",placeholder:"ornek@klinik.com"});
+    const notify=el("label","",{className:"check-field"}),notifyBox=el("input","",{type:"checkbox",checked:main.notifyEmail!==false});
+    notify.append(notifyBox,document.createTextNode(" Kişisel bildirimler e-postayla da gelsin (görev atandı, adına randevu / ameliyat)"));
+    infoBox.append(el("summary","Kişi bilgileri · ad ve e-posta"),makeForm([nameField,mailField,notify],"Bilgileri kaydet",async(input,form)=>{
+      const live=rows.filter(item=>editable.some(branch=>branch.id===item.branch_id));
+      for (const item of live) await withReauth(form,()=>api("edit",{membershipId:item.id,name:input.name,branchId:item.branch_id,email:input.email||"",notifyEmail:notifyBox.checked?"1":"0"}));
+      await reload("Kişi bilgileri "+live.length+" şube yetkisinde güncellendi.");
+    }));
+    card.append(infoBox);
+
+    // 3) İzinler: şube seçilir; istenirse tüm şubelerine aynı izinler yazılır
+    if (open.length) {
+      const permBox=el("section","",{className:"ca-block"});
+      permBox.append(el("h3","Modül izinleri"));
+      const holder=el("div");
+      let current=open[0];
+      const draw=()=>{
+        const all=el("label","",{className:"check-field"}),allBox=el("input","",{type:"checkbox",checked:open.length>1});
+        all.append(allBox,document.createTextNode(" Aynı izinleri tüm şubelerinde uygula ("+open.length+" şube)"));
+        all.hidden=open.length<2;
+        const modules=current.role==="branch"&&current.modules==="{}"?Object.fromEntries(Object.keys(moduleNames).map(key=>[key,key==="esmm"?"none":"write"])):JSON.parse(current.modules||"{}");
+        holder.replaceChildren(makeForm([moduleFields(modules,false),all],"İzinleri kaydet",async(input,form)=>{
+          const both=open.length>1&&allBox.checked;
+          await withReauth(form,()=>api("permissions",{membershipId:current.id,modules:readModules(input),allBranches:both}));
+          await reload(both?"İzinler tüm şubelerinde kaydedildi. Açık oturumları kapatıldı; yeniden girişte yeni yetkilerle çalışır.":"İzinler "+branchName(data,current.branch_id)+" şubesi için kaydedildi. Açık oturumları kapatıldı.");
+        }));
+      };
+      if (open.length>1) {
+        const tabs=el("div","",{className:"ca-perm-tabs",role:"tablist"});
+        for (const item of open) {
+          const tab=el("button",branchName(data,item.branch_id)+" · "+roles[item.role],{type:"button",className:"button small"});
+          tab.setAttribute("role","tab");tab.setAttribute("aria-selected",String(item===current));
+          tab.addEventListener("click",()=>{current=item;tabs.querySelectorAll("button").forEach(b=>b.setAttribute("aria-selected",String(b===tab)));draw();});
+          tabs.append(tab);
+        }
+        permBox.append(el("p","Şubeyi seçin; kutu işaretliyse kaydettiğiniz izinler kişinin tüm şubelerine yazılır.",{className:"suite-muted"}),tabs);
+      }
+      draw();permBox.append(holder);card.append(permBox);
+    }
+
+    // 4) Toplu işlemler: işten çıkış (tümünü kapat, geri alınabilir) ve kalıcı silme
+    const danger=el("details","",{className:"ca-block ca-danger"});
+    danger.append(el("summary","İşten çıkış ve kalıcı silme"));
+    const tools=el("div","",{className:"links"});
+    if (open.length) {
+      const all=el("button","Tüm şubelerde erişimi kapat",{type:"button",className:"button danger-outline"});
+      all.addEventListener("click",async()=>{
+        if (!window.confirm("Bu kişinin tüm şubelerdeki erişimi kapatılsın mı? Bütün cihazlardaki oturumları sonlanır (geri alınabilir).")) return;
+        all.disabled=true;
+        try { for (const item of open) await withReauth(danger,()=>api("revoke",{membershipId:item.id}));
+          await reload("Tüm şubelerdeki erişim kapatıldı.",{phone,text:"Tüm şube yetkileri kapatıldı.",run:async()=>{for(const item of open) await api("restore",{membershipId:item.id});}}); }
+        catch(error) { all.disabled=false; fail(error); }
+      });
+      tools.append(all);
+    }
+    const wipe=el("button","Kişiyi tamamen sil",{type:"button",className:"button danger-outline"});
+    wipe.addEventListener("click",async()=>{
+      if (!window.confirm("Bu kişinin tüm şube üyelikleri, ekip profili ve kayıtları kalıcı olarak silinsin mi? Bu işlem geri alınamaz.")) return;
+      wipe.disabled=true;
+      try { for (const item of rows) await withReauth(danger,()=>api("delete",{membershipId:item.id,confirm:true})); reopenPhone=""; undoAction=null; await management(); status.textContent="Kişi ve tüm üyelikleri silindi."; }
+      catch(error) { wipe.disabled=false; fail(error); }
+    });
+    tools.append(wipe);
+    danger.append(el("p","Erişimi kapatmak kayıtları korur ve geri alınabilir. Kalıcı silme kişinin ekip profilini ve puan geçmişini de kaldırır.",{className:"suite-muted"}),tools);
+    card.append(danger);
+    return card;
+  }
+
   // Görev şablonları paneli: ad ve izinler düzenlenir, yeni şablon eklenir, seçilen personele tek seferde uygulanır.
   function presetPanel(data) {
     const panel=el("details","",{className:"panel suite-panel ca-presets"});
@@ -393,7 +593,7 @@ export async function mountClinicAccounts(ui,params) {
     draw();
   }
 
-  let searchValue="",roleValue="",branchValue="",statusValue="";
+  let searchValue="",roleValue="",branchValue="",statusValue="",reopenPhone="",undoAction=null;
   async function management() {
     const [session,data,presets]=await Promise.all([api("session"),api("directory"),api("role-presets").catch(()=>null)]);
     if (presets?.presets?.length) presetList=presets.presets;
@@ -471,28 +671,47 @@ export async function mountClinicAccounts(ui,params) {
       searchValue=search.querySelector("input").value;
       const term=searchValue.trim().toLocaleLowerCase("tr-TR");
       for (const card of metrics.children) card.setAttribute("aria-pressed",String(roleValue===card.dataset.role));
-      const found=data.members.filter(row=>row.role!=="customer"&&(!roleValue||row.role===roleValue)&&(!branchValue||row.branch_id===branchValue)&&
-        (!statusValue||row.status===statusValue)&&(!term||[row.name,row.phone,row.email].some(value=>value?.toLocaleLowerCase("tr-TR").includes(term))));
+      // Kişi bazlı liste: aynı telefonun tüm şube yetkileri tek satırda; filtreye uyan bir yetkisi olan kişi görünür.
+      const match=row=>(!roleValue||row.role===roleValue)&&(!branchValue||row.branch_id===branchValue)&&(!statusValue||row.status===statusValue)&&
+        (!term||[row.name,row.phone,row.email,branchName(data,row.branch_id)].some(value=>value?.toLocaleLowerCase("tr-TR").includes(term)));
+      const people=new Map();
+      for (const row of data.members) if (row.role!=="customer") { if(!people.has(row.phone)) people.set(row.phone,[]); people.get(row.phone).push(row); }
+      const found=[...people.values()].filter(group=>group.some(match))
+        .sort((a,b)=>(a.every(r=>r.status==="revoked"))-(b.every(r=>r.status==="revoked"))||(a[0].name||"").localeCompare(b[0].name||"","tr"));
       list.replaceChildren(paginate(found,visible=>{
         if (!visible.length) return el("p","Bu seçimde üyelik bulunamadı.",{className:"suite-muted"});
         const wrap=el("div","",{className:"suite-table"});
-        const table=el("table"), head=table.createTHead().insertRow(), body=table.createTBody();
-        for (const label of ["Hesap","Rol / şube","Durum","İşlemler"]) head.append(el("th",label,{scope:"col"}));
-        for (const row of visible) {
-          const tr=body.insertRow();
-          tr.insertCell().append(el("strong",row.name||row.phone),...(row.name?[el("small",row.phone)]:[]),...(row.email?[el("small","✉ "+row.email)]:[]));
-          tr.insertCell().append(el("strong",roles[row.role]),el("small",data.branches.find(item=>item.id===row.branch_id)?.name||""));
-          tr.insertCell().append(el("span",memberStatus[row.status]||row.status,{className:"suite-pill"}));
-          const button=el("button",row.status==="revoked"?"Görüntüle":row.role==="customer"?"Yetkileri düzenle":"Düzenle · yetkiler",{type:"button",className:"button small"});
-          button.addEventListener("click",()=>{
-            catalog.hidden=true;usage.hidden=true;detail.replaceChildren(memberCard(row,data));
-            detail.querySelector("h2").focus({preventScroll:true});detail.scrollIntoView({block:"start"});
-          });
+        const table=el("table",""), head=table.createTHead().insertRow(), body=table.createTBody();
+        table.className="ca-people";
+        for (const label of ["Kişi","Şubeler ve görevler","Durum","İşlemler"]) head.append(el("th",label,{scope:"col"}));
+        for (const group of visible) {
+          const first=group.find(r=>r.status!=="revoked")||group[0], tr=body.insertRow();
+          if (group.every(r=>r.status==="revoked")) tr.dataset.state="revoked";
+          tr.insertCell().append(el("strong",first.name||first.phone),...(first.name?[el("small",first.phone)]:[]),...(first.email?[el("small","✉ "+first.email)]:[]));
+          const chips=el("div","",{className:"ca-chips"});
+          for (const row of [...group].sort((a,b)=>(a.status==="revoked")-(b.status==="revoked"))) {
+            const chip=el("span","",{className:"ca-chip "+({active:"ok",pending:"wait",revoked:"off"})[row.status]});
+            chip.title=memberStatus[row.status]||row.status;
+            chip.append(el("b",branchName(data,row.branch_id)),document.createTextNode(" · "+roles[row.role]));
+            chips.append(chip);
+          }
+          tr.insertCell().append(chips);
+          const act=group.filter(r=>r.status==="active").length,pen=group.filter(r=>r.status==="pending").length,off=group.filter(r=>r.status==="revoked").length;
+          const state=tr.insertCell();
+          if (act) state.append(act>1?countBadge(act,"şubede aktif","ok"):el("span","Aktif",{className:"ca-badge ok"}));
+          if (pen) state.append(pen>1?countBadge(pen,"bekliyor","wait"):el("span","Aktivasyon bekliyor",{className:"ca-badge wait"}));
+          if (off) state.append((act||pen)?countBadge(off,"kapalı","off"):el("span","Kapatıldı",{className:"ca-badge off"}));
+          const button=el("button","Yönet · yetkiler",{type:"button",className:"button small"});
+          button.addEventListener("click",()=>openPerson(first.phone));
           const cell=tr.insertCell();cell.append(button);
-          if (row.status==="pending") cell.append(resendTools(row));
+          for (const row of group) if (row.status==="pending") cell.append(resendTools(row));
         }
         wrap.append(table);return wrap;
       },15));
+    }
+    function openPerson(phone) {
+      catalog.hidden=true;usage.hidden=true;detail.replaceChildren(personCard(phone,data,resendTools));
+      detail.querySelector("h2")?.focus({preventScroll:true});detail.scrollIntoView({block:"start"});
     }
     filters.addEventListener("input",render);
     filters.addEventListener("change",render);
@@ -502,6 +721,7 @@ export async function mountClinicAccounts(ui,params) {
     const openMember=row=>{catalog.hidden=true;usage.hidden=true;detail.replaceChildren(memberCard(row,data));detail.querySelector("h2").focus({preventScroll:true});detail.scrollIntoView({block:"start"});};
     view.append(tools,reauth(session.previewReauth),metrics,invitation,...(data.quotas.userCap&&presets?[presetPanel(data)]:[]),...(data.quotas.userCap?[catalog]:[]),usage,detail,brandForm(data.partnerId));
     render();
+    if (reopenPhone) { const phone=reopenPhone; reopenPhone=""; if (data.members.some(row=>row.role!=="customer"&&row.phone===phone)) openPerson(phone); }
     appUsage(usage,data,openMember,resendTools).catch(e=>usage.replaceChildren(el("h2","Uygulamayı kullananlar"),el("p",e.message,{className:"suite-muted"})));
     // Şifremi unuttum istekleri (SMS gidemediyse tek dokunuşla SMS/WhatsApp) — yalnız istek varsa görünür.
     const resets=el("div");usage.before(resets);

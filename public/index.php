@@ -2459,7 +2459,7 @@ try {
             }
             if($action==='invite') reply($identity->invite($actor,$scope,$body,$now,$config));
             if($action==='resend') reply($identity->resend($actor,$scope,$body,$now,$config));
-            if(in_array($action,['permissions','revoke','edit','delete','add-branch'],true)) { $identity->manage($actor,$scope,$action,$body,$now); reply(['ok'=>true]); }
+            if(in_array($action,['permissions','revoke','edit','delete','add-branch','restore','role'],true)) { $identity->manage($actor,$scope,$action,$body,$now); reply(['ok'=>true]); }
             if($action==='role-presets') reply($identity->saveRolePreset($actor,$scope,$body,$now));
             if($action==='role-presets-apply') reply(['updated'=>$identity->applyRolePreset($actor,$scope,$body,$now)]);
             if($action==='app-discount') {

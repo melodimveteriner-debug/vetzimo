@@ -246,6 +246,11 @@ final class IdentityApi
                     throw new RuntimeException('Kullanıcı hakkınız bitmiştir ('.$cap.'). Kullanılmayan üyelikleri kapatın veya Abonelik mağazası › Ek paketler bölümünden ek kullanıcı alın.',422);
                 }
             }
+            if ($role!=='customer') {
+                $other=$this->db->prepare("SELECT 1 FROM identity_membership WHERE account_id=? AND partner_id=? AND role IN ('branch','staff') AND role<>? AND branch_id=?");
+                $other->execute([$account['id'],$actor['partner_id'],$role,$branchId]);
+                if ($other->fetchColumn()) throw new RuntimeException('Bu kişi bu şubede başka bir görevle kayıtlı. Görevini Personel hesapları › kişi kartından değiştirin.',409);
+            }
             $q=$this->db->prepare('SELECT id,status FROM identity_membership WHERE account_id=? AND partner_id=? AND role=? AND branch_id=? AND customer_id=?');
             $q->execute([$account['id'],$actor['partner_id'],$role,$branchId,$customer]);
             $existing=$q->fetch();
@@ -523,7 +528,7 @@ final class IdentityApi
                 if (!preg_match('/\A.{1,160}\z/usD',$name)) throw new RuntimeException('Üyelik adını kontrol edin.',422);
                 $branch=$member['role']==='customer' ? $member['branch_id'] : ($input->branchId??null);
                 if (!is_string($branch) || !ClinicAccess::branch($this->state($actor),$branch)) throw new RuntimeException('Etkin bir şube seçin.',422);
-                $existing=$this->db->prepare("SELECT 1 FROM identity_membership WHERE partner_id=? AND account_id=? AND role=? AND branch_id=?
+                $existing=$this->db->prepare("SELECT 1 FROM identity_membership WHERE partner_id=? AND account_id=? AND ".($member['role']==='customer'?'role=?':"role IN ('branch','staff') AND ''<>?")." AND branch_id=?
                     AND customer_id=? AND id<>?");
                 $existing->execute([$actor['partner_id'],$member['account_id'],$member['role'],$branch,$member['customer_id'],$member['id']]);
                 if ($existing->fetchColumn()) throw new RuntimeException('Bu hesap seçilen şubede zaten kayıtlı.',409);
@@ -537,14 +542,63 @@ final class IdentityApi
                 if ($member['role']==='customer') throw new RuntimeException('Hasta sahibi üyeliği başka şubeye eklenemez.',422);
                 $branch=$input->branchId??null;
                 if (!is_string($branch) || !ClinicAccess::branch($this->state($actor),$branch)) throw new RuntimeException('Etkin bir şube seçin.',422);
-                $existing=$this->db->prepare("SELECT 1 FROM identity_membership WHERE partner_id=? AND account_id=? AND role=? AND branch_id=? AND customer_id=''");
-                $existing->execute([$actor['partner_id'],$member['account_id'],$member['role'],$branch]);
+                // Bir kişi bir şubede tek ekip görevinde bulunur (yönetici VE personel olarak iki kez eklenemez).
+                $existing=$this->db->prepare("SELECT 1 FROM identity_membership WHERE partner_id=? AND account_id=? AND role IN ('branch','staff') AND branch_id=? AND customer_id=''");
+                $existing->execute([$actor['partner_id'],$member['account_id'],$branch]);
                 if ($existing->fetchColumn()) throw new RuntimeException('Bu kişi seçilen şubede zaten kayıtlı.',409);
+                // Daveti henüz kabul edilmemişse yeni şube de bekler; kabul edilmiş (etkin ya da sonradan kapatılmış) ve şifreli hesap yeni şubede doğrudan etkin olur.
+                $hash=$this->db->prepare('SELECT password_hash FROM identity_account WHERE id=?'); $hash->execute([$member['account_id']]);
+                $newStatus=$member['status']!=='pending' && (string)($hash->fetchColumn() ?: '')!=='' ? 'active' : 'pending';
                 $this->db->prepare('INSERT INTO identity_membership(id,account_id,partner_id,role,branch_id,customer_id,name,modules,status) VALUES (?,?,?,?,?,?,?,?,?)')
-                    ->execute([bin2hex(random_bytes(16)),$member['account_id'],$actor['partner_id'],$member['role'],$branch,'',$member['name'],$member['modules'],$member['status']==='revoked'?'pending':$member['status']]);
+                    ->execute([bin2hex(random_bytes(16)),$member['account_id'],$actor['partner_id'],$member['role'],$branch,'',$member['name'],$member['modules'],$newStatus]);
+            } elseif ($action==='restore') {
+                // Kapatılan (şubeden çıkarılan) üyeliği geri açar: şifresi olan hesap doğrudan etkin, olmayan aktivasyon bekler.
+                if ($member['status']!=='revoked') throw new RuntimeException('Bu üyelik zaten açık.',409);
+                if ($member['role']!=='customer') {
+                    if (!ClinicAccess::branch($this->state($actor),$member['branch_id'])) throw new RuntimeException('Bu üyeliğin şubesi artık etkin değil; önce şubeyi açın veya kişiyi başka şubeye ekleyin.',422);
+                    $q=$this->db->prepare("SELECT DISTINCT account_id FROM identity_membership WHERE partner_id=? AND role IN ('branch','staff') AND status<>'revoked'");
+                    $q->execute([$actor['partner_id']]); $ids=$q->fetchAll(PDO::FETCH_COLUMN);
+                    $cap=(new Commerce($this->db))->packageActor(['partner_id'=>$actor['partner_id']])['packageLimits']['users']??null;
+                    if ($cap!==null && count($ids)>=$cap && !in_array($member['account_id'],$ids,true)) {
+                        throw new RuntimeException('Kullanıcı hakkınız bitmiştir ('.$cap.'). Kullanılmayan üyelikleri kapatın veya Abonelik mağazası › Ek paketler bölümünden ek kullanıcı alın.',422);
+                    }
+                }
+                $q=$this->db->prepare('SELECT password_hash FROM identity_account WHERE id=?'); $q->execute([$member['account_id']]);
+                $next=(string)($q->fetchColumn() ?: '')!=='' ? 'active' : 'pending';
+                try { $this->db->prepare('UPDATE identity_membership SET status=? WHERE id=?')->execute([$next,$member['id']]); }
+                catch (\PDOException $e) { if ((int)($e->errorInfo[1] ?? 0)===1062) throw new RuntimeException('Bu hasta sahibi için başka bir açık üyelik var.',409); throw $e; }
+                if ($member['role']!=='customer') { try { $this->db->prepare('DELETE FROM staff_card_cache WHERE partner_id=?')->execute([$actor['partner_id']]); } catch (\PDOException) {} }
+            } elseif ($action==='role') {
+                // Görev değişikliği: bu şubedeki üyelik Şube yöneticisi ↔ Personel olur; izinler korunur.
+                if (!in_array($member['role'],['branch','staff'],true)) throw new RuntimeException('Yalnız ekip üyeliklerinin görevi değiştirilebilir.',422);
+                $role=$input->role ?? '';
+                if (!in_array($role,['branch','staff'],true)) throw new RuntimeException('Görev geçersiz.',422);
+                if ($role!==$member['role']) {
+                    if ($role==='branch' && ((new Commerce($this->db))->packageActor(['partner_id'=>$actor['partner_id']])['packageLimits']['branches'] ?? null)===0) throw new RuntimeException('Paketinizde şube yöneticisi görevi yok.',422);
+                    $dup=$this->db->prepare("SELECT 1 FROM identity_membership WHERE partner_id=? AND account_id=? AND role IN ('branch','staff') AND branch_id=? AND customer_id='' AND id<>?");
+                    $dup->execute([$actor['partner_id'],$member['account_id'],$member['branch_id'],$member['id']]);
+                    if ($dup->fetchColumn()) throw new RuntimeException('Bu kişinin bu şubede bu görevde başka bir üyeliği var.',409);
+                    $modules=$member['modules'];
+                    // Eski şube yöneticisi kayıtlarında boş izin = tam yetki idi; personele dönüşte aynı yetkiler açıkça yazılır.
+                    if ($member['role']==='branch' && trim($modules)==='{}') {
+                        $all=[]; foreach (ClinicAccess::MODULES as $key=>$_) $all[$key]=$key==='esmm'?'none':'write';
+                        $modules=self::grants('staff',(object)$all);
+                    }
+                    $this->db->prepare('UPDATE identity_membership SET role=?,modules=? WHERE id=?')->execute([$role,$modules,$member['id']]);
+                    try { $this->db->prepare('DELETE FROM staff_card_cache WHERE partner_id=?')->execute([$actor['partner_id']]); } catch (\PDOException) {}
+                }
             } else {
-                $this->db->prepare('UPDATE identity_membership SET modules=? WHERE id=?')->execute([
-                    self::grants($member['role'],is_object($input->modules??null)?$input->modules:(object)[]),$member['id']]);
+                $grants=self::grants($member['role'],is_object($input->modules??null)?$input->modules:(object)[]);
+                $this->db->prepare('UPDATE identity_membership SET modules=? WHERE id=?')->execute([$grants,$member['id']]);
+                // İsteğe bağlı: aynı kişinin diğer şubelerindeki ekip üyeliklerine de aynı izinler yazılır, oturumları kapanır.
+                if (($input->allBranches ?? false)===true && $member['role']!=='customer') {
+                    $q=$this->db->prepare("SELECT id FROM identity_membership WHERE partner_id=? AND account_id=? AND role IN ('branch','staff') AND id<>? FOR UPDATE");
+                    $q->execute([$actor['partner_id'],$member['account_id'],$member['id']]);
+                    foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $other) {
+                        $this->db->prepare('UPDATE identity_membership SET modules=? WHERE id=?')->execute([$grants,$other]);
+                        $this->db->prepare('DELETE FROM identity_session WHERE membership_id=?')->execute([$other]);
+                    }
+                }
             }
             $this->audit($actor,'membership.'.$action);
             $this->db->commit();

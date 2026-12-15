@@ -116,7 +116,7 @@ $root=dirname(__DIR__);
 $app=file_get_contents($root.'/public/app.js');
 ok(str_contains($app,'u==="İşletme bilgileri"?vzLogoField():""') && str_contains($app,'action:"logo"') && str_contains($app,'function vzLogoShrink('),'Ayarlar › İşletme bilgileri logo alanı yok');
 ok(str_contains(file_get_contents($root.'/public/index.php'),"\$legalAction==='logo'"),'Logo ucu yok');
-ok(str_contains(file_get_contents($root.'/public/clinic-tools-ui.js'),'^\/yasal\/[a-z0-9]{6,40}\/logo\?v=\d+$') && str_contains(file_get_contents($root.'/public/clinic-suite-ui.js'),'clinic-tools-ui.js?v=3') && str_contains($app,'clinic-suite-ui.js?v=r95'),'Çıktı önizlemesi logoyu kabul etmiyor veya sürüm yenilenmedi');
+ok(str_contains(file_get_contents($root.'/public/clinic-tools-ui.js'),'^\/yasal\/[a-z0-9]{6,40}\/logo\?v=\d+$') && str_contains(file_get_contents($root.'/public/clinic-suite-ui.js'),'clinic-tools-ui.js?v=3') && preg_match('~clinic-suite-ui\.js\?v=r(\d+)~',$app,$sv) && (int)$sv[1]>=95,'Çıktı önizlemesi logoyu kabul etmiyor veya sürüm yenilenmedi');
 ok(str_contains(file_get_contents($root.'/public/permit-sign.css'),'.pm-logo{'),'Logo stili yok');
 foreach (['src/ClientPermit.php','src/ClinicConsent.php','src/OwnerPayment.php','public/index.php'] as $f) ok(!str_contains(file_get_contents($root.'/'.$f),'permit-sign.css?v=4'),'Eski stil sürümü kaldı: '.$f);
 foreach (['en','de','es','fr','it','nl','pt','id','ru','zh','ja','ko','fa'] as $lang) {
