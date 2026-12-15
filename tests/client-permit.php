@@ -27,8 +27,11 @@ $open=$permits->open($token,$now);
 ok(str_contains($open['doc']['notice'],'Pati Veteriner Kliniği') && str_contains($open['doc']['notice'],'Odunpazarı') && !preg_match('/\{(klinik|adres|telefon|eposta)\}/',$open['doc']['notice']),'Aydınlatma metni klinik bilgisiyle doldurulmadı');
 ok(count($open['doc']['platform'])===4 && count($open['doc']['choices'])===4,'Platform metinleri veya izin seçenekleri eksik');
 $html=ClientPermit::html($open['doc'],$open['hash'],'sign');
-// Hasta sahibi yalnız imzalar ve onaylar: dört iletişim izni ve okudum kutusu işaretli gelir (istemeyen kaldırır), ad soyad hazır yazılı.
-ok(preg_match_all('/<input type="checkbox" name="(sms|whatsapp|email|marketing)" checked>/',$html)===4 && str_contains($html,'name="read" required checked') && str_contains($html,'Onaylamıyorum'),'İzinler önceden işaretli gelmiyor');
+// Hasta sahibi yalnız imzalar ve tek düğmeye basar: önceden işaretli kutu yok (İYS/KVKK), izinler açıkça listelenir,
+// istemeyen yalnız "istemiyorum" kutusunu işaretler; ad soyad müşteri kaydından hazır yazılı gelir.
+ok(!str_contains($html,' checked') && !str_contains($html,'name="read"'),'Formda önceden işaretli kutu veya ayrı okudum kutusu var');
+ok(preg_match_all('/<input type="checkbox" name="no_(sms|whatsapp|email|marketing)">/',$html)===4 && substr_count($html,'<ul class="pm-perms"><li>')===1 && str_contains($html,'Bazı izinleri vermek istemiyorum'),'İzin listesi veya istemiyorum seçenekleri eksik');
+ok(str_contains($html,'>Okudum, onaylıyorum ve imzalıyorum</button>') && str_contains($html,'Onaylamıyorum') && str_contains($html,'permit-sign.js?v=5'),'Tek onay düğmesi yok');
 ok(str_contains($html,'name="signerName" autocomplete="name" maxlength="120" required value="'.htmlspecialchars((string)$open['doc']['client'],ENT_QUOTES).'"') && trim((string)$open['doc']['client'])!=='','Ad soyad otomatik dolmuyor');
 $bad=[(object)['decision'=>'sign','signerName'=>'Ayşe Yılmaz','read'=>false,'signature'=>$sign(),'hash'=>$open['hash']],
   (object)['decision'=>'sign','signerName'=>'Ayşe Yılmaz','read'=>true,'signature'=>'data:image/png;base64,AAAA','hash'=>$open['hash']],

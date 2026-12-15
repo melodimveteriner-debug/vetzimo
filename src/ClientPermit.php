@@ -582,19 +582,22 @@ TXT;
         foreach ($doc['platform'] ?? [] as $p) {
             $platform .= '<li><a href="'.$e($p['url']).'" target="_blank" rel="noopener">'.$e($p['title']).'</a> <small>Sürüm '.(int)$p['version'].' · '.$e(SiteLegal::longDate($p['date'])).'</small></li>';
         }
-        $choices = '';
+        $choices = ''; $optOut = '';
         $given = $record['choices'] ?? [];
         foreach ($doc['choices'] as $key => $label) {
-            $choices .= $mode === 'sign'
-                ? '<label class="pm-choice"><input type="checkbox" name="'.$e($key).'" checked><span>'.$e($label).'</span></label>'
-                : '<li>'.(!empty($given[$key]) ? '☑ <b>Onay verildi</b>' : '☐ Onay verilmedi').' — '.$e($label).'</li>';
+            if ($mode === 'sign') {
+                // Kutu işaretletmek yok: izinler açıkça listelenir, tek düğmeyle (okudum, onaylıyorum ve imzalıyorum) verilir.
+                // İstemeyen "Bazı izinleri vermek istemiyorum" bölümünden yalnız istemediğini işaretler (önceden işaretli kutu yoktur).
+                $choices .= '<li>'.$e($label).'</li>';
+                $optOut .= '<label class="pm-choice"><input type="checkbox" name="no_'.$e($key).'"><span>'.$e($label).' <b>istemiyorum</b></span></label>';
+            } else $choices .= '<li>'.(!empty($given[$key]) ? '☑ <b>Onay verildi</b>' : '☐ Onay verilmedi').' — '.$e($label).'</li>';
         }
         $onboard = $mode === 'sign' && !empty($doc['onboard']);
         $legal = !empty($doc['legalUrl']) ? '<p class="pm-legal"><a href="'.$e($doc['legalUrl']).'" target="_blank" rel="noopener">Kliniğin tüm yasal metinleri (KVKK, açık rıza, gizlilik, çerez, kullanım koşulları) ↗</a></p>' : '';
         $logo = (string)($doc['logo'] ?? '');
         $brand = preg_match('~\A/yasal/[a-z0-9]{6,40}/logo\?v=\d+\z~', $logo) ? '<img class="pm-logo" src="'.$e($logo).'" alt="'.$e($doc['clinic']['klinik'].' logosu').'">' : '';
         $head = '<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">'
-            .'<title>'.$e($onboard ? $doc['clinic']['klinik'].' · Hoş geldiniz' : $doc['title']).'</title><link rel="stylesheet" href="/permit-sign.css?v=5"></head><body><main class="pm">'
+            .'<title>'.$e($onboard ? $doc['clinic']['klinik'].' · Hoş geldiniz' : $doc['title']).'</title><link rel="stylesheet" href="/permit-sign.css?v=6"></head><body><main class="pm">'
             .'<div id="pmFlow"><header class="pm-head">'.$brand.'<span class="pm-badge">'.$e($doc['clinic']['klinik']).'</span><h1>'.$e($onboard ? 'Hoş geldiniz! Önce kısa bir onay' : $doc['title']).'</h1>'
             .($onboard
                 ? '<p>Sayın <b>'.$e($doc['client'] ?: 'Müşterimiz').'</b>, <b>'.$e($doc['clinic']['klinik']).'</b> ailesine hoş geldiniz. Hasta sahibi hesabınızı açmadan önce kişisel verilerinizin işlenmesine ilişkin bilgilendirmeyi okuyup onayınızı imzanızla vermeniz gerekir. Onayladıktan sonra aynı sayfada şifrenizi oluşturacaksınız.</p>'
@@ -604,17 +607,18 @@ TXT;
             .($platform !== '' ? '<section class="pm-card"><h2>2. Dijital hizmet metinleri</h2><p>Klinik kayıtları ve hasta sahibi portalı Vetzimo.com altyapısında sunulur. İlgili metinler:</p><ul class="pm-links">'.$platform.'</ul></section>' : '');
         if ($mode === 'sign') {
             $body .= '<form class="pm-card pm-form" id="pmForm" data-hash="'.$e($hash).'"'.($onboard ? ' data-onboard="1"' : '').' novalidate>'
-                .'<label class="pm-choice pm-read"><input type="checkbox" name="read" required checked><span>Yukarıdaki aydınlatma metnini ve dijital hizmet metinlerini okudum, anladım.</span></label>'
-                .'<h2>3. İletişim izinleri <small>(hepsi işaretli gelir, her biri ayrı)</small></h2><p class="pm-muted">İstemediğiniz iznin işaretini kaldırmanız yeterli. İzin vermeseniz de klinik hizmeti almaya devam edersiniz; izinlerinizi istediğiniz zaman geri alabilirsiniz.</p>'.$choices
+                .'<h2>3. İletişim izinleri</h2><p>Aşağıdaki düğmeyle onayladığınızda şu izinleri vermiş olursunuz:</p><ul class="pm-perms">'.$choices.'</ul>'
+                .'<details class="pm-optout"><summary>Bazı izinleri vermek istemiyorum</summary><p class="pm-muted">Yalnız istemediğiniz izni işaretleyin; işaretlediğiniz izin verilmez. İzin vermeseniz de klinik hizmeti almaya devam edersiniz ve izinlerinizi istediğiniz zaman geri alabilirsiniz.</p>'.$optOut.'</details>'
                 .'<h2>4. Beyan ve imza</h2><p class="pm-decl">'.$e($doc['declaration']).'</p>'
                 .'<label class="pm-field">Adınız ve soyadınız<input name="signerName" autocomplete="name" maxlength="120" required value="'.$e(mb_substr(trim((string)($doc['client'] ?? '')), 0, 120)).'"></label>'
                 .'<div class="pm-sign"><canvas id="pmPad" width="900" height="300" aria-label="İmza alanı"></canvas><button type="button" id="pmClear" class="pm-link">İmzayı temizle</button><span class="pm-hint">Parmağınızla veya kalemle imzanızı atın</span></div>'
                 .'<p class="pm-error" id="pmError" role="alert"></p>'
-                .'<div class="pm-actions"><button type="submit" class="pm-primary">'.($onboard ? 'Okudum, onaylıyorum ve imzalıyorum' : 'Onaylıyorum ve imzalıyorum').'</button><button type="button" id="pmDecline" class="pm-secondary">'.'Onaylamıyorum'.'</button></div>'
+                .'<div class="pm-actions"><button type="submit" class="pm-primary">Okudum, onaylıyorum ve imzalıyorum</button><button type="button" id="pmDecline" class="pm-secondary">'.'Onaylamıyorum'.'</button></div>'
+                .'<p class="pm-muted pm-confirm">“Okudum, onaylıyorum ve imzalıyorum” düğmesine basarak 1. ve 2. bölümdeki metinleri okuduğunuzu, 3. bölümde listelenen iletişim izinlerini (istemiyorum olarak işaretledikleriniz hariç) verdiğinizi ve imzanın size ait olduğunu beyan edersiniz.</p>'
                 .'<p class="pm-muted">Belge kimliği: <code>'.$e(substr($hash, 0, 16)).'</code> · İmzaladığınızda tarih, saat ve cihaz bilgisi kayıt altına alınır.</p></form>'
                 .'<section class="pm-card pm-done" id="pmDone" hidden><h2>Teşekkürler</h2><p id="pmDoneText"></p></section></div>'
                 .self::moods($e)
-                .'<script src="/permit-sign.js?v=4" type="module"></script>';
+                .'<script src="/permit-sign.js?v=5" type="module"></script>';
         } else {
             $body .= '<section class="pm-card"><h2>3. İletişim izinleri</h2><ul class="pm-given">'.$choices.'</ul></section>'
                 .'<section class="pm-card"><h2>4. Beyan ve imza</h2><p class="pm-decl">'.$e($doc['declaration']).'</p>'
@@ -624,7 +628,7 @@ TXT;
                 .'<dt>Gönderim</dt><dd>'.$e(['sms' => 'SMS bağlantısı', 'whatsapp' => 'WhatsApp bağlantısı', 'link' => 'Bağlantı', 'clinic' => 'Klinikte imza'][$record['method']] ?? $record['method']).' · '.$e($record['phone']).'</dd>'
                 .self::deviceRows($record, $e).'<dt>Belge özeti (SHA-256)</dt><dd><code>'.$e($hash).'</code></dd>'
                 .'<dt>Oluşturan</dt><dd>'.$e($record['createdBy']).' · '.$e(self::tsi($record['createdAt'], 'd.m.Y H:i')).'</dd></dl></section>'
-                .'<p class="pm-print"><button type="button" data-print>Yazdır / PDF</button></p><script src="/permit-sign.js?v=4" type="module"></script>';
+                .'<p class="pm-print"><button type="button" data-print>Yazdır / PDF</button></p><script src="/permit-sign.js?v=5" type="module"></script>';
         }
         return $head.$body.'</main></body></html>';
     }

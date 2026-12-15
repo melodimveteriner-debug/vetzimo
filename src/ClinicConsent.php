@@ -420,7 +420,7 @@ final class ClinicConsent
     {
         $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
         return '<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">'
-            . '<title>' . $e($doc['title']) . '</title><link rel="stylesheet" href="/permit-sign.css?v=5"></head><body><main class="pm">'
+            . '<title>' . $e($doc['title']) . '</title><link rel="stylesheet" href="/permit-sign.css?v=6"></head><body><main class="pm">'
             . self::letterheadHtml($doc['letterhead'] ?? [], $doc['clinic'])
             . '<div id="pmFlow"><header class="pm-head"><h1>' . $e($doc['title']) . '</h1>'
             . '<p>Formu okuyup onaylıyorsanız adınızı yazın ve imza alanına imzanızı atın.</p></header>'
@@ -435,7 +435,7 @@ final class ClinicConsent
             . '<section class="pm-card pm-done" id="pmDone" hidden><h2>Teşekkürler</h2><p id="pmDoneText"></p></section></div>'
             . ClientPermit::moods($e)
             . self::branchesHtml($doc['letterhead'] ?? [])
-            . '<script src="/permit-sign.js?v=4" type="module"></script></main></body></html>';
+            . '<script src="/permit-sign.js?v=5" type="module"></script></main></body></html>';
     }
 
     /** Hesapsız imza sayfasının antedi: logo, klinik adı, adres ve telefon. */

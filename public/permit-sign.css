@@ -69,3 +69,10 @@ code{font-size:.82rem}
 @keyframes pm-heart{0%{opacity:0;transform:translateY(0) scale(.6)}15%{opacity:.95}100%{opacity:0;transform:translateY(-320px) scale(1.2)}}
 @keyframes pm-rain{to{background-position:-28px 104px}}
 @media (prefers-reduced-motion:reduce){.pm-mood,.pm-happy .pm-photo img,.pm-hearts i,.pm-rain{animation:none}.pm-hearts{display:none}}
+.pm-perms{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.pm-perms li{position:relative;padding:10px 14px 10px 42px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--accent) 5%,var(--paper))}
+.pm-perms li::before{content:"✓";position:absolute;left:14px;top:50%;transform:translateY(-50%);font-weight:800;color:var(--accent)}
+.pm-optout{border:1px dashed var(--line);border-radius:12px;padding:10px 14px}
+.pm-optout summary{cursor:pointer;font-weight:600;color:var(--muted)}
+.pm-optout[open]{display:grid;gap:10px}
+.pm-confirm{margin-top:4px}

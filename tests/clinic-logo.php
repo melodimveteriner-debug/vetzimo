@@ -76,7 +76,7 @@ $open=$permits->open($token,$now);
 $stored=(string)$db->query('SELECT doc_hash FROM clinic_client_permit LIMIT 1')->fetchColumn();
 ok(($open['doc']['logo'] ?? null)===$head['logo'] && $open['hash']===$stored,'Onay formuna logo gelmedi veya özet değişti');
 $html=ClientPermit::html($open['doc'],$open['hash'],'sign');
-ok(str_contains($html,'<img class="pm-logo" src="'.htmlspecialchars($head['logo'],ENT_QUOTES).'"') && str_contains($html,'permit-sign.css?v=5'),'Onay sayfasında logo görünmüyor');
+ok(str_contains($html,'<img class="pm-logo" src="'.htmlspecialchars($head['logo'],ENT_QUOTES).'"') && str_contains($html,'permit-sign.css?v=6'),'Onay sayfasında logo görünmüyor');
 ok(!str_contains((string)$db->query('SELECT doc FROM clinic_client_permit LIMIT 1')->fetchColumn(),'/logo?v='),'Logo imzalı belge içeriğine kaydedildi');
 $evil=$open['doc']; $evil['logo']='javascript:alert(1)';
 ok(!str_contains(ClientPermit::html($evil,$open['hash'],'sign'),'pm-logo'),'Güvenilmeyen logo adresi sayfaya basıldı');

@@ -33,10 +33,11 @@ if (form) {
     if (name.length < 3) { error.textContent = "Adınızı ve soyadınızı yazın."; form.elements.signerName.focus(); return; }
     const body = {decision, signerName: name, hash: form.dataset.hash, device: signDevice};
     if (decision === "sign") {
-      if (!form.elements.read.checked) { error.textContent = form.dataset.kind === "consent" ? "Formu okuduğunuzu işaretleyin." : "Aydınlatma metnini okuduğunuzu işaretleyin."; return; }
+      if (form.elements.read && !form.elements.read.checked) { error.textContent = form.dataset.kind === "consent" ? "Formu okuduğunuzu işaretleyin." : "Aydınlatma metnini okuduğunuzu işaretleyin."; return; }
       if (strokes < 8) { error.textContent = "Lütfen imza alanına imzanızı atın."; return; }
       body.read = true; body.signature = signature();
-      body.choices = Object.fromEntries(["sms", "whatsapp", "email", "marketing"].map(k => [k, !!form.elements[k]?.checked]));
+      // İzin onayı: tek düğme listedeki izinleri verir; "istemiyorum" işaretlenen izin verilmez (eski kutulu formlar da çalışır).
+      body.choices = Object.fromEntries(["sms", "whatsapp", "email", "marketing"].map(k => [k, form.elements["no_" + k] ? !form.elements["no_" + k].checked : !!form.elements[k]?.checked]));
     }
     form.querySelectorAll("button").forEach(b => b.disabled = true);
     try {
