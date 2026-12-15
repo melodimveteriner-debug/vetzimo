@@ -5,9 +5,12 @@ declare(strict_types=1);
 //   ve iptal edilmiş talimatlar olduğu gibi kalır; exitus kaydına yeni bekleyen talimat eklenemez;
 // - Taburcu / İptal kuralı değişmedi (bekleyen talimat varken kapatılamaz);
 // - aynı işlem 8 süreçte aynı anda çalıştırıldığında sonuç her süreçte birebir aynıdır (paylaşılan durum yok);
+// - exitus hastayı otomatik vefat (pasif) yapar → sunucu tüm otomatik bildirimleri durdurur; randevu/takip iptali yalnız o alana
+//   yazma izni varsa yapılır (yatış kaydı asla reddedilmez); taziye mesajı otomatik GİTMEZ, kart kapandıktan sonra yalnız önerilir;
 // - ön yüz: durum listesi, çıkış (ölüm) saati zorunluluğu, aktif yatış listelerinden düşme, kapanmış sayılma, 3 sn ortada
 //   destek mesajı (yalnız durum ilk kez exitus olduğunda), sürüm etiketleri ve 13 dil.
 use VetNet\Cpanel\StayCarePlan;
+use VetNet\Cpanel\PatientIdentity;
 require __DIR__.'/bootstrap.php';
 function ok(bool $v,string $m): void { if(!$v) throw new RuntimeException($m); }
 $actor=['name'=>'Test Hekim','partner_id'=>'p','role'=>'dealer'];
@@ -51,16 +54,22 @@ $app=file_get_contents($root.'/public/app.js'); $model=file_get_contents($root.'
 ok(str_contains($app,'values:["Planlandı","Yatışta","Taburcu","Exitus (Ex)","İptal"]') && str_contains($model,'values:["Planlandı","Yatışta","Taburcu","Exitus (Ex)","İptal"]'),'durum listesinde Exitus yok');
 ok(str_contains($app,'a.status==="Exitus (Ex)"&&!a.end') && str_contains($model,'row.status === "Exitus (Ex)" && !row.end'),'exitus için ölüm saati zorunlu değil');
 ok(substr_count($app,'t==="stays"&&s.status==="Exitus (Ex)"&&a?.status!=="Exitus (Ex)"&&vzExitusNote(s)')===1 && substr_count($app,'function vzExitusNote(')===1,'kaydetmede destek mesajı yok veya mükerrer');
-ok(str_contains($app,'setTimeout(()=>{n.classList.add("out");setTimeout(()=>n.remove(),460)},3000)') && str_contains($app,'place-items:center'),'mesaj ortada 3 sn değil');
+ok(str_contains($app,'setTimeout(()=>{n.classList.add("out");setTimeout(()=>{n.remove();vzExitusAfter(st)},460)},3000)') && str_contains($app,'place-items:center'),'mesaj ortada 3 sn değil');
 ok(str_contains($app,'s.status!=="Exitus (Ex)"&&s.status!=="İptal"') && str_contains($app,'st.status==="Exitus (Ex)"||!st.start'),'exitus aktif yatış listelerinden düşmüyor');
 ok(str_contains(file_get_contents($root.'/public/stay-care.js'),'["Taburcu", "Exitus (Ex)", "İptal"]') && str_contains(file_get_contents($root.'/public/patient-records.js'),'"Exitus (Ex)"'),'exitus kapanmış sayılmıyor');
 ok(str_contains($app,'e==="Exitus (Ex)"?"exitus"') && str_contains(file_get_contents($root.'/public/style.css'),'.badge.exitus{') && str_contains(file_get_contents($root.'/public/style.css'),'html[data-theme=dark] .badge.exitus{'),'exitus durum etiketi yok');
 ok(str_contains($app,'W("patients",st.patient)?.name)||st.strayName') && !preg_match('~vzExitus[^\n]{0,400}\bpn\(~',$app),'kartta hasta adı yolu yanlış');
 ok(str_contains($app,'stay-care.js?v=r70') && str_contains($app,'patient-records.js?v=5'),'modül sürüm etiketi güncellenmedi');
+ok(PatientIdentity::inactive((object)['deceased'=>'Evet','status'=>'Pasif']) && !PatientIdentity::inactive((object)['status'=>'Aktif']),'vefat hasta bildirim dışı değil');
+ok(substr_count($app,'function vzExitusState(')===1 && substr_count($app,'t==="stays"?vzExitusState(vzStrayState(s,a),s,a):')===1,'exitus hastayı vefat yapmıyor');
+ok(str_contains($app,'deceased:"Evet",status:"Pasif",deathDate:d') && str_contains($app,'d>n&&(d=n)') && str_contains($app,'pt.deceased==="Evet"||pt.mergedInto')&&str_contains($app,'catch(e){console.warn("exitus",e);globalThis.vzExitusPt=null;return state}'),'vefat işaretleme kuralı eksik');
+ok(str_contains($app,'H("appointments")&&ne(S,Fe("appointments"),!0)') && str_contains($app,'if(vzCa)for(let r of s.appointments)') && str_contains($app,'if(vzCf)for(let r of s.followups)'),'randevu/takip iptali izin denetimsiz');
+ok(str_contains($app,'globalThis.vzExitusHold?globalThis.vzExitusPt=a.id:setTimeout(()=>vzCondolence(a.id),1200)') && str_contains($app,'id&&id===st?.patient&&typeof vzCondolence=="function"&&vzCondolence(id)'),'taziye önerisi kart sonrasına ertelenmiyor');
+preg_match('~function vzCondolence\(id\)\{.*?\n~s',$app,$cm); ok(!empty($cm[0]) && !preg_match('~vzCondolence\(id\)\{[^\n]{0,200}Ye\(~',$cm[0]),'taziye otomatik gönderiliyor');
 preg_match('~var vzExitusMsgs=(\[.*?\]);~u',$app,$m); $msgs=json_decode($m[1]??'[]',true);
 ok(count($msgs)>=5,'destek mesajları eksik');
 foreach (['en','de','es','fr','it','nl','pt','id','ru','zh','ja','ko','fa'] as $lang) {
   $d=json_decode((string)file_get_contents($root.'/public/ui-copy/'.$lang.'.json'),true);
-  foreach (array_merge($msgs,['Exitus (Ex)','Exitus letalis: hastanın yaşamını yitirmesi','Exitus kaydı için ölüm tarihi ve saatini çıkış alanına girin.']) as $k) ok(isset($d[$k]) && $d[$k]!=='','çeviri eksik '.$lang.': '.$k);
+  foreach (array_merge($msgs,['Exitus (Ex)','Exitus letalis: hastanın yaşamını yitirmesi','Exitus kaydı için ölüm tarihi ve saatini çıkış alanına girin.','Yatış sırasında exitus (Ex)']) as $k) ok(isset($d[$k]) && $d[$k]!=='','çeviri eksik '.$lang.': '.$k);
 }
 echo "Exitus: tamam\n";
