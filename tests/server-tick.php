@@ -83,7 +83,7 @@ $code=$gw->pair($actor,$t3)['code']; $gw->agentPair($code,'Redmi','1.6.0','Termu
 $gw->saveSettings($actor,(object)(['sms'=>true,'smsVia'=>'phone','smsPerDay'=>5000,'smsInterval'=>60,'smsAscii'=>false]+$open),$t3);
 ok($gw->smsVia($partner)==='','Telefon hattı seçimi geçerli değil');
 $d2=$work->read($cookies,$t3); $s2=$d2['state'];
-$s2->appointments[]=(object)['id'=>'a2','branch'=>'merkez','patient'=>'p1','client'=>'v0','date'=>$appt->format('Y-m-d'),'time'=>$appt->modify('+1 hour')->format('H:i'),'status'=>'Planlandı','service'=>'Kontrol'];
+$s2->appointments[]=(object)['id'=>'a2','branch'=>'merkez','patient'=>'p1','client'=>'v0','date'=>$appt->modify('+1 hour')->format('Y-m-d'),'time'=>$appt->modify('+1 hour')->format('H:i'),'status'=>'Planlandı','service'=>'Kontrol'];
 $api->save($cookies,$actor['membership_id'],$t3,(object)['revision'=>$d2['revision'],'state'=>$s2]);
 $netBefore=$count("via='netgsm' AND status='sent'");
 $tick->tick($t3+100,false);
