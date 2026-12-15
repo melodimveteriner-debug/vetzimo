@@ -11,6 +11,7 @@ care-team
 cash-boxes
 center
 center-slots
+ciro-collected
 client-permit
 clinic-alerts
 clinic-guide
@@ -93,8 +94,8 @@ server-errors
 settings-ids
 site-contact
 sms-provider
-sms-report
 sms-pump
+sms-report
 sms-switch-queue
 staff-booking
 staff-booking-branches

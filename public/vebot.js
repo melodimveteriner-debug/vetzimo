@@ -107,14 +107,22 @@ export function createEngine(ctx) {
   const answer = (text, parts = {}) => ({text, ...parts});
   const denied = label => answer(fill("{0} bölümünü görme yetkiniz yok.", label));
 
+  // Ciro tahsilat esasıdır: satışın parası alındığı gün sayılır (ilk tahsilat + sonradan yapılan tahsilat; borç silme/indirim hariç).
+  // Hiç ödenmeyen satış ciroya girmez, "Tahsil edilmedi" satırında görünür.
   function sales(text) {
     if (!can("sales")) return denied("Satış ve Tahsilat");
-    const p = period(text, "today"), list = rows("sales").filter(row => active(row) && inRange(row, p.range));
-    const total = list.reduce((sum, row) => sum + saleAmount(row), 0);
-    const prev = rows("sales").filter(row => active(row) && inRange(row, previousRange(p.range))).reduce((sum, row) => sum + saleAmount(row), 0);
+    const p = period(text, "today"), all = rows("sales"), cancelled = new Set(all.filter(row => !active(row)).map(row => String(row.id)));
+    const cols = rows("collections").filter(row => row.method !== "Borç silme" && row.method !== "İndirim" && !cancelled.has(String(row.sale || "")));
+    const bySale = new Map(); for (const c of cols) if (c.sale) bySale.set(String(c.sale), (bySale.get(String(c.sale)) || 0) + cents(c.amount));
+    const collected = range => all.filter(row => active(row) && inRange(row, range)).reduce((sum, row) => sum + Math.max(0, cents(row.paid)), 0)
+      + cols.filter(row => inRange(row, range)).reduce((sum, row) => sum + cents(row.amount), 0);
+    const list = all.filter(row => active(row) && inRange(row, p.range));
+    const total = collected(p.range), prev = collected(previousRange(p.range));
+    const invoiced = list.reduce((sum, row) => sum + saleAmount(row), 0);
+    const open = list.reduce((sum, row) => sum + Math.max(0, saleAmount(row) - cents(row.paid) - (bySale.get(String(row.id)) || 0)), 0);
     const change = prev ? Math.round((total - prev) * 100 / prev) : null;
-    return answer(fill("Toplam satış (ciro) · {0}", p.label), {
-      stats:[[fill("{0} satış", count(list.length)), money(total)], ["Önceki dönem", money(prev)], ...(change === null ? [] : [["Değişim", (change > 0 ? "+" : "") + change + "%"]])],
+    return answer(fill("Ciro (tahsil edilen) · {0}", p.label), {
+      stats:[["Ciro", money(total)], [fill("{0} satış", count(list.length)) + " · " + "Satış tutarı", money(invoiced)], ["Tahsil edilmedi", money(open)], ["Önceki dönem", money(prev)], ...(change === null ? [] : [["Değişim", (change > 0 ? "+" : "") + change + "%"]])],
       links:[["Satışları aç", "#sales"]],
     });
   }

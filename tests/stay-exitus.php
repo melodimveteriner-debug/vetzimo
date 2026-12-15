@@ -7,7 +7,7 @@ declare(strict_types=1);
 // - aynı işlem 8 süreçte aynı anda çalıştırıldığında sonuç her süreçte birebir aynıdır (paylaşılan durum yok);
 // - exitus hastayı otomatik vefat (pasif) yapar → sunucu tüm otomatik bildirimleri durdurur; randevu/takip iptali yalnız o alana
 //   yazma izni varsa yapılır (yatış kaydı asla reddedilmez); taziye mesajı otomatik GİTMEZ, kart kapandıktan sonra yalnız önerilir;
-// - ön yüz: durum listesi, çıkış (ölüm) saati zorunluluğu, aktif yatış listelerinden düşme, kapanmış sayılma, 3 sn ortada
+// - ön yüz: durum listesi, çıkış (ölüm) saati zorunluluğu, aktif yatış listelerinden düşme, kapanmış sayılma, 6 sn ortada (X ile kapatılabilir)
 //   destek mesajı (yalnız durum ilk kez exitus olduğunda), sürüm etiketleri ve 13 dil.
 use VetNet\Cpanel\StayCarePlan;
 use VetNet\Cpanel\PatientIdentity;
@@ -54,7 +54,8 @@ $app=file_get_contents($root.'/public/app.js'); $model=file_get_contents($root.'
 ok(str_contains($app,'values:["Planlandı","Yatışta","Taburcu","Exitus (Ex)","İptal"]') && str_contains($model,'values:["Planlandı","Yatışta","Taburcu","Exitus (Ex)","İptal"]'),'durum listesinde Exitus yok');
 ok(str_contains($app,'a.status==="Exitus (Ex)"&&!a.end') && str_contains($model,'row.status === "Exitus (Ex)" && !row.end'),'exitus için ölüm saati zorunlu değil');
 ok(substr_count($app,'t==="stays"&&s.status==="Exitus (Ex)"&&a?.status!=="Exitus (Ex)"&&vzExitusNote(s)')===1 && substr_count($app,'function vzExitusNote(')===1,'kaydetmede destek mesajı yok veya mükerrer');
-ok(str_contains($app,'setTimeout(()=>{n.classList.add("out");setTimeout(()=>{n.remove();vzExitusAfter(st)},460)},3000)') && str_contains($app,'place-items:center'),'mesaj ortada 3 sn değil');
+ok(str_contains($app,'n.classList.add("out");setTimeout(()=>{n.remove();vzExitusAfter(st)},460)},tm=setTimeout(close,6000)') && str_contains($app,'place-items:center'),'mesaj ortada 6 sn değil');
+ok(str_contains($app,'<button type="button" class="vz-exitus-x">×</button>') && str_contains($app,'c.querySelector(".vz-exitus-x").addEventListener("click",close)') && str_contains($app,'e.key==="Escape"&&close()') && str_contains($app,'if(done)return;done=1;clearTimeout(tm)') && str_contains($app,'.vz-exitus-card{position:relative;pointer-events:auto}'),'X kapatma düğmesi yok, tıklanamıyor veya kapanış iki kez çalışabilir');
 ok(str_contains($app,'s.status!=="Exitus (Ex)"&&s.status!=="İptal"') && str_contains($app,'st.status==="Exitus (Ex)"||!st.start'),'exitus aktif yatış listelerinden düşmüyor');
 ok(str_contains(file_get_contents($root.'/public/stay-care.js'),'["Taburcu", "Exitus (Ex)", "İptal"]') && str_contains(file_get_contents($root.'/public/patient-records.js'),'"Exitus (Ex)"'),'exitus kapanmış sayılmıyor');
 ok(str_contains($app,'e==="Exitus (Ex)"?"exitus"') && str_contains(file_get_contents($root.'/public/style.css'),'.badge.exitus{') && str_contains(file_get_contents($root.'/public/style.css'),'html[data-theme=dark] .badge.exitus{'),'exitus durum etiketi yok');
