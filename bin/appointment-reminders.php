@@ -26,8 +26,9 @@ try {
     };
     // VetZimo SMS (Netgsm) ve merkez WhatsApp Business kuyruğu: pencereye giren hatırlatma/toplu mesajlar ve iletim raporları.
     VetNet\Cpanel\SmsProvider::configure($config);
-    $sms = static function () use ($db): void {
-        try { $p = new VetNet\Cpanel\SmsProvider($db); $p->heal(time()); $p->dispatch(time(), 300); $p->reports(time()); }
+    // Binlerce bayide kuyruk tek turda bitmeyebilir: her tur süre sınırlıdır (öncelik sırası 0 → 1 → 2 korunur), kalanı sonraki dakika.
+    $sms = static function (float $seconds = 25) use ($db): void {
+        try { $p = new VetNet\Cpanel\SmsProvider($db); $p->heal(time()); $p->dispatch(time(), 3000, $seconds); $p->reports(time()); }
         catch (Throwable $e) { fwrite(STDERR, 'VetZimo SMS kuyruğu gönderilemedi ('.get_class($e).').'.PHP_EOL); }
     };
     // KVKK onay kampanyası: SMS'i VetZimo'dan giden klinikte telefon eşitlemesi gelmez; açık kampanyalar burada ilerler.
@@ -39,7 +40,7 @@ try {
     if ($connections === [] && $pregnant === 0 && (new VetNet\Cpanel\PhoneGateway($db))->routesAll() === []) { $daily(); exit(0); }
     $stats = (new AppointmentReminders($db))->run($connections, time(), new VetNet\Cpanel\Notifications($db,$config['encryptionKey'] ?? ''));
     (new VetNet\Cpanel\BulkClinicMessages($db,$config))->deliver();
-    $sms();
+    $sms(40);
     $daily();
     if ($stats['accepted'] || $stats['rejected'] || $stats['unknown']) {
         fwrite(STDOUT, json_encode($stats, JSON_THROW_ON_ERROR) . PHP_EOL);

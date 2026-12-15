@@ -44,7 +44,7 @@ final class CronGuard
         $hour = (int)(new \DateTimeImmutable('@'.$now))->setTimezone(new \DateTimeZone('Europe/Istanbul'))->format('G');
         $jobs = ['expire-access-records' => [0, 24], 'subscription-reminders' => [9, 20], 'staff-daily' => [9, 20]];
         if (!function_exists('proc_open')) return;
-        $php = PHP_BINARY !== '' && !str_contains(basename(PHP_BINARY), 'cgi') && !str_contains(basename(PHP_BINARY), 'fpm') ? PHP_BINARY : 'php';
+        $php = self::phpCli();
         foreach ($jobs as $job => [$from, $to]) {
             if ($hour < $from || $hour >= $to || !is_file($root.'/bin/'.$job.'.php')) continue;
             try {
@@ -68,13 +68,34 @@ final class CronGuard
      * Görevi arka planda başlatır ve BEKLEMEZ: çağıran görev (ör. hatırlatmalar) alt görev ağda takılsa ya da uzun sürse de
      * kendi işine devam eder ve kilidini bırakır. /bin/sh yoksa eski yöntemle (bitmesini bekleyerek) çalıştırır.
      */
-    private static function spawn(string $php, string $root, string $job): void
+    /**
+     * Komut satırı PHP'si. Web sunucusunun PHP'si (php-fpm, lsphp, php-cgi) betik çalıştırmaya uygun değildir; cPanel'de aynı
+     * sürümün komut satırı PHP'si PHP_BINDIR içindedir.
+     */
+    public static function phpCli(): string
+    {
+        $name = basename(PHP_BINARY);
+        if (PHP_BINARY !== '' && preg_match('/\Aphp[0-9.]*\z/', $name)) return PHP_BINARY;
+        foreach ([PHP_BINDIR.'/php', '/usr/local/bin/php', '/usr/bin/php'] as $cli) if (@is_executable($cli)) return $cli;
+        return PHP_BINARY !== '' && !str_contains($name, 'cgi') && !str_contains($name, 'fpm') ? PHP_BINARY : 'php';
+    }
+
+    /** Görevi arka planda başlatır (beklemez). Başlatılamadıysa false (proc_open kapalı ya da süreç açılamadı). */
+    public static function startJob(string $root, string $job): bool
+    {
+        if (!function_exists('proc_open') || !is_file($root.'/bin/'.$job.'.php')) return false;
+        return self::spawn(self::phpCli(), $root, $job);
+    }
+
+    private static function spawn(string $php, string $root, string $job): bool
     {
         $script = $root.'/bin/'.$job.'.php';
         $io = [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'a'], 2 => ['file', '/dev/null', 'a']];
         $cmd = is_executable('/bin/sh') ? ['/bin/sh', '-c', '"$0" "$1" </dev/null >/dev/null 2>&1 &', $php, $script] : [$php, $script];
         $p = @proc_open($cmd, $io, $pipes, $root);
-        if (is_resource($p)) { fclose($pipes[0]); proc_close($p); }
+        if (!is_resource($p)) return false;
+        fclose($pipes[0]); proc_close($p);
+        return true;
     }
 
     public static function finish(string $status = 'ok', ?string $detail = null): void

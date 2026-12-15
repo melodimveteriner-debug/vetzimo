@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace VetNet\Cpanel;
 
 require_once __DIR__ . '/CronGuard.php';
+require_once __DIR__ . '/ServerTick.php';
 require_once __DIR__ . '/OutboundLimit.php';
 require_once __DIR__ . '/ColdStorage.php';
 
@@ -89,6 +90,14 @@ final class SystemHealth
                 $row['status'] === 'error' || $stuck ? 'bad' : ($late ? 'warn' : 'ok'),
                 $stuck ? 'Görev bir saattir bitmedi; sunucu süre sınırını ve hata günlüğünü kontrol edin.' : ($late ? 'Görev beklenenden uzun süredir çalışmadı; cron ayarını kontrol edin.' : ($row['status'] === 'error' ? 'Son çalışma hata verdi'.(($row['last_error'] ?? '') !== '' ? ': '.$row['last_error'] : '; hata günlüğünü kontrol edin.') : 'Düzenli çalışıyor.')));
         }
+
+        // Sunucu saati: otomatik mesajlar hiçbir kliniğin açık bilgisayarına bağlı değildir
+        $tick = ServerTick::status($this->db);
+        $modes = ['spawn' => 'arka plan görevi başlatıldı', 'cron' => 'cron satırı çalışıyor', 'running' => 'görev çalışıyor', 'inline' => 'yedek yol (istek içinde, bayi bayi sırayla)'];
+        $add('Otomatik mesaj sunucu saati', $tick['lastRun'] ? date('d.m.Y H:i', $tick['lastRun']).' · '.($modes[$tick['mode']] ?? '—') : 'henüz çalışmadı',
+            !$tick['lastRun'] || $now - $tick['lastRun'] > 15 * 60 ? 'warn' : 'ok',
+            $tick['mode'] === 'inline' ? 'Sunucu arka plan süreci başlatamıyor; gönderimler yedek yolla sürüyor. Ek güvence için cPanel › Cron işlerine randevu hatırlatma satırını ekleyin.'
+                : 'Siteye gelen herhangi bir istekle dakikada bir tüm bayilerin otomatik gönderimleri sunucuda yürür; açık bilgisayar gerekmez.');
 
         // Büyüyen klinikler (arşiv eşiği ve tarayıcı yükü)
         $clinics = [];

@@ -40,7 +40,8 @@ final class SmsPump
         });
     }
 
-    private static function table(PDO $db): void
+    /** Tablonun tek tanımı (sunucu saati de bunu kullanır). */
+    public static function table(PDO $db): void
     {
         if (self::$table) return;
         self::$table = true;
@@ -58,7 +59,7 @@ final class SmsPump
     }
 
     /** @return array{ran:bool,campaign:int,bulk:bool,reminders:?array,sent:int} */
-    public function run(string $partner, int $now, bool $force = false): array
+    public function run(string $partner, int $now, bool $force = false, bool $send = true): array
     {
         $out = ['ran' => false, 'campaign' => 0, 'bulk' => false, 'reminders' => null, 'sent' => 0];
         try { self::table($this->db); } catch (\PDOException) { return $out; }
@@ -83,7 +84,8 @@ final class SmsPump
         }
         try {
             $sp = new SmsProvider($this->db);
-            if ($sp->ready()) $out['sent'] = $sp->dispatch($now, 150, 60);
+            // Sunucu taraması ($send=false) gönderimi tüm bayiler için bir kez, en sonda yapar.
+            if ($send && $sp->ready()) $out['sent'] = $sp->dispatch($now, 150, 60);
         } catch (\Throwable $e) { error_log('VetZimo pompa gönderim: '.get_class($e)); }
         try {
             $this->db->prepare('UPDATE clinic_send_pump SET last_result=? WHERE partner_id=?')->execute([mb_substr(json_encode($out, JSON_UNESCAPED_UNICODE) ?: '', 0, 250), $partner]);

@@ -91,6 +91,7 @@ sale-peek
 scale
 sensing-cores
 server-errors
+server-tick
 settings-ids
 site-contact
 sms-priority
