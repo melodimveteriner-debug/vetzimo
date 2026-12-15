@@ -114,7 +114,7 @@ $pre=$bulk->bulk($actor,(object)$req,true);
 ok($pre['results'][0]['status']==='ready' && $pre['results'][0]['units']===0,'Toplu WhatsApp önizlemesi telefon için hazırlanmadı');
 $req['requestId']='req-'.bin2hex(random_bytes(8)); $req['confirm']=true; $req['targets'][0]->proof=$pre['results'][0]['proof'];
 $sent=$bulk->bulk($actor,(object)$req,false);
-ok($sent['results'][0]['status']==='queued','Toplu mesaj kredi olmadan kuyruğa girmedi: '.json_encode($sent['results'][0],JSON_UNESCAPED_UNICODE));
+ok($sent['results'][0]['status']==='accepted','Toplu mesaj kredi olmadan hemen telefon kuyruğuna girmedi: '.json_encode($sent['results'][0],JSON_UNESCAPED_UNICODE));
 $bulk->deliver();
 ok((int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE source='bulk'")->fetchColumn()===1,'Toplu mesaj telefon kuyruğuna aktarılmadı');
 

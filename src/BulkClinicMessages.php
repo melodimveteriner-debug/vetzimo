@@ -171,12 +171,20 @@ final class BulkClinicMessages
                             VALUES (?,?,?,?,?,?,?,?,?,?)')->execute([$id,$partner,$branch,$dataBranch,$actor['membership_id'],$channel,$client->id,
                                 '+90 ••• ••• •• '.substr($phone,-2),json_encode($job,JSON_THROW_ON_ERROR),$units]);
                         if ($viaNetgsm) $credit-=$segments; else $balance=max(0,$balance-($viaPhone?1:$units));
-                        $result['status']='queued';
+                        $result['status']='queued';$result['_id']=$id;
                     }
                 }
                 $results[]=$result;
             }
-            if (!$preview) $this->db->commit();
+            if (!$preview) {
+                $this->db->commit();
+                // Telefon hattı / VetZimo SMS: kayıtlar zamanlanmış görevi beklemeden hemen gönderim kuyruğuna alınır.
+                $mine=array_values(array_filter(array_map(static fn($r)=>$r['status']==='queued'?($r['_id']??''):'',$results)));
+                if ($viaPhone && $mine) { try { $this->deliver($partner,$mine); } catch (\Throwable $e) { error_log('VetZimo toplu mesaj: '.get_class($e)); }
+                    $st=$this->db->prepare('SELECT status FROM clinic_bulk_message WHERE id=?');
+                    foreach ($results as &$r) if (isset($r['_id'])) { $st->execute([$r['_id']]); $r['status']=(string)($st->fetchColumn()?:$r['status']); } unset($r); }
+                foreach ($results as &$r) unset($r['_id']); unset($r);
+            }
             return ['results'=>$results,'channel'=>$channel];
         } catch (\Throwable $error) {
             if (!$preview && $this->db->inTransaction()) $this->db->rollBack();
@@ -274,16 +282,32 @@ final class BulkClinicMessages
         return $request;
     }
 
-    public function deliver(): void
+    /**
+     * Sıradaki toplu mesajları gönderir. Telefon hattı / VetZimo SMS yolundakiler yalnız gönderim kuyruğuna (phone_outbox)
+     * alınır (hızlıdır, kredi orada ayrılır); eski sağlayıcı yolundakiler doğrudan gönderilir.
+     * $partner verilirse yalnız o bayinin (istek sonrası pompa / gönderim isteği), $ids verilirse yalnız o kayıtların işi yapılır.
+     */
+    public function deliver(?string $partner=null, array $ids=[], int $limit=300): void
     {
         if (!function_exists('curl_init')) return;
         $lock="CONCAT('vetzimo-bulk-',MD5(DATABASE()))";
-        if (!(int)$this->db->query("SELECT GET_LOCK($lock,0)")->fetchColumn()) return;
+        // Başka süreç çalışıyorsa kısa süre beklenir (gönderim isteğinin kendi kayıtları sıradaki çalışmaya kalmasın).
+        if (!(int)$this->db->query("SELECT GET_LOCK($lock,".($ids?3:0).")")->fetchColumn()) return;
         try {
             // An interrupted provider call has an unknown result and must not be sent a second time.
-            $this->db->exec("UPDATE clinic_bulk_message SET status='unknown',payload='{}' WHERE status='sending'");
-            $pending=$this->db->query("SELECT * FROM clinic_bulk_message WHERE status='queued' ORDER BY created_at,id LIMIT 30")->fetchAll();
+            if (!$ids) $this->db->exec("UPDATE clinic_bulk_message SET status='unknown',payload='{}' WHERE status='sending'");
+            $where="status='queued'";$args=[];
+            if ($partner!==null) {$where.=' AND partner_id=?';$args[]=$partner;}
+            if ($ids) {$where.=' AND id IN ('.implode(',',array_fill(0,count($ids),'?')).')';array_push($args,...array_values($ids));}
+            $pick=$this->db->prepare("SELECT * FROM clinic_bulk_message WHERE $where ORDER BY created_at,id LIMIT ".max(1,min(1000,$limit)));
+            $pick->execute($args);
+            $pending=$pick->fetchAll();
+            $deadline=microtime(true)+50;$slow=0;
             foreach ($pending as $row) {
+                // Eski sağlayıcı yolu ağ çağrısı yapar: tek çalışmada en çok 30 tanesi ve 50 saniye (kalanlar sonraki çalışmada).
+                if (microtime(true)>$deadline) break;
+                $isPhone=(json_decode($row['payload'],true)['via']??'')==='phone';
+                if (!$isPhone && ++$slow>30) continue;
                 $q=$this->db->prepare("SELECT m.*,p.name AS partner_name FROM identity_membership m JOIN partner_account p ON p.id=m.partner_id
                     WHERE m.id=? AND m.partner_id=? AND m.status='active' AND p.active=1");
                 $q->execute([$row['membership_id'],$row['partner_id']]);

@@ -51,8 +51,7 @@ final class CronGuard
                 $q = $db->prepare('SELECT started_at FROM cron_heartbeat WHERE job=?'); $q->execute([$job]);
                 if ($now - (int)$q->fetchColumn() < 22 * 3600) continue;
             } catch (PDOException) { continue; }
-            $p = @proc_open([$php, $root.'/bin/'.$job.'.php'], [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'a'], 2 => ['file', '/dev/null', 'a']], $pipes, $root);
-            if (is_resource($p)) { fclose($pipes[0]); proc_close($p); }
+            self::spawn($php, $root, $job);
         }
         // Sık görevler (saat sınırı yok): API webhook kuyruğu birkaç dakikada bir. Görevin kendi kilidi tek çalışmayı garanti eder.
         foreach (['api-webhooks' => 240, 'iys-sync' => 600] as $job => $every) {
@@ -61,9 +60,21 @@ final class CronGuard
                 $q = $db->prepare('SELECT started_at FROM cron_heartbeat WHERE job=?'); $q->execute([$job]);
                 if ($now - (int)$q->fetchColumn() < $every) continue;
             } catch (PDOException) { continue; }
-            $p = @proc_open([$php, $root.'/bin/'.$job.'.php'], [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'a'], 2 => ['file', '/dev/null', 'a']], $pipes, $root);
-            if (is_resource($p)) { fclose($pipes[0]); proc_close($p); }
+            self::spawn($php, $root, $job);
         }
+    }
+
+    /**
+     * Görevi arka planda başlatır ve BEKLEMEZ: çağıran görev (ör. hatırlatmalar) alt görev ağda takılsa ya da uzun sürse de
+     * kendi işine devam eder ve kilidini bırakır. /bin/sh yoksa eski yöntemle (bitmesini bekleyerek) çalıştırır.
+     */
+    private static function spawn(string $php, string $root, string $job): void
+    {
+        $script = $root.'/bin/'.$job.'.php';
+        $io = [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'a'], 2 => ['file', '/dev/null', 'a']];
+        $cmd = is_executable('/bin/sh') ? ['/bin/sh', '-c', '"$0" "$1" </dev/null >/dev/null 2>&1 &', $php, $script] : [$php, $script];
+        $p = @proc_open($cmd, $io, $pipes, $root);
+        if (is_resource($p)) { fclose($pipes[0]); proc_close($p); }
     }
 
     public static function finish(string $status = 'ok', ?string $detail = null): void

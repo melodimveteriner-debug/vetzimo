@@ -12,7 +12,7 @@ use VetNet\Cpanel\SessionRepository;
 
 require_once dirname(__DIR__).'/src/StaffPlan.php';
 
-foreach (['CenterSlots','AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','PartnerHub','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','CenterDashboard','FamilyPhotos','StaffProfiles','PetListings','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','SmsProvider','PhoneGateway','ClientPermit','SignDevice','PermitCampaign','PrintTemplates','Support','VetDrugCatalog','Livestock','LivestockHerd','DemoSeed','Commerce','Appearance','MarketSeo','MarketI18n','OpenApi','WaitQueue','VaccinePacks','CashBoxes','ExpenseBook','StaffHr','BossBoard','IysConsent'] as $class) {
+foreach (['CenterSlots','AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','PartnerHub','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','CenterDashboard','FamilyPhotos','StaffProfiles','PetListings','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','SmsProvider','PhoneGateway','ClientPermit','SignDevice','PermitCampaign','PrintTemplates','Support','VetDrugCatalog','Livestock','LivestockHerd','DemoSeed','Commerce','Appearance','MarketSeo','MarketI18n','OpenApi','WaitQueue','VaccinePacks','CashBoxes','ExpenseBook','StaffHr','BossBoard','IysConsent','SmsPump'] as $class) {
     require_once dirname(__DIR__) . '/src/' . $class . '.php';
 }
 
@@ -1073,7 +1073,10 @@ try {
     }
     if ($path==='/api/ops/feed' && in_array($method,['GET','POST'],true)) {
         // Eski içerik akışı merkez yayınlarına (/api/clinic/center-publications) taşındı.
-        $workspaces->actor($_COOKIE,$now);
+        $feedActor=$workspaces->actor($_COOKIE,$now);
+        // Klinik uygulaması açıkken otomatik mesajlar (hatırlatma, toplu mesaj, KVKK kampanyası, VetZimo SMS) zamanlanmış görevi
+        // beklemeden ilerler; yanıt gönderildikten sonra, bayi başına dakikada en çok bir kez.
+        if (in_array($feedActor['role'] ?? '',['dealer','branch','staff'],true)) VetNet\Cpanel\SmsPump::schedule($db,(string)$feedActor['partner_id'],$config,$origin);
         reply($method==='POST' ? ['ok'=>true] : ['items'=>[],'urgent'=>null]);
     }
     if ($method==='GET' && $path==='/api/ops/releases') {
@@ -2196,7 +2199,10 @@ try {
         requireFeature($actor,'phoneGateway',$method==='POST');
         $gateway=new VetNet\Cpanel\PhoneGateway($db);
         try {
-            if ($method==='GET') reply($gateway->status($actor,$now)+['server'=>$origin]);
+            if ($method==='GET') {
+                VetNet\Cpanel\SmsPump::schedule($db,(string)$actor['partner_id'],$config,$origin);
+                reply($gateway->status($actor,$now)+['server'=>$origin,'autoRun'=>VetNet\Cpanel\SmsPump::lastRun($db,(string)$actor['partner_id'])]);
+            }
             if (!hash_equals($actor['membership_id'] ?? '',$_SERVER['HTTP_X_VETNET_SCOPE'] ?? '')) throw new RuntimeException('Çalışma alanı oturumu değişti.',409);
             $phoneBody=input(20000);
             if (($phoneBody->action ?? '')==='pair' && !(new VetNet\Cpanel\AppDownloads($db,dirname(__DIR__),(string)$config['rateSecret']))->paid((string)$actor['partner_id'])) throw new RuntimeException('Ücretli versiyona entegre edilmiştir.',403);

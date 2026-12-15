@@ -94,6 +94,7 @@ settings-ids
 site-contact
 sms-provider
 sms-report
+sms-pump
 sms-switch-queue
 staff-booking
 staff-booking-branches

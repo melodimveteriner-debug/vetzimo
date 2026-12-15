@@ -111,11 +111,17 @@ final class PhoneGateway
         }
         $out = [];
         foreach ($rows as $partner) {
-            $r = ['sms' => $this->route($partner, 'sms'), 'whatsapp' => $this->route($partner, 'whatsapp')];
-            $r['both'] = $r['sms'] && $r['whatsapp'] && $this->settings($partner)['both'];
-            if ($r['sms'] || $r['whatsapp']) $out[$partner] = $r;
+            if ($r = $this->routeOne((string)$partner)) $out[$partner] = $r;
         }
         return $out;
+    }
+
+    /** Tek kliniğin otomatik gönderim yolu (routesAll ile aynı kural); yol yoksa null. */
+    public function routeOne(string $partner): ?array
+    {
+        $r = ['sms' => $this->route($partner, 'sms'), 'whatsapp' => $this->route($partner, 'whatsapp')];
+        $r['both'] = $r['sms'] && $r['whatsapp'] && $this->settings($partner)['both'];
+        return $r['sms'] || $r['whatsapp'] ? $r : null;
     }
 
     public function saveSettings(array $actor, object $input, int $now): array

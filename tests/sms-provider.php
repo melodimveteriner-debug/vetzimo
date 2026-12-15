@@ -179,9 +179,10 @@ ok($pre['results'][0]['status']==='ready' && $pre['results'][0]['units']===1,'To
 $req['requestId']='req-'.bin2hex(random_bytes(8)); $req['confirm']=true; foreach ($req['targets'] as $i=>$tg) $tg->proof=$pre['results'][$i]['proof'];
 $before=$credit();
 $sentBulk=$bulk->bulk($actor,(object)$req,false);
-ok($sentBulk['results'][0]['status']==='queued' && $sentBulk['results'][1]['status']==='queued' && $credit()===$before,'Toplu gönderim sırasında kredi iki kez düştü');
+// Toplu mesaj gönderim isteğinde hemen gönderim kuyruğuna girer (zamanlanmış görev beklenmez); kredi bir kez düşer
+ok($sentBulk['results'][0]['status']==='accepted' && $sentBulk['results'][1]['status']==='accepted' && $credit()===$before-2,'Toplu mesaj gönderim isteğinde kuyruğa girmedi ya da kredi yanlış düştü: '.json_encode(array_column($sentBulk['results'],'status')).' '.($before-$credit()));
 $bulk->deliver();
-ok($credit()===$before-2,'Toplu mesaj kuyruğa alınırken kredi düşmedi');
+ok($credit()===$before-2,'Toplu gönderim sırasında kredi iki kez düştü');
 $sp->dispatch($now,50);
 ok((int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE source='bulk' AND via='netgsm' AND status='sent'")->fetchColumn()===2,'Toplu mesaj Netgsm\'den gitmedi');
 ok($gw->usedSince($partner,$now-3600)['sms']===0,'VetZimo SMS paketteki aylık telefon hakkından düştü');

@@ -125,7 +125,8 @@ export async function mountKvkkCampaign(root, call) {
     sms.addEventListener("change", drawRoutes); wa.addEventListener("change", drawRoutes);
     form.append(routeNote);
     const g = data.gateway || {};
-    if (g.smsInterval) form.append(el("p", "Telefonun genel gönderim penceresi " + (g.sendStart || "") + " başlangıçlı " + g.sendHours + " saat; iki SMS arası yaklaşık " + g.smsInterval + " sn; telefonun günlük SMS sınırı " + g.smsPerDay + ". Kampanya, bu pencereyle seçtiğiniz saatlerin kesiştiği sürede gönderilir.", {className: "kvc-note"}));
+    if (g.vetzimo) form.append(el("p", "SMS'ler VetZimo SMS ile gider: gönderim penceresi " + (g.sendStart || "") + " başlangıçlı " + g.sendHours + " saat. Günlük üst sınır bu kampanyanın günlük gönderim sayısıdır; telefonun günlük SMS sınırı uygulanmaz. Kampanya, bu pencereyle seçtiğiniz saatlerin kesiştiği sürede gönderilir.", {className: "kvc-note"}));
+    else if (g.smsInterval) form.append(el("p", "Telefonun genel gönderim penceresi " + (g.sendStart || "") + " başlangıçlı " + g.sendHours + " saat; iki SMS arası yaklaşık " + g.smsInterval + " sn; telefonun günlük SMS sınırı " + g.smsPerDay + ". Kampanya, bu pencereyle seçtiğiniz saatlerin kesiştiği sürede gönderilir.", {className: "kvc-note"}));
 
     const tl = el("label", "", {className: "form-field"});
     const text = el("textarea", "", {name: "template", maxLength: 900, rows: 4});

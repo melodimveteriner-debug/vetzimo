@@ -25,7 +25,7 @@ final class PermitCampaign
     public const LINK_TTL = 30 * 86400;
     private const FIELDS = ['klinik', 'klinik_telefon', 'sahip', 'link'];
     private const BUFFER = 4;      // kuyrukta aynı anda bekleyen en çok kampanya kişisi
-    private const BUFFER_VZ = 40;  // SMS VetZimo'dan (Netgsm) gidiyorsa: telefon sınırı yok, her turda daha büyük parti
+    private const BUFFER_VZ = 200; // SMS VetZimo'dan (Netgsm) gidiyorsa: telefon sınırı yok, her turda büyük parti (kalan sonraki turda)
     private const THROTTLE = 120;  // cihaz eşitlemesinde en sık çalışma aralığı (sn)
 
     public function __construct(private readonly PDO $db, private readonly string $origin = '') {}
@@ -210,7 +210,7 @@ final class PermitCampaign
             'defaultTemplate' => self::DEFAULT_TEMPLATE, 'fields' => self::FIELDS, 'clinic' => $this->clinicInfo($actor['partner_id'], $state),
             'sampleLink' => ClientPermit::shortUrl($this->origin, 'Ab3dE6gH9k'),
             'routes' => ['sms' => (bool)$gw->route($actor['partner_id'], 'sms'), 'whatsapp' => $gw->route($actor['partner_id'], 'whatsapp')],
-            'gateway' => ['smsPerDay' => (int)($gs['smsPerDay'] ?? 0), 'smsInterval' => (int)($gs['smsInterval'] ?? 0), 'sendStart' => (string)($gs['sendStart'] ?? ''), 'sendHours' => (int)($gs['sendHours'] ?? 0)],
+            'gateway' => ['smsPerDay' => (int)($gs['smsPerDay'] ?? 0), 'smsInterval' => (int)($gs['smsInterval'] ?? 0), 'sendStart' => (string)($gs['sendStart'] ?? ''), 'sendHours' => (int)($gs['sendHours'] ?? 0), 'vetzimo' => $gw->smsVia($actor['partner_id']) === 'netgsm'],
             'recent' => $recent, 'why' => $why,
             'stats' => $stats + $real + ['queuedToday' => $today, 'queuedTotal' => $total, 'sentTotal' => $total, 'opened' => $signed, 'signed' => $answered, 'skipped' => count($this->skipped($actor['partner_id']))]];
     }
@@ -260,7 +260,7 @@ final class PermitCampaign
             return ['Gönderim saati dışında', 'Telefon Bağlantısı › Ayarlar\'daki gönderim saati '.$gs['sendStart'].'–'.$end.'. Toplu mesajlar (VetZimo SMS dahil) bu saatlerde gider; '.$gs['sendStart'].'\'te devam eder.', true];
         }
         if ($today >= (int)$s['daily_limit']) return ['Günlük kampanya sınırı doldu', 'Bugün '.$today.' kişi sıraya alındı (sınır '.(int)$s['daily_limit'].'). Yarın kampanya saatinde devam eder.', true];
-        if ($s['sms']) {
+        if ($s['sms'] && $gw->smsVia($partner) !== 'netgsm') {
             $q = $this->db->prepare("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=? AND channel='sms' AND priority>0 AND status IN ('claimed','sent','unknown') AND claimed_at>=?");
             $q->execute([$partner, self::dayStart($now)]);
             $used = (int)$q->fetchColumn(); $per = (int)($gs['smsPerDay'] ?? 0);
@@ -466,9 +466,10 @@ final class PermitCampaign
                 FROM phone_outbox WHERE partner_id=? AND channel=? AND (status='queued' OR created_at>=?)");
             $q->execute([self::dayStart($now), $partner, $ch, self::dayStart($now) - 3 * 86400]);
             [$waiting, $priority, $used] = array_map('intval', $q->fetch(PDO::FETCH_NUM) ?: [0, 0, 0]);
-            // VetZimo SMS de toplu mesajda kliniğin "günde en fazla SMS" ayarına uyar (SmsProvider::dispatch); yalnız parti büyüktür.
-            $perDay = (int)($ch === 'sms' ? ($gs['smsPerDay'] ?? 0) : ($gs['waPerDay'] ?? 0));
-            $room = min($room, ($vz ? self::BUFFER_VZ : self::BUFFER) - $waiting, $perDay - $used - $priority - $waiting);
+            // Telefonun "günde en fazla SMS" sınırı yalnız telefon hattını korur; VetZimo SMS'te günlük üst sınır kampanyanın kendi
+            // günlük sayısıdır (tick) ve kredi. Böylece 1000 kişilik kampanya telefonun 40/150 sınırında durmaz.
+            $perDay = $vz ? PHP_INT_MAX : (int)($ch === 'sms' ? ($gs['smsPerDay'] ?? 0) : ($gs['waPerDay'] ?? 0));
+            $room = min($room, ($vz ? self::BUFFER_VZ : self::BUFFER) - $waiting, $vz ? PHP_INT_MAX : $perDay - $used - $priority - $waiting);
         }
         return max(0, $room === PHP_INT_MAX ? 0 : $room);
     }

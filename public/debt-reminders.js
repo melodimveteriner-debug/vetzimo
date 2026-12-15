@@ -92,7 +92,7 @@ export function mountDebtReminders(root, api) {
         const chunk = p.ready.slice(i, i + 8).map(({client, patient, vaccine, proof}) => ({client, patient, vaccine, proof}));
         done.push(...(await api.call("dealer/messages/bulk", {branchId: api.branch(), templateId: "", channel: "sms", message: state.message.trim(), iysfilter: "0", requestId: p.request, confirm: true, targets: chunk})).results);
       }
-      const queued = done.filter(r => r.status === "queued" || r.status === "sent").length;
+      const queued = done.filter(r => ["queued", "accepted", "sent"].includes(r.status)).length;
       api.toast(tr("Kuyruğa alınan hatırlatma") + ": " + queued);
       state.preview = {...p, results: done, ready: [], sent: true};
       state.status = "";

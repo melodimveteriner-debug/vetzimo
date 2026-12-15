@@ -34,7 +34,15 @@ export function mountPhoneGateway(root,api){
    s.whatsapp==="off"?pill("",tr("WhatsApp: kapalı")):s.whatsapp==="assist"?pill("ok",tr("WhatsApp: yarı otomatik")):
     pill(wa.state==="ready"?"ok":"warn",tr("WhatsApp: otomatik")+" · "+tr({ready:"bilgisayar bağlı",qr:"QR bekleniyor",closed:"pencere kapalı",offline:"bilgisayar çevrimdışı",error:"hata","":"ajan bağlanmadı",off:"WhatsApp bağlanmadı"}[wa.state]??wa.state)),
    data.quietNow?pill("warn",tr("Gönderim saati dışında: hatırlatmalar sırada bekliyor")):null,
-   ...["sms","whatsapp"].map(c=>{const k=data.counts[c];return k?pill("",(c==="sms"?"SMS":"WhatsApp")+" · "+tr("bugün")+" "+k.sentToday+" · "+tr("bekleyen")+" "+k.queued+(k.failedToday?" · "+tr("hatalı")+" "+k.failedToday:"")):null}));
+   ...["sms","whatsapp"].map(c=>{const k=data.counts[c];return k?pill("",(c==="sms"?"SMS":"WhatsApp")+" · "+tr("bugün")+" "+k.sentToday+" · "+tr("bekleyen")+" "+k.queued+(k.failedToday?" · "+tr("hatalı")+" "+k.failedToday:"")):null}),
+   autoPill(pill));
+ }
+ // Otomatik gönderimin (hatırlatma, toplu mesaj, KVKK kampanyası) en son ne zaman çalıştığı: zamanlanmış görev ya da açık uygulama.
+ function autoPill(pill){
+  const a=data.autoRun||{},last=Math.max(a.pump||0,a.cron||0);
+  if(!last)return null;
+  const min=Math.max(0,Math.round((Date.now()/1000-last)/60));
+  return pill(min<=15?"ok":"warn",tr("Otomatik gönderim")+" · "+(min<1?tr("az önce çalıştı"):min+" "+tr("dk önce çalıştı")));
  }
  function drawTabs(){
   const items=[["kurulum","Kurulum"],["ayarlar","Ayarlar"],["kuyruk","Gönderim kuyruğu"]];
@@ -106,7 +114,7 @@ export function mountPhoneGateway(root,api){
    const end=String(Math.floor(endMin/60)).padStart(2,"0")+":"+String(endMin%60).padStart(2,"0");
    const cap=(iv,day,sms)=>Math.min(day,Math.floor(hours*3600/Math.max(1,iv)),sms?hours*58:Infinity);
    const perDay=+f.smsPerDay.value||0,smsCap=via==="vetzimo"?perDay:cap(+f.smsInterval.value,Math.min(perDay,1000),!0),waCap=cap(+f.waInterval.value,+f.waPerDay.value,!1);
-   perDayHint.textContent=via==="vetzimo"?tr("VetZimo SMS: 1–50.000. Bu sınır yalnız toplu mesaj ve KVKK kampanyası içindir; randevu ve aşı hatırlatmaları bu sınıra takılmaz, onay formu ve şifre SMS'leri her saatte hemen gider. Her SMS parçası kredinizden düşer."):tr("Telefon hattı: en çok 1.000; Android sınırı ve bekleme süresi ayrıca uygulanır.");
+   perDayHint.textContent=via==="vetzimo"?tr("VetZimo SMS: 1–50.000. Bu sınır yalnız toplu mesajlar içindir; KVKK onay kampanyası kendi günlük gönderim sayısıyla gider. Randevu ve aşı hatırlatmaları bu sınıra takılmaz, onay formu ve şifre SMS'leri her saatte hemen gider. Her SMS parçası kredinizden düşer."):tr("Telefon hattı: en çok 1.000; Android sınırı ve bekleme süresi ayrıca uygulanır.");
    const warn=[];
    if(via==="phone"&&+f.smsInterval.value<60)warn.push(tr("SMS arası 60 saniyeden kısa olamaz: Android 30 dakikada 30'dan fazla SMS'te gönderimi durdurup onay ister."));
    if(via==="phone"&&perDay>1000)warn.push(tr("Telefon hattında günde en fazla 1.000 SMS gönderilir."));

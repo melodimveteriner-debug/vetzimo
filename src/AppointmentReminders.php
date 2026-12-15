@@ -193,7 +193,10 @@ final class AppointmentReminders
         return $retry ? $key.':r'.count($rows) : '';
     }
 
-    public function run(array $connections, int $now, ?Notifications $notifications=null): array
+    /**
+     * @param string|null $only yalnız bu bayi (istek sonrası pompa: zamanlanmış görev çalışmasa da hatırlatmalar kuyruğa girer).
+     */
+    public function run(array $connections, int $now, ?Notifications $notifications=null, ?string $only=null): array
     {
         if (!function_exists('curl_init')) throw new RuntimeException('cURL gerekli.');
         $lock = $this->db->query("SELECT GET_LOCK(CONCAT('vetnet-reminders-', MD5(DATABASE())), 0)")->fetchColumn();
@@ -209,10 +212,21 @@ final class AppointmentReminders
             $refresh = $this->db->prepare("UPDATE phone_outbox SET body=?,expires_at=? WHERE source='reminder' AND (source_ref=? OR source_ref LIKE CONCAT(?,':r%')) AND partner_id=? AND status='queued'");
             // Telefon Bağlantısı açık klinikler: SMS kliniğin kendi hattından, WhatsApp kendi numarasından gider (sağlayıcı gerekmez).
             $gateway = class_exists(PhoneGateway::class) ? new PhoneGateway($this->db) : null;
+            if ($only !== null) {
+                // Tek bayi: yalnız onun yolu ve ayarı (diğer bayiler bu çalışmada okunmaz).
+                $connections = [$only => $connections[$only] ?? []];
+                $one = $gateway ? $gateway->routeOne($only) : null;
+                $routes = $one ? [$only => $one] : [];
+                if (!$routes && $connections[$only] === []) {
+                    $pq = $this->db->prepare('SELECT 1 FROM clinic_pregnancy WHERE partner_id=? AND ended IS NULL LIMIT 1');
+                    try { $pq->execute([$only]); if (!$pq->fetchColumn()) return $stats; } catch (\PDOException) { return $stats; }
+                }
+            } else {
             $routes = $gateway ? $gateway->routesAll() : [];
             foreach ($routes as $partner => $route) $connections[$partner] ??= [];
             // Etkin gebelik takibi olan bayiler: uygulama bildirimi sağlayıcı olmadan da gider.
             try { foreach ($this->db->query('SELECT DISTINCT partner_id FROM clinic_pregnancy WHERE ended IS NULL')->fetchAll(PDO::FETCH_COLUMN) as $partner) $connections[$partner] ??= []; } catch (\PDOException) {}
+            }
             // Çok bayide süre (240 sn) dolarsa hep aynı bayiler geride kalmasın: başlangıç her dakika kayar.
             if (count($connections) > 1) {
                 $keys = array_keys($connections);

@@ -19,8 +19,11 @@ try {
     require_once dirname(__DIR__).'/src/CronGuard.php'; VetNet\Cpanel\CronGuard::begin($db,'appointment-reminders');
     // Günlük ekip notu: saati gelen kliniklerde personele anlık bildirim (sağlayıcı gerekmez).
     try { (new VetNet\Cpanel\DailyNote($db))->fanout(time()); } catch (Throwable $e) { fwrite(STDERR, 'Günlük ekip notu gönderilemedi.'.PHP_EOL); }
-    // Abonelik hatırlatmaları ve süresi dolan oturum temizliği: ayrı cron satırı yoksa günde bir kez buradan başlar.
-    VetNet\Cpanel\CronGuard::runDailyJobs($db, $root);
+    // Abonelik hatırlatmaları, oturum temizliği, webhook ve İYS: ayrı cron satırı yoksa buradan başlar. Arka planda başlatılır ve
+    // EN SONDA çağrılır: bu görevler ağda takılsa/uzasa bile randevu-aşı hatırlatmaları ve SMS kuyruğu her çalışmada önce işlenir.
+    $daily = static function () use ($db, $root): void {
+        try { VetNet\Cpanel\CronGuard::runDailyJobs($db, $root); } catch (Throwable $e) { fwrite(STDERR, 'Günlük görevler başlatılamadı ('.get_class($e).').'.PHP_EOL); }
+    };
     // VetZimo SMS (Netgsm) ve merkez WhatsApp Business kuyruğu: pencereye giren hatırlatma/toplu mesajlar ve iletim raporları.
     VetNet\Cpanel\SmsProvider::configure($config);
     $sms = static function () use ($db): void {
@@ -33,10 +36,11 @@ try {
     $sms();
     $pregnant = 0;
     try { $pregnant = (int)$db->query('SELECT COUNT(*) FROM clinic_pregnancy WHERE ended IS NULL')->fetchColumn(); } catch (PDOException) {}
-    if ($connections === [] && $pregnant === 0 && (new VetNet\Cpanel\PhoneGateway($db))->routesAll() === []) exit(0);
+    if ($connections === [] && $pregnant === 0 && (new VetNet\Cpanel\PhoneGateway($db))->routesAll() === []) { $daily(); exit(0); }
     $stats = (new AppointmentReminders($db))->run($connections, time(), new VetNet\Cpanel\Notifications($db,$config['encryptionKey'] ?? ''));
     (new VetNet\Cpanel\BulkClinicMessages($db,$config))->deliver();
     $sms();
+    $daily();
     if ($stats['accepted'] || $stats['rejected'] || $stats['unknown']) {
         fwrite(STDOUT, json_encode($stats, JSON_THROW_ON_ERROR) . PHP_EOL);
     }

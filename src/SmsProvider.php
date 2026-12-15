@@ -457,8 +457,9 @@ final class SmsProvider
      * mesajı) hemen; hatırlatma ve toplu mesajlar kliniğin gönderim penceresinde gider. Aynı anda tek süreç çalışır.
      * @return int gönderilen
      */
-    public function dispatch(int $now, int $limit = 300): int
+    public function dispatch(int $now, int $limit = 300, float $seconds = 0): int
     {
+        $stopAt = $seconds > 0 ? microtime(true) + $seconds : 0;
         self::schema($this->db);
         $name = 'vz-netgsm-dispatch-'.substr(md5((string)$this->db->query('SELECT DATABASE()')->fetchColumn()), 0, 8);
         $lock = $this->db->prepare('SELECT GET_LOCK(?,0)');
@@ -482,7 +483,7 @@ final class SmsProvider
                 if (count($rows) >= $cap) break;
                 $settings[$p] ??= $gw->settings($p);
                 if (PhoneGateway::untilWindow($settings[$p], $now) > 0) continue;
-                $d = $this->db->prepare("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=? AND via='netgsm' AND priority>0 AND status IN ('claimed','sent','unknown') AND claimed_at>=?");
+                $d = $this->db->prepare("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=? AND via='netgsm' AND priority>0 AND status IN ('claimed','sent','unknown') AND claimed_at>=? AND NOT (source='bulk' AND source_ref LIKE 'kvkk:%')");
                 $d->execute([$p, PhoneGateway::dayStart($now)]);
                 $today[$p] = (int)$d->fetchColumn();
                 // Hatırlatmalar (öncelik 1: randevu, aşı, doğum günü) günlük sınıra takılmaz, toplu mesajdan önce gider; günlük sınır
@@ -490,31 +491,37 @@ final class SmsProvider
                 $r = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND via IN ('netgsm','wacloud') AND status='queued' AND priority=1 AND not_before<=? ORDER BY id LIMIT ".max(1, $cap - count($rows)));
                 $r->execute([$p, $now]);
                 array_push($rows, ...$r->fetchAll(PDO::FETCH_ASSOC));
+                // KVKK onay kampanyası kendi "günlük gönderim sayısı" ile sınırlıdır (klinik kampanyada ayarlar); "günde en fazla SMS"
+                // ayarı ona uygulanmaz. Diğer toplu mesajlar o ayara uyar.
+                $k = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND via='netgsm' AND status='queued' AND priority>1 AND source='bulk' AND source_ref LIKE 'kvkk:%' AND not_before<=? ORDER BY id LIMIT ".max(1, $cap - count($rows)));
+                $k->execute([$p, $now]);
+                array_push($rows, ...$k->fetchAll(PDO::FETCH_ASSOC));
                 $room = min($cap - count($rows), (int)$settings[$p]['smsPerDay'] - $today[$p] - count(array_filter($rows, static fn($x) => $x['partner_id'] === $p && (int)$x['priority'] === 1)));
                 if ($room <= 0) continue;
-                $b = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND via IN ('netgsm','wacloud') AND status='queued' AND priority>1 AND not_before<=? ORDER BY priority,id LIMIT ".(int)$room);
+                $b = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND via IN ('netgsm','wacloud') AND status='queued' AND priority>1 AND NOT (source='bulk' AND source_ref LIKE 'kvkk:%') AND not_before<=? ORDER BY priority,id LIMIT ".(int)$room);
                 $b->execute([$p, $now]);
                 array_push($rows, ...$b->fetchAll(PDO::FETCH_ASSOC));
             }
             $ready = $this->ready();
             foreach ($rows as $row) {
-                if ($sent >= $limit) break;
+                if ($sent >= $limit || ($stopAt && microtime(true) > $stopAt)) break;
                 // VetZimo SMS hizmeti kapalıyken mesaj başarısız sayılmaz: sırada kalır (telefon bağlıysa heal() telefona taşır).
                 if ($row['via'] === 'netgsm' && !$ready) continue;
                 if ($row['expires_at'] !== null && (int)$row['expires_at'] <= $now) { $gw->complete($row, 'expired', 'Zamanında gönderilemedi.', $now); continue; }
                 if ((int)$row['priority'] > 0 && $row['partner_id'] !== self::CENTER_PARTNER) {
-                    // Hatırlatma ve toplu mesajlar telefon hattıyla aynı kurallara uyar: günlük gönderim penceresi ve günde en fazla SMS.
+                    // Hatırlatma ve toplu mesajlar telefon hattıyla aynı kurallara uyar: günlük gönderim penceresi ve günde en fazla SMS
+                    // (KVKK kampanyası hariç: onun sınırı kampanyanın günlük sayısıdır).
                     // Öncelikli işler (deneme, onam/onay, şifre, sohbet yanıtı) beklemeden gider ve sınıra takılmaz.
                     $p = $row['partner_id'];
                     $settings[$p] ??= $gw->settings($p);
                     if (PhoneGateway::untilWindow($settings[$p], $now) > 0) continue;
                     if ($row['via'] === 'netgsm') {
                         if (!isset($today[$p])) {
-                            $d = $this->db->prepare("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=? AND via='netgsm' AND priority>0 AND status IN ('claimed','sent','unknown') AND claimed_at>=?");
+                            $d = $this->db->prepare("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=? AND via='netgsm' AND priority>0 AND status IN ('claimed','sent','unknown') AND claimed_at>=? AND NOT (source='bulk' AND source_ref LIKE 'kvkk:%')");
                             $d->execute([$p, PhoneGateway::dayStart($now)]);
                             $today[$p] = (int)$d->fetchColumn();
                         }
-                        if ((int)$row['priority'] > 1 && $today[$p] >= (int)$settings[$p]['smsPerDay']) continue;
+                        if ((int)$row['priority'] > 1 && $today[$p] >= (int)$settings[$p]['smsPerDay'] && !($row['source'] === 'bulk' && str_starts_with((string)$row['source_ref'], 'kvkk:'))) continue;
                     }
                 }
                 $u = $this->db->prepare("UPDATE phone_outbox SET status='claimed',device_id=?,claimed_at=? WHERE id=? AND status='queued'");
@@ -522,7 +529,7 @@ final class SmsProvider
                 if ($u->rowCount() !== 1) continue;
                 // Yol değişiminde taşınan mesaj iki kez gitmesin: aynı alıcıya aynı metin zaten gittiyse/gidiyorsa kapatılır.
                 if ($row['partner_id'] !== self::CENTER_PARTNER && ($dup = $gw->duplicateOf($row))) { $gw->closeDuplicate($row, $dup, $now); continue; }
-                if ((int)$row['priority'] > 0 && $row['via'] === 'netgsm' && isset($today[$row['partner_id']])) $today[$row['partner_id']]++;
+                if ((int)$row['priority'] > 0 && $row['via'] === 'netgsm' && isset($today[$row['partner_id']]) && !($row['source'] === 'bulk' && str_starts_with((string)$row['source_ref'], 'kvkk:'))) $today[$row['partner_id']]++;
                 $text = $row['body'];
                 if ($row['via'] === 'netgsm' && $row['partner_id'] !== self::CENTER_PARTNER) {
                     $settings[$row['partner_id']] ??= $gw->settings($row['partner_id']);
