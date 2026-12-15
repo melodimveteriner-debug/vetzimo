@@ -233,7 +233,8 @@ $db->exec("UPDATE clinic_record SET record_data=JSON_SET(record_data,'$.phone','
 $db->exec("UPDATE clinic_record SET content_hash=UNHEX(SHA2(record_data,256)) WHERE collection='clients' AND record_id='c6'");
 $answered=$db->query("SELECT DISTINCT client_id FROM clinic_client_permit WHERE status IN ('signed','declined')")->fetchAll(PDO::FETCH_COLUMN);
 ok(in_array('c1',$answered,true) && in_array('c5',$answered,true),'Yanıtlayan kişiler hazırlanamadı');
-$tA=time()+6*86400; $total=0;
+// Sabit gündüz saati: gerçek saat gece yarısına yakınsa +1 saatlik adım sessiz saate düşüp sonucu değiştirmesin
+$tA=(new DateTimeImmutable('today 10:00',new DateTimeZone('Europe/Istanbul')))->modify('+6 days')->getTimestamp(); $total=0;
 for($i=0;$i<6;$i++){ $total+=$campaign->tick($actor['partner_id'],$tA+$i*300,true); $db->exec("UPDATE phone_outbox SET status='sent',done_at=".($tA+$i*300)." WHERE source='bulk' AND status='queued' AND source_ref NOT LIKE 'kvkk:%'"); }
 $logged=$db->query("SELECT client_id,phone FROM clinic_permit_campaign_log")->fetchAll(PDO::FETCH_KEY_PAIR);
 ok(!array_intersect(array_keys($logged),$answered) && !isset($logged['c6']),'Onaylayan/reddeden kişiye ya da aynı numaralı kayda tekrar mesaj sıralandı: '.json_encode($logged));

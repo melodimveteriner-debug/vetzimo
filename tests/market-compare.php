@@ -59,7 +59,7 @@ foreach (glob($pub.'/market-pages/*.html') as $f) ok(!preg_match($names,(string)
 foreach (['bin/market_extra.py','bin/market-features.py','public/market-showcase.css'] as $f) ok(!preg_match($names,(string)file_get_contents($root.'/'.$f)),"Rakip adı kaynakta: $f");
 
 // 3) Yeni sayfalar: dosya, site haritası, SEO, vitrin bağlantısı
-$NEW=['muayene-asistani','tahlil-fotograf-okuma','uyku-solunum-sayimi','videodan-topallik','barkodlu-satis','ilanlar','ekip-odul-prim','aile-fotograflari','hediye-sms'];
+$NEW=['muayene-asistani','tahlil-fotograf-okuma','uyku-solunum-sayimi','videodan-topallik','barkodlu-satis','ilanlar','ekip-odul-prim','aile-fotograflari','hediye-sms','ciftlik-uygulamasi'];
 $pages=array_column(json_decode((string)file_get_contents($pub.'/cpanel-market-pages.json'),true),0);
 ok(count($pages)===count(array_unique($pages)),'Site haritasında yinelenen yol var');
 $seo=(string)file_get_contents($root.'/src/MarketSeo.php');

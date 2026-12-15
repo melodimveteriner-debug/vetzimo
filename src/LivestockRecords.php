@@ -217,7 +217,7 @@ final class LivestockRecords
         $byKind = [];
         foreach ($pending as $it) $byKind[$it['kind']] = ($byKind[$it['kind']] ?? 0) + 1;
         return ['pending' => $pending, 'done' => array_slice($finished, 0, 300), 'byKind' => $byKind, 'late' => count(array_filter($pending, static fn($x) => $x['late'])), 'kinds' => self::OFFICIAL,
-            'days' => $cfg['days'], 'since' => $since, 'note' => 'VetZimo resmî sisteme otomatik bildirim göndermez. Bildirimi resmî sistemde kendi hesabınızla yapın, sonra burada "bildirildi" olarak işaretleyin.'];
+            'days' => $cfg['days'], 'since' => $since, 'note' => 'VetZimo resmî sisteme otomatik bildirim göndermez. Bildirimi resmî sistemde kendi hesabınızla yapın, sonra burada “bildirildi” olarak işaretleyin.'];
     }
 
     private function officialMark(string $p, array $a, object $b): array
@@ -831,7 +831,7 @@ final class LivestockRecords
         if ($has(['doguracak', 'dogum yaklas', 'yaklasan dogum', 'dogumu yakin', 'dogum ne zaman', 'dogum yapacak'])) {
             $days = preg_match('/(\d{1,3})\s*gun/u', $f, $m) ? min(120, (int)$m[1]) : 30;
             $rows = [];
-            foreach ($states as [$r, $st]) if ($st['expected'] && $st['expected'] <= self::addDays($today, $days) && $st['expected'] >= self::addDays($today, -7)) $rows[] = $link($r) + ['detail' => 'Beklenen: '.$st['expected'], 'sort' => $st['expected']];
+            foreach ($states as [$r, $st]) if ($st['expected'] && $st['expected'] <= self::addDays($today, $days) && $st['expected'] >= self::addDays($today, -7)) $rows[] = $link($r) + ['detail' => ($st['expected'] < $today ? 'Gecikmiş · ' : '').'Beklenen: '.$st['expected'], 'sort' => $st['expected']];
             usort($rows, static fn($x, $y) => strcmp($x['sort'], $y['sort']));
             return ['answer' => $rows ? $days.' gün içinde '.count($rows).' doğum bekleniyor'.$where.'.' : $days.' gün içinde beklenen doğum yok'.$where.'.', 'rows' => $rows];
         }

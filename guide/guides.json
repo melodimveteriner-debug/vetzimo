@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-14",
+ "updated": "2026-12-15",
  "topics": [
   {
    "id": "ilk-bakis",
@@ -1171,6 +1171,116 @@
    "tips": [
     "Rapor göstergelerinin hesap yöntemi kartların altında açıklanır.",
     "Bu ekran resmi sistemlere kendisi gönderim yapmaz; sevk ve bildirim öncesi kontrol listesi olarak kullanın."
+   ]
+  },
+  {
+   "id": "bb-ciftlik-ekip",
+   "title": "Çiftlik ekibi uygulaması ve bildirimler",
+   "icon": "📱",
+   "color": "#0f766e",
+   "category": "Büyükbaş, Koyun, Keçi",
+   "minutes": 6,
+   "summary": "Çiftçi, çoban ve sağımcıyı davetle ekleyin; telefondan kayıt ve bildirim alın, hekim onayıyla kayda dönüştürün.",
+   "keywords": "çiftlik uygulaması çiftçi çoban sağımcı ekip davet pin sesle kayıt bildirim onay excel aktarım csv fotoğraf",
+   "route": "buyukbas/ciftlik/ekip",
+   "warn": "Bu bölüm, paketinde Büyükbaş-Koyun-Keçi anahtarı açık olan kliniklerde görünür.",
+   "steps": [
+    {
+     "title": "Ekip ve davet",
+     "text": "Çiftlik yönetimi › Ekip ve bildirim bölümünde Ekip üyesi ekle ile ad, cep telefonu ve rolü (işletme sahibi, çoban, sağımcı, bakıcı / yemci, zooteknist) girin. Davet bağlantısı SMS ile gider; kişi 6 haneli PIN belirleyerek telefonundan girer. Her rol yalnız izin verilen kayıtları girer.",
+     "media": {
+      "type": "image",
+      "src": "bb-cf-ekip.webp",
+      "caption": "Çiftlik ekibi ve roller"
+     }
+    },
+    {
+     "title": "Telefondaki çiftlik uygulaması",
+     "text": "Ekip üyesi yalnız kendi işletmesinin hayvanlarını görür. Büyük düğmelerle süt, tartım, kızgınlık gibi kayıtları girer; sesle kayıt ile cümleyi söyler ve kontrol edip onaylar. Arınmadaki hayvanlar ana sayfada kırmızı uyarıyla görünür; internet yokken kayıtlar telefonda bekler ve bağlantı gelince gönderilir.",
+     "media": {
+      "type": "image",
+      "src": "bb-cf-telefon.webp",
+      "caption": "Çiftlik uygulaması: ana sayfa, sesle kayıt, hekime bildir"
+     }
+    },
+    {
+     "title": "Çiftlikten gelen bildirimler",
+     "text": "İlaç / aşı uygulaması, hasta hayvan, ölüm ve doğum sorunu bildirimleri Çiftlikten gelenler listesine düşer. İlaç bildirimini onayladığınızda uygulama kaydı oluşur ve arınma süresini siz girersiniz; ret için gerekçe zorunludur ve çiftçi gerekçeyi görür.",
+     "media": {
+      "type": "image",
+      "src": "bb-cf-gelen.webp",
+      "caption": "Onay bekleyen çiftlik bildirimleri"
+     }
+    },
+    {
+     "title": "Excel ile hayvan aktarımı ve ağıl sayımı",
+     "text": "Excel ile hayvan aktarımı sütunları (Küpe, RFID, Tür, Cinsiyet, Doğum, Irk, Grup, Ad, Ana, Baba) okur, önce önizleme gösterir ve aynı küpeyi iki kez yazmaz. Ağıl sayımında küpe veya RFID okuyucuyla (klavye kipinde) hayvanlar okutulur; eksik ve fazla hayvanlar anında listelenir.",
+     "media": {
+      "type": "image",
+      "src": "bb-cf-saha.webp",
+      "caption": "Telefonda rasyon ayrıntısı, ağıl sayımı ve toplu aktarım"
+     }
+    }
+   ],
+   "tips": [
+    "Yeni davet bağlantısı oluşturmak eski PIN ve oturumları kapatır.",
+    "Hayvan fotoğrafları küçültülerek saklanır; bir hayvana en çok 3 fotoğraf eklenebilir.",
+    "İşletme başına ekip sınırı klinik paketinize göre belirlenir."
+   ]
+  },
+  {
+   "id": "bb-ciftlik-yem",
+   "title": "Rasyon, resmî bildirim, sayım ve mera",
+   "icon": "🌾",
+   "color": "#a16207",
+   "category": "Büyükbaş, Koyun, Keçi",
+   "minutes": 7,
+   "summary": "Rasyon hazırlayın, yem deposunu izleyin, resmî bildirim listesini, sayımı, satış belgesini ve mera planını yönetin.",
+   "keywords": "rasyon yem deposu karma makinesi maliyet resmi bildirim vetbis satış belgesi qr doğrulama soy ağacı sayım düşen küpe mera otlatma risk",
+   "route": "buyukbas/ciftlik/rasyon",
+   "warn": "Bu bölüm, paketinde Büyükbaş-Koyun-Keçi anahtarı açık olan kliniklerde görünür.",
+   "steps": [
+    {
+     "title": "Rasyon hazırlayıcı ve yem deposu",
+     "text": "Yem ve rasyon bölümünde grubu, dönemi ve yemleri seçin; sistem kuru madde, enerji ve protein hedeflerine göre en düşük maliyetli karışımı önerir. Etkin rasyon, karma makinesi sırasıyla çiftlik uygulamasında da görünür ve isterseniz yem deposundan günlük olarak düşülür. Fiyatı girilmemiş yemler maliyet hesabına katılmaz.",
+     "media": {
+      "type": "image",
+      "src": "bb-cf-rasyon.webp",
+      "caption": "Rasyonlar ve işletmedeki gruplar"
+     }
+    },
+    {
+     "title": "Resmî bildirim listesi",
+     "text": "Doğum, alım, satış ve ölüm gibi resmî sisteme bildirilmesi gereken olaylar son günleriyle listelenir. VetZimo resmî sisteme kendisi gönderim yapmaz; bildirimi kendi hesabınızla yaptıktan sonra seçip bildirildi olarak işaretlersiniz.",
+     "media": {
+      "type": "image",
+      "src": "bb-cf-resmi.webp",
+      "caption": "Bekleyen ve geciken resmî bildirimler"
+     }
+    },
+    {
+     "title": "Ağıl sayımı, düşen küpe, satış belgesi",
+     "text": "Ağıl sayımı grubun beklenen hayvanlarını okutulanlarla karşılaştırır; düşen veya kayıp küpeler ayrıca izlenir. Hayvan dosyası bölümünde satış belgesi (QR) düzenlenir; alıcı QR kodu okutarak belgenin geçerli, süresi dolmuş ya da iptal edilmiş olduğunu görür. Soy ağacı ana ve baba bağlarıyla gösterilir.",
+     "media": {
+      "type": "image",
+      "src": "bb-cf-sayim.webp",
+      "caption": "Ağıl sayımı ve düşen küpeler"
+     }
+    },
+    {
+     "title": "Mera planı ve risk uyarıları",
+     "text": "Risk ve mera bölümünde parselleri çizip otlatma günlerini girersiniz; sistem en uzun dinlenen parseli önerir. Risk uyarıları süt düşüşü, vücut kondisyonu, geviş süresi, meme ve ayak kayıtlarından ketoz, mastitis ve topallık gibi riskleri hayvan bazında gerekçesiyle öne çıkarır ve yapılacak işi önerir.",
+     "media": {
+      "type": "image",
+      "src": "bb-cf-mera.webp",
+      "caption": "Mera haritası ve önerilen parsel"
+     }
+    }
+   ],
+   "tips": [
+    "Rasyon bir öneridir; son karar veteriner hekim veya zooteknist tarafındandır.",
+    "Satış belgesi kodu açık saklanmaz; iptal edilen belge doğrulamada iptal olarak görünür.",
+    "Yem fiyatlarını girmeden rasyon maliyeti eksik hesaplanır."
    ]
   }
  ]

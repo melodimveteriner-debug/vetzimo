@@ -701,7 +701,7 @@ final class LivestockFarm
         }
         $counts = $this->lv->all("SELECT species, sex, COUNT(*) n FROM lv_animal WHERE partner_id=? AND farm_id=? AND status='aktif' GROUP BY species, sex", [$p, $farm]);
         $groups = array_column($this->lv->all("SELECT DISTINCT grp FROM lv_animal WHERE partner_id=? AND farm_id=? AND status='aktif' AND grp<>'' ORDER BY grp LIMIT 100", [$p, $farm]), 'grp');
-        $mine = $this->lv->all("SELECT e.kind,e.at,e.num,a.tag FROM lv_event e JOIN lv_animal a ON a.partner_id=e.partner_id AND a.id=e.animal_id WHERE e.partner_id=? AND e.farm_id=? AND e.author=? AND e.voided=0 ORDER BY e.created_at DESC LIMIT 15", [$p, $farm, $m['actor']['name']]);
+        $mine = $this->lv->all("SELECT e.kind,e.at,e.num,a.tag FROM lv_event e JOIN lv_animal a ON a.partner_id=e.partner_id AND a.id=e.animal_id WHERE e.partner_id=? AND e.farm_id=? AND (e.author=? OR e.author LIKE ?) AND e.voided=0 ORDER BY e.created_at DESC LIMIT 15", [$p, $farm, $m['actor']['name'], addcslashes(mb_substr($m['name'], 0, 100), '%_\\').' (%)']);
         $next = $this->lv->one("SELECT day,tm,vet FROM lv_visit WHERE partner_id=? AND farm_id=? AND status IN ('planli','yolda') AND day>=? ORDER BY day,tm LIMIT 1", [$p, $farm, $today]);
         $pending = (int)$this->lv->one("SELECT COUNT(*) n FROM lv_field_report WHERE partner_id=? AND farm_id=? AND status='bekliyor'", [$p, $farm])['n'];
         $clinic = $this->lv->one('SELECT name,phone FROM partner_account WHERE id=?', [$p]);

@@ -153,6 +153,20 @@ $X('feed.ration.status',['id'=>$cs2['id'],'status'=>'aktif']);
 ok((int)$db->query("SELECT COUNT(*) FROM lv_ration WHERE farm_id=".$db->quote($farm)." AND status='aktif'")->fetchColumn()===1,'Aynı gruba iki etkin rasyon');
 $rv=$XG('feed.ration',['id'=>$cs2['id']]);
 ok($rv['ration']['headNow']===6 && $rv['ration']['mixing']['total']>0,'Karma çizelgesi hatalı');
+// Saha ekranında rasyon ayrıntısı: yalnız kendi işletmesi, fiyat yalnız hesap yetkisinde, yetkisiz rol giremez
+$mZ=$X('farm.team.save',['farm'=>$farm,'name'=>'Sentetik Zooteknist','phone'=>'05559990009','role'=>'zootekni','invite'=>true]);
+$MZ=['__t'=>$farmApi->auth($o(['op'=>'invite.accept','invite'=>substr($mZ['invite'],11),'pin'=>'615283']),'192.0.2.4',$login,time())['session']];
+$zl=$FG($MZ,['view'=>'ration.list']);
+ok(count($zl['rations'])>=1 && array_filter($zl['rations'],fn($r)=>$r['cost_head']!==null)===[],'Zooteknist rasyon fiyatını gördü');
+$z1=$FG($MZ,['view'=>'ration.one','id'=>$cs2['id']]);
+ok(count($z1['lines'])>=3 && $z1['ration']['cost_head']===null && ($z1['mixing']['total']??0)>0,'Saha rasyon ayrıntısı hatalı');
+ok($FG($M2,['view'=>'ration.one','id'=>$cs2['id']])['ration']['cost_head']!==null,'İşletme sahibi rasyon maliyetini göremedi');
+fails(fn()=>$FG($M1,['view'=>'ration.one','id'=>$cs2['id']]),'Sağımcı rasyon ayrıntısı açtı',403);
+$csOther=$X('feed.ration.save',['farm'=>$farm2,'group'=>'Besi','species'=>'sigir','name'=>'Komşu rasyon (sentetik)','stage'=>'sagmal','params'=>['bw'=>650,'milk'=>30],'items'=>$items]);
+fails(fn()=>$FG($M2,['view'=>'ration.one','id'=>$csOther['id']]),'Başka işletmenin rasyonu açıldı',404);
+fails(fn()=>$FG($MZ,['view'=>'ration.one','id'=>'yok'.str_repeat('0',21)]),'Olmayan rasyon açıldı',404);
+// "Son kayıtlarım": ekip üyesinin kendi kaydı görünür
+ok(count(array_filter($FG($M1,['view'=>'home'])['mine'],fn($e)=>$e['kind']==='milk'))>=1,'Son kayıtlarım listesinde sağımcının süt kaydı yok');
 
 // --- Yem deposu, otomatik düşüm (paralel tekrarsız), çiftlik hesabı
 foreach($sol['lines'] as $ln) if($ln['kg']>0) $X('feed.stock.move',['farm'=>$farm,'feed'=>$ln['feed'],'kind'=>'alim','day'=>$D('-3 days'),'kg'=>5000,'amount'=>25000,'supplier'=>'Sentetik Yem']);

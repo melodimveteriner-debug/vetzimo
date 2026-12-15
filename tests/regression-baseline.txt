@@ -44,6 +44,7 @@ emergency-quality
 expense-book
 external-import
 family-photos
+farm-pages
 finance
 finance-ops
 home-visit

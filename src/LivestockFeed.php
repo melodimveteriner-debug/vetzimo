@@ -134,7 +134,8 @@ final class LivestockFeed
         if (empty($m['perms'][$need])) throw new RuntimeException('Bu bölüm için yetkiniz yok.', 403);
         return match ($view) {
             'feed.stock' => $this->stockView($p, $farm) + ['feeds' => $this->library($p, false)],
-            'ration.list' => $this->rations($p, $farm),
+            'ration.list' => (function () use ($p, $farm, $m) { $d = $this->rations($p, $farm); if (empty($m['perms']['finance'])) foreach ($d['rations'] as &$r) $r['cost_head'] = null; return $d; })(),
+            'ration.one' => $this->fieldRation($m, $farm, (string)($q['id'] ?? '')),
             'fin.ledger' => $this->ledger($p, $farm, $q),
             default => throw new RuntimeException('Görünüm bulunamadı.', 404),
         };
@@ -486,6 +487,21 @@ final class LivestockFeed
         $r['farm'] = $f['name'];
         $r['mixing'] = self::mixing($r['result']['lines'] ?? [], max(1, (int)($r['head'] ?: $r['headNow'])));
         return ['ration' => $r, 'feeds' => $this->library($p, false), 'stages' => self::STAGES, 'note' => self::NOTE];
+    }
+
+    /** Çiftlik ekibi için rasyon: yalnız kendi işletmesi; karışım sırası ve baş başına miktar. Fiyat yalnız hesap yetkisi olana. */
+    private function fieldRation(array $m, array $farm, string $id): array
+    {
+        $p = $m['partner_id'];
+        $r = $this->lv->one("SELECT id,grp,species,name,stage,head,cost_head,status,result,updated_at,author FROM lv_ration WHERE partner_id=? AND id=? AND farm_id=? AND status<>'arsiv'", [$p, $id, $farm['id']]);
+        if (!$r) throw new RuntimeException('Rasyon bulunamadı.', 404);
+        $res = json_decode((string)$r['result'], true) ?: [];
+        $head = max(1, (int)($r['head'] ?: $this->headCount($p, $farm['id'], $r['grp'], $r['species'])));
+        $lines = array_values(array_map(static fn($l) => ['name' => (string)($l['name'] ?? ''), 'kind' => (string)($l['kind'] ?? ''), 'kg' => (float)($l['kg'] ?? 0), 'dmKg' => (float)($l['dmKg'] ?? 0)], array_filter($res['lines'] ?? [], static fn($l) => (float)($l['kg'] ?? 0) > 0)));
+        $fin = !empty($m['perms']['finance']);
+        unset($r['result']);
+        if (!$fin) $r['cost_head'] = null;
+        return ['ration' => $r + ['dmi' => $res['got']['dmi'] ?? null], 'lines' => $lines, 'mixing' => self::mixing($lines, $head), 'stages' => self::STAGES, 'note' => self::NOTE];
     }
 
     private function headCount(string $p, string $farm, string $grp, string $species): int

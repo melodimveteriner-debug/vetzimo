@@ -81,6 +81,16 @@ ART_NEW = {
   <g class="ms-pulse"><rect x="170" y="76" width="128" height="30" rx="10" fill="#e3f6ec"/><text x="234" y="96" text-anchor="middle" font-size="11" font-weight="700" fill="#14804a">Paket hediyesi</text></g>
   <rect x="170" y="120" width="128" height="36" rx="12" class="ms-soft"/><rect class="ms-bar ms-b" x="182" y="134" width="70" height="8" rx="4"/><text x="286" y="142" text-anchor="end" font-size="10" font-weight="700" fill="#1f2a44">SMS</text>
  </svg>''',
+ 'farmapp': '''<svg class="ms-art" viewBox="0 0 320 180" role="img" aria-label="Çiftlik ekibinin telefondan girdiği kayıtlar klinikte rasyon ve karma çizelgesine dönüşüyor">
+  <rect x="22" y="16" width="78" height="148" rx="16" fill="#1f2a44"/><rect x="29" y="30" width="64" height="118" rx="7" class="ms-d"/><circle cx="61" cy="156" r="3" class="ms-d"/>
+  <g><rect class="ms-row ms-g" x="35" y="38" width="52" height="20" rx="6" opacity=".85"/><rect class="ms-row ms-b" x="35" y="64" width="52" height="20" rx="6" opacity=".7"/><rect class="ms-row ms-c" x="35" y="90" width="52" height="20" rx="6" opacity=".7"/><rect class="ms-row ms-e" x="35" y="116" width="52" height="20" rx="6" opacity=".7"/></g>
+  <text x="41" y="52" font-size="9" font-weight="700" fill="#fff">Süt 28 L</text><text x="41" y="78" font-size="9" font-weight="700" fill="#fff">Tartım</text>
+  <g><rect class="ms-move ms-g" style="--dx:70px" x="104" y="52" width="22" height="12" rx="6"/><rect class="ms-move ms-b" style="--dx:70px;animation-delay:.9s" x="104" y="84" width="22" height="12" rx="6"/><rect class="ms-move ms-c" style="--dx:70px;animation-delay:1.8s" x="104" y="116" width="22" height="12" rx="6"/></g>
+  <rect x="190" y="16" width="112" height="148" rx="14" class="ms-soft"/><text x="202" y="38" font-size="11" font-weight="700" fill="#1f2a44">Rasyon</text>
+  <g><rect class="ms-fill" x="202" y="48" width="84" height="9" rx="4" fill="#3fae6a"/><rect class="ms-fill" x="202" y="64" width="62" height="9" rx="4" fill="#d97706"/><rect class="ms-fill" x="202" y="80" width="74" height="9" rx="4" fill="#2a78d6"/></g>
+  <text x="202" y="110" font-size="10" fill="#64748b">Karma sırası</text>
+  <g><path class="ms-tick" d="M204 124l5 5 10-10"/><path class="ms-tick" d="M204 144l5 5 10-10"/></g><path d="M226 126h56M226 146h44" class="ms-line" stroke-width="3" opacity=".35"/>
+ </svg>''',
 }
 
 FEATURES_NEW = [
@@ -111,6 +121,9 @@ FEATURES_NEW = [
  ('/platform/ozellikler/hediye-sms', 'gift', 'Paketler', 'Pakete hediye SMS',
   'Hediye SMS kampanyası açıkken, seçtiğiniz paketin hediye SMS kredisi abonelik başladığında hesabınıza bir kez yüklenir; hatırlatmalara ilk günden başlarsınız.',
   'İlk günden mesaj gönderin', ['Hediye miktarı paketler sayfasında her paketin altında yazar; satın alma veya paket ataması tamamlanınca kendiliğinden yüklenir.', 'Yüklenen hediye kredisi bakiyenizde kalır ve kullanılmaya devam eder; ek SMS paketleriyle birlikte tek bakiyede izlenir.', 'Kredi hareketleri “Paket hediyesi” açıklamasıyla kayıt defterinde görünür; aynı dönem için iki kez yüklenmez.']),
+ ('/platform/ozellikler/ciftlik-uygulamasi', 'farmapp', 'Büyükbaş', 'Çiftlik ekibi uygulaması ve rasyon',
+  'Çiftçi, çoban ve sağımcı kendi telefonundan süt, tartım, hastalık ve doğum kaydı girer; hekim kayıtları klinikte görür, rasyonu hazırlar ve karma çizelgesini ekibe gönderir.',
+  'Sahadaki herkes aynı sürüde', ['Ekip üyesi SMS ile gelen davet ve PIN ile girer; herkes yalnız yetkili olduğu kaydı görür, yem fiyatı ve maliyet yalnız işletme sahibine açıktır.', 'Rasyon hazırlayıcı kuru madde, enerji, protein, lif, kalsiyum ve fosfor dengesini hesaplar; karma çizelgesi baş sayısına göre yükleme sırasıyla çıkar, son karar hekim veya zooteknistindir.', 'Resmî bildirim listesi, ağıl sayımı, RFID okuyucu, Excel ile hayvan aktarımı, karekodla doğrulanan satış belgesi, mera planı ve sürü risk uyarıları aynı bölümde.']),
 ]
 
 # ───────────────────────── Karşılaştırma ─────────────────────────

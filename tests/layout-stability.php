@@ -77,13 +77,13 @@ ok(str_contains($ownHtml, 'identity.css?v=20261214-r71') && str_contains($ownHtm
 $style = (string)file_get_contents($root.'/public/style.css');
 $app = (string)file_get_contents($root.'/public/index.html');
 ok(str_contains($style, '.workspace>#main{min-height:calc(100vh - 52px)}'), 'Klinik ana alanı en az bir ekran boyu yer tutmalı');
-ok(str_contains($app, 'style.css?v=20261215-r109') && str_contains($app, 'livestock.css?v=19'), 'Klinik sayfası güncel stil sürümlerini yüklemeli');
+ok(str_contains($app, 'style.css?v=20261215-r109') && str_contains($app, 'livestock.css?v=20'), 'Klinik sayfası güncel stil sürümlerini yüklemeli');
 $lv = (string)file_get_contents($root.'/public/livestock.js');
 $lvCss = (string)file_get_contents($root.'/public/livestock.css');
 ok(str_contains($lv, 'class="lv-ring lv-ring-wait" data-lv-ring>') && !str_contains($lv, 'data-lv-ring hidden>'), 'Halka gizli değil, görünmez yer tutucu olarak başlamalı');
 ok(str_contains($lv, 'ring.hidden = !total;') && str_contains($lv, 'ring.classList.remove("lv-ring-wait")'), 'Halka veri gelince görünmeli, hayvan yoksa yer bırakmamalı');
 ok(str_contains($lvCss, '.lv-ring.lv-ring-wait,.lv-ring.lv-ring-wait .fg{visibility:hidden;animation:none}'), 'Halka yer tutucu stili olmalı');
-ok(str_contains((string)file_get_contents($root.'/public/app.js'), 'import("./livestock.js?v=18")'), 'Uygulama güncel büyükbaş betiğini yüklemeli');
+ok(str_contains((string)file_get_contents($root.'/public/app.js'), 'import("./livestock.js?v=19")'), 'Uygulama güncel büyükbaş betiğini yüklemeli');
 
 // Üst menü alt listeleri (Ayarlar, Raporlar, Hastalar…) fareyle açıldığında da ekrana sığdırılmalı: sağdan taşmasın, altta kesilmesin.
 $app = (string)file_get_contents($root.'/public/app.js');

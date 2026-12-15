@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-// Klinik Rehberi büyükbaş/koyun/keçi bölümü: 9 konu, her ana bölüm için görsel, iki video (+ kapak), metinlerin
+// Klinik Rehberi büyükbaş/koyun/keçi bölümü: 11 konu (çiftlik ekibi + rasyon/resmî/sayım/mera dahil), her ana bölüm için görsel, iki video (+ kapak), metinlerin
 // 13 dilde karşılığı, sayfa bağlantılarının uygulamadaki büyükbaş sekmelerine gitmesi ve eşzamanlı okumada aynı içerik.
 use VetNet\Cpanel\{Database,Installer,ClinicGuide};
 require __DIR__.'/bootstrap.php';
@@ -25,9 +25,9 @@ $data = $g->topics(['role' => 'dealer', 'partner_id' => $partner]);
 
 $cat = 'Büyükbaş, Koyun, Keçi';
 $bb = array_values(array_filter($data['topics'], fn($t) => ($t['category'] ?? '') === $cat));
-ok(count($bb) === 9, 'Büyükbaş rehberinde 9 konu beklenirdi: '.count($bb));
+ok(count($bb) === 11, 'Büyükbaş rehberinde 11 konu beklenirdi: '.count($bb));
 $ids = array_column($bb, 'id');
-foreach (['bb-baslangic','bb-kayit','bb-tedavi','bb-toplu','bb-ureme','bb-meme-ayak','bb-zeka','bb-kucukbas','bb-saha'] as $id) ok(in_array($id, $ids, true), 'Konu eksik: '.$id);
+foreach (['bb-baslangic','bb-kayit','bb-tedavi','bb-toplu','bb-ureme','bb-meme-ayak','bb-zeka','bb-kucukbas','bb-saha','bb-ciftlik-ekip','bb-ciftlik-yem'] as $id) ok(in_array($id, $ids, true), 'Konu eksik: '.$id);
 ok(count($data['topics']) >= 27 && in_array('ilk-bakis', array_column($data['topics'], 'id'), true), 'Eski rehber konuları kayboldu');
 
 // Sayfa bağlantıları uygulamadaki gerçek büyükbaş sekmelerine gider.
@@ -37,7 +37,7 @@ ok(!preg_match('/class="[^"]*\blv-btn\b/', $js), "Büyükbaş ekranında tanıms
 $media = array_flip(scandir($root.'/guide/media'));
 $images = 0; $videos = 0;
 foreach ($bb as $t) {
-    ok(preg_match('~\Abuyukbas/(isler|hayvanlar|toplu|ureme|ziyaret|zeka/[a-z]+)\z~', (string)$t['route']) === 1, 'Geçersiz sayfa bağlantısı: '.$t['route']);
+    ok(preg_match('~\Abuyukbas/(isler|hayvanlar|toplu|ureme|ziyaret|zeka/[a-z]+|ciftlik/(ekip|rasyon))\z~', (string)$t['route']) === 1, 'Geçersiz sayfa bağlantısı: '.$t['route']);
     if (str_starts_with($t['route'], 'buyukbas/zeka/')) ok(str_contains($js, '["'.substr($t['route'], 14).'", '), 'Sürü zekâsı bölümü yok: '.$t['route']);
     ok(($t['warn'] ?? '') !== '' && count($t['steps']) >= 2 && ($t['tips'] ?? []) !== [], 'Konu içeriği eksik: '.$t['id']);
     foreach ($t['steps'] as $s) {
@@ -47,7 +47,7 @@ foreach ($bb as $t) {
         else $images++;
     }
 }
-ok($images >= 18 && $videos === 2, "Görsel/video sayısı eksik ($images görsel, $videos video)");
+ok($images >= 26 && $videos === 2, "Görsel/video sayısı eksik ($images görsel, $videos video)");
 // Dosya imzaları: webp ve mp4 (faststart: moov başta) gerçekten o biçimde.
 foreach (['bb-uygulama.webp','v-bb-zeka-poster.webp'] as $f) ok(substr((string)file_get_contents($root.'/guide/media/'.$f, false, null, 0, 12), 8, 4) === 'WEBP', 'WEBP değil: '.$f);
 foreach (['v-bb-uygulama.mp4','v-bb-zeka.mp4'] as $f) {
