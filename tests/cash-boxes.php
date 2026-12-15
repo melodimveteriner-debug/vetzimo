@@ -56,6 +56,8 @@ $s->sales=[$S('s1','merkez','800.00','500.00','Nakit'),$S('s2','merkez','300.00'
   $S('s4','merkez','700.00','700.00','Nakit','c1','ortak'),$S('s5','kuzey','400.00','400.00','Nakit','c2'),
   $S('s6','merkez','900.00','900.00','Nakit')];
 $s->sales[5]->date='2026-12-10'; // eski gün: kasa açılışından önce, sayılmaz
+// Ortak şubede atBranch yazılmamış ama sunucunun "site" işaretiyle girilmiş satış (personel/şube yöneticisi oturumu): yalnız o şubenin kasası
+$s8=$S('s8site','merkez','250.00','250.00','Nakit'); $s8->site='ortak'; $s->sales[]=$s8;
 $s->collections=[(object)['id'=>'k1','branch'=>'merkez','sale'=>'s3','client'=>'c1','date'=>$day,'amount'=>'200.00','method'=>'Havale','createdAt'=>$before],
   (object)['id'=>'k2','branch'=>'merkez','sale'=>'s3','client'=>'c1','date'=>$day,'amount'=>'300.00','method'=>'Borç silme','createdAt'=>$before]];
 $s->expenses=[(object)['id'=>'e1','branch'=>'merkez','date'=>$day,'type'=>'Gider','detail'=>'Temizlik malzemesi','amount'=>'100.00','method'=>'Nakit','createdAt'=>$before],
@@ -106,7 +108,7 @@ ok(count(array_filter($o['ledger'],fn($x)=>$x['kind']==='record'))===5,'hareket 
 // Ortak şube: s4 yalnız orada (kasası yokken eşleşmemiş yöntem olarak görünür)
 $act($boss,'defaults',['branch'=>'ortak']);
 $oo=$ov($boss,'ortak'); $ob=[]; foreach ($oo['boxes'] as $b) $ob[$b['kind']]=$b['balance'];
-ok($ob['cash']===70000 && $ob['pos']===0,'ortak şube atBranch ayrımı yanlış: '.json_encode($ob));
+ok($ob['cash']===95000 && $ob['pos']===0,'ortak şube atBranch/site ayrımı yanlış (s4 700 + s7 250 beklenir): '.json_encode($ob));
 ok(fails(fn()=>$ov($A('staff','ortak'),'merkez'),403),'ortak şube personeli Merkez kasasını gördü');
 // Kuzey: kasası yok → boş liste, eşleşmemiş yöntem yok (kasa yokken okuma yapılmaz)
 $ok=$ov($kmgr,'kuzey'); ok($ok['boxes']===[] && $ok['stats']['total']===0,'Kuzey kasası olmadan bakiye çıktı');

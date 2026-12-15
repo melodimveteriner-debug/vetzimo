@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace VetNet\Cpanel;
 
 require_once __DIR__.'/CareTeam.php';
+require_once __DIR__.'/CashBoxes.php';
 
 use PDO;
 use RuntimeException;
@@ -104,22 +105,23 @@ final class FinanceOps
      * $at: işlemin fiilen yapıldığı şube. Ortak kayıt kullanan şubede satışlar veri şubesine yazılır ve atBranch alanı
      * fiziksel şubeyi taşır; atBranch'ı olmayan (eski) kayıtlar veri şubesinin kendisine sayılır.
      */
-    private static function atMatches(object $row, string $data, ?string $at): bool
+    private static function atMatches(object $row, string $data, ?string $at, array $group = []): bool
     {
         if ($at === null) return true;
-        $mark = (string)($row->atBranch ?? '');
+        $mark = CashBoxes::physical($row, $data, $group);
         return $at === $data ? ($mark === '' || $mark === $data) : $mark === $at;
     }
 
     public static function cardTotals(object $state, string $branch, string $day, ?string $at = null): array
     {
         $rows = [];
+        $group = []; foreach ($state->branches ?? [] as $b) if (is_object($b) && isset($b->id)) $group[(string)$b->id] = (string)((($b->sharedWith ?? '') ?: $b->id));
         foreach ($state->sales ?? [] as $s) {
-            if (($s->branch ?? '') !== $branch || substr((string)($s->date ?? ''), 0, 10) !== $day || ($s->method ?? '') !== 'Kart' || !self::atMatches($s, $branch, $at)) continue;
+            if (($s->branch ?? '') !== $branch || substr((string)($s->date ?? ''), 0, 10) !== $day || ($s->method ?? '') !== 'Kart' || !self::atMatches($s, $branch, $at, $group)) continue;
             $c = self::cents($s->paid ?? 0); if ($c > 0) $rows[] = ['kind' => 'Satış', 'id' => $s->id, 'cents' => $c, 'time' => substr((string)($s->createdAt ?? ''), 11, 5), 'client' => $s->client ?? ''];
         }
         foreach ($state->collections ?? [] as $c) {
-            if (($c->branch ?? '') !== $branch || substr((string)($c->date ?? ''), 0, 10) !== $day || ($c->method ?? '') !== 'Kart' || !self::atMatches($c, $branch, $at)) continue;
+            if (($c->branch ?? '') !== $branch || substr((string)($c->date ?? ''), 0, 10) !== $day || ($c->method ?? '') !== 'Kart' || !self::atMatches($c, $branch, $at, $group)) continue;
             $rows[] = ['kind' => 'Tahsilat', 'id' => $c->id, 'cents' => self::cents($c->amount ?? 0), 'time' => substr((string)($c->createdAt ?? ''), 11, 5), 'client' => ''];
         }
         return ['rows' => $rows, 'total' => array_sum(array_column($rows, 'cents'))];

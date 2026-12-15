@@ -223,6 +223,8 @@ final class CashBoxes
         if ($set === false || $from > $to) return [];
         WorkspaceRepository::headroom(256);
         $data = $site['data'];
+        // Fiziksel şube: atBranch; yoksa sunucunun her yeni kayda yazdığı "site" (aynı veri grubundaki bir şubeyse); o da yoksa veri şubesi.
+        $group = array_map(static fn($s) => $s['data'], $this->branches($partner));
         $out = [];
         $r = $this->db->prepare("SELECT record_data FROM clinic_record WHERE set_id=? AND collection=? AND branch_id=? AND JSON_VALUE(record_data,'$.date') BETWEEN ? AND ?");
         foreach (['sales', 'collections', 'payments', 'expenses'] as $coll) {
@@ -230,7 +232,7 @@ final class CashBoxes
             while (($raw = $r->fetchColumn()) !== false) {
                 $x = json_decode((string)$raw);
                 if (!is_object($x)) continue;
-                $mark = (string)($x->atBranch ?? '');
+                $mark = self::physical($x, $data, $group);
                 if ($site['id'] === $data ? ($mark !== '' && $mark !== $data) : $mark !== $site['id']) continue;
                 $day = substr((string)($x->date ?? ''), 0, 10);
                 if ($day < $from || $day > $to) continue;
@@ -249,6 +251,19 @@ final class CashBoxes
             $r->closeCursor();
         }
         return $out;
+    }
+
+    /**
+     * Kaydın fiilen yapıldığı şube işareti ('' = veri şubesinin kendisi). Ortak kayıt kullanan şubelerde istemci atBranch yazar;
+     * yazılmayan yollarda (personel/şube yöneticisi oturumu, bayi yöneticisinin seçili şubesi) sunucunun yazdığı "site" kullanılır.
+     * @param array<string,string> $group şube → veri şubesi
+     */
+    public static function physical(object $row, string $data, array $group): string
+    {
+        $mark = (string)($row->atBranch ?? '');
+        if ($mark !== '') return $mark;
+        $site = (string)($row->site ?? '');
+        return $site !== '' && $site !== $data && ($group[$site] ?? null) === $data ? $site : '';
     }
 
     /** @return list<array<string,mixed>> kasa hareketleri (aktarım/düzeltme/ters kayıt) */
