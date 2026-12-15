@@ -67,6 +67,7 @@ market-seo
 market-verification
 merge
 multi-clinic
+new-dealer-sms
 no-collisions
 open-api
 owner-duplicates

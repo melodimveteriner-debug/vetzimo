@@ -586,7 +586,7 @@ TXT;
         $given = $record['choices'] ?? [];
         foreach ($doc['choices'] as $key => $label) {
             $choices .= $mode === 'sign'
-                ? '<label class="pm-choice"><input type="checkbox" name="'.$e($key).'"><span>'.$e($label).'</span></label>'
+                ? '<label class="pm-choice"><input type="checkbox" name="'.$e($key).'" checked><span>'.$e($label).'</span></label>'
                 : '<li>'.(!empty($given[$key]) ? '☑ <b>Onay verildi</b>' : '☐ Onay verilmedi').' — '.$e($label).'</li>';
         }
         $onboard = $mode === 'sign' && !empty($doc['onboard']);
@@ -604,10 +604,10 @@ TXT;
             .($platform !== '' ? '<section class="pm-card"><h2>2. Dijital hizmet metinleri</h2><p>Klinik kayıtları ve hasta sahibi portalı Vetzimo.com altyapısında sunulur. İlgili metinler:</p><ul class="pm-links">'.$platform.'</ul></section>' : '');
         if ($mode === 'sign') {
             $body .= '<form class="pm-card pm-form" id="pmForm" data-hash="'.$e($hash).'"'.($onboard ? ' data-onboard="1"' : '').' novalidate>'
-                .'<label class="pm-choice pm-read"><input type="checkbox" name="read" required><span>Yukarıdaki aydınlatma metnini ve dijital hizmet metinlerini okudum, anladım.</span></label>'
-                .'<h2>3. İletişim izinleri <small>(isteğe bağlı, her biri ayrı)</small></h2><p class="pm-muted">İzin vermeseniz de klinik hizmeti almaya devam edersiniz. İzinlerinizi istediğiniz zaman geri alabilirsiniz.</p>'.$choices
+                .'<label class="pm-choice pm-read"><input type="checkbox" name="read" required checked><span>Yukarıdaki aydınlatma metnini ve dijital hizmet metinlerini okudum, anladım.</span></label>'
+                .'<h2>3. İletişim izinleri <small>(hepsi işaretli gelir, her biri ayrı)</small></h2><p class="pm-muted">İstemediğiniz iznin işaretini kaldırmanız yeterli. İzin vermeseniz de klinik hizmeti almaya devam edersiniz; izinlerinizi istediğiniz zaman geri alabilirsiniz.</p>'.$choices
                 .'<h2>4. Beyan ve imza</h2><p class="pm-decl">'.$e($doc['declaration']).'</p>'
-                .'<label class="pm-field">Adınız ve soyadınız<input name="signerName" autocomplete="name" maxlength="120" required></label>'
+                .'<label class="pm-field">Adınız ve soyadınız<input name="signerName" autocomplete="name" maxlength="120" required value="'.$e(mb_substr(trim((string)($doc['client'] ?? '')), 0, 120)).'"></label>'
                 .'<div class="pm-sign"><canvas id="pmPad" width="900" height="300" aria-label="İmza alanı"></canvas><button type="button" id="pmClear" class="pm-link">İmzayı temizle</button><span class="pm-hint">Parmağınızla veya kalemle imzanızı atın</span></div>'
                 .'<p class="pm-error" id="pmError" role="alert"></p>'
                 .'<div class="pm-actions"><button type="submit" class="pm-primary">'.($onboard ? 'Okudum, onaylıyorum ve imzalıyorum' : 'Onaylıyorum ve imzalıyorum').'</button><button type="button" id="pmDecline" class="pm-secondary">'.'Onaylamıyorum'.'</button></div>'

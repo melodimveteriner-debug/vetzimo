@@ -21,7 +21,7 @@ final class PhoneGateway
     // Varsayılanlar araştırmaya dayanır: Android 30 dakikada 30'dan fazla SMS'te kullanıcı onayı ister (SMS arası ≥ 60 sn);
     // WhatsApp için resmi sınır yoktur, sabit değil rastgele aralık ve saatte 30'un altı önerilir (120 sn ±%20 ≈ saatte 30).
     public const DEFAULTS = ['sms' => false, 'simSlot' => '', 'smsInterval' => 75, 'smsPerDay' => 150,
-        'whatsapp' => 'off', 'waRiskAccepted' => false, 'waInterval' => 120, 'waPerDay' => 100, 'sendStart' => '10:00', 'sendHours' => 9, 'both' => false, 'smsAscii' => true, 'apps' => false, 'smsVia' => 'vetzimo', 'smsViaSet' => false];
+        'whatsapp' => 'off', 'waRiskAccepted' => false, 'waInterval' => 120, 'waPerDay' => 100, 'sendStart' => '10:00', 'sendHours' => 9, 'both' => false, 'smsAscii' => true, 'apps' => false, 'smsVia' => 'vetzimo', 'smsViaSet' => false, 'smsVzOnly' => false];
     /** Günlük SMS sınırının üst değeri (VetZimo SMS); telefon hattında ayrıca Android sınırı ve aralık uygulanır. */
     public const MAX_PER_DAY = 50000;
     private const STALE = 900; // sonuç bildirilmeyen işler 15 dakika sonra "belirsiz" olur, tekrar gönderilmez
@@ -55,6 +55,9 @@ final class PhoneGateway
         if (!$s['smsViaSet']) $s['smsVia'] = 'vetzimo';
         return $s;
     }
+
+    /** Kredi bitince SMS kendiliğinden telefon hattına dönebilir mi? Yolu seçmiş ya da VetZimo SMS ile açılmış bayide hayır. */
+    private static function phoneFallback(array $s): bool { return !$s['smsViaSet'] && !$s['smsVzOnly']; }
 
     /** Telefon hattından SMS gönderimi kullanılabilir mi (SMS anahtarı açık ve eşleşmiş telefon var)? */
     private function phoneSms(string $partner, ?array $s = null): bool
@@ -94,7 +97,8 @@ final class PhoneGateway
         if ($s['smsVia'] !== 'vetzimo' || !(new SmsProvider($this->db))->ready()) return '';
         // Yolu henüz kendisi seçmemiş klinik: kredisi yoksa ve telefonu eşleşmişse SMS eskisi gibi telefon hattından gider
         // (bugün telefonla çalışan klinikler bu güncellemeyle durmaz). "VetZimo'dan gönder"i açıkça seçen klinik krediyle çalışır.
-        if (!$s['smsViaSet'] && (new AddonPackages($this->db))->balance($partner, AddonPackages::VSMS) <= 0 && $this->phoneSms($partner, $s)) return '';
+        // Yeni açılan bayi (smsVzOnly) telefon hattına kendiliğinden geçmez; telefonu isteyen Ayarlar'dan kendisi seçer.
+        if (self::phoneFallback($s) && (new AddonPackages($this->db))->balance($partner, AddonPackages::VSMS) <= 0 && $this->phoneSms($partner, $s)) return '';
         return 'netgsm';
     }
 
@@ -336,7 +340,7 @@ final class PhoneGateway
             $addon = new AddonPackages($this->db);
             if ($addon->consumeUnits($partner, AddonPackages::VSMS, $units, $charge, $now)) {
                 // Kredi ayrıldı: mesaj Netgsm'den gider.
-            } elseif (!$this->settings($partner)['smsViaSet'] && $this->phoneSms($partner)) {
+            } elseif (self::phoneFallback($this->settings($partner)) && $this->phoneSms($partner)) {
                 // Kredi bu mesaja yetmiyor ama telefon eşleşmiş: mesaj kliniğin telefon hattından gider.
                 $via = ''; $units = 0; $charge = '';
                 $this->checkMonthlyLimit($partner, $channel, $source, $ref, $now);

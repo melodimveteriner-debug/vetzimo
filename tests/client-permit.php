@@ -27,7 +27,9 @@ $open=$permits->open($token,$now);
 ok(str_contains($open['doc']['notice'],'Pati Veteriner Kliniği') && str_contains($open['doc']['notice'],'Odunpazarı') && !preg_match('/\{(klinik|adres|telefon|eposta)\}/',$open['doc']['notice']),'Aydınlatma metni klinik bilgisiyle doldurulmadı');
 ok(count($open['doc']['platform'])===4 && count($open['doc']['choices'])===4,'Platform metinleri veya izin seçenekleri eksik');
 $html=ClientPermit::html($open['doc'],$open['hash'],'sign');
-ok(!preg_match('/<input type="checkbox" name="(sms|whatsapp|email|marketing)" checked/',$html) && str_contains($html,'Onaylamıyorum'),'İzinler önceden işaretli geliyor');
+// Hasta sahibi yalnız imzalar ve onaylar: dört iletişim izni ve okudum kutusu işaretli gelir (istemeyen kaldırır), ad soyad hazır yazılı.
+ok(preg_match_all('/<input type="checkbox" name="(sms|whatsapp|email|marketing)" checked>/',$html)===4 && str_contains($html,'name="read" required checked') && str_contains($html,'Onaylamıyorum'),'İzinler önceden işaretli gelmiyor');
+ok(str_contains($html,'name="signerName" autocomplete="name" maxlength="120" required value="'.htmlspecialchars((string)$open['doc']['client'],ENT_QUOTES).'"') && trim((string)$open['doc']['client'])!=='','Ad soyad otomatik dolmuyor');
 $bad=[(object)['decision'=>'sign','signerName'=>'Ayşe Yılmaz','read'=>false,'signature'=>$sign(),'hash'=>$open['hash']],
   (object)['decision'=>'sign','signerName'=>'Ayşe Yılmaz','read'=>true,'signature'=>'data:image/png;base64,AAAA','hash'=>$open['hash']],
   (object)['decision'=>'sign','signerName'=>'A','read'=>true,'signature'=>$sign(),'hash'=>$open['hash']],

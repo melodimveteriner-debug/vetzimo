@@ -430,6 +430,9 @@ final class Center
         try {
             $partner=bin2hex(random_bytes(16));$stamp=gmdate('c',$now);
             $this->db->prepare('INSERT INTO partner_account(id,code,name,email,phone,active,created_at,updated_at) VALUES (?,?,?,?,?,1,?,?)')->execute([$partner,strtoupper(substr($partner,0,12)),$name,$email,$phone,$stamp,$stamp]);
+            // Yeni bayi SMS'i VetZimo SMS ile gönderir; kredi bitince telefon hattına kendiliğinden geçmez.
+            // Telefon hattını isteyen bayi Telefon Bağlantısı › Ayarlar'dan kendisi seçer (eski bayilere dokunulmaz).
+            $this->db->prepare('INSERT IGNORE INTO phone_gateway(partner_id,settings,updated_at) VALUES (?,?,?)')->execute([$partner,json_encode(['smsVia'=>'vetzimo','smsVzOnly'=>true]),$now]);
             // Önce ekle, sonra oku: olmayan satırı FOR UPDATE ile aramak boşluk kilidi alır ve eşzamanlı farklı telefonlarda kilitlenme yaratır.
             $this->db->prepare("INSERT IGNORE INTO identity_account(id,kind,identifier) VALUES (?,'phone',?)")->execute([bin2hex(random_bytes(16)),$phone]);
             $q=$this->db->prepare("SELECT id FROM identity_account WHERE kind='phone' AND identifier=? FOR UPDATE");$q->execute([$phone]);$account=$q->fetchColumn();
