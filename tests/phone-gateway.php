@@ -112,6 +112,8 @@ $bulk=new BulkClinicMessages($db,['rateSecret'=>str_repeat('h',32),'appointmentR
 $req=['channel'=>'whatsapp','branchId'=>'merkez','templateId'=>'','iysfilter'=>'0','message'=>'Sayın {sahip}, kliniğimiz bayramda açıktır.','targets'=>[(object)['client'=>'c1','patient'=>'','vaccine'=>'']]];
 $pre=$bulk->bulk($actor,(object)$req,true);
 ok($pre['results'][0]['status']==='ready' && $pre['results'][0]['units']===0,'Toplu WhatsApp önizlemesi telefon için hazırlanmadı');
+// Önizleme düşülecek krediyi bildirir: telefon hattında mesaj başına 1, aylık haktan
+ok($pre['route']==='phone' && $pre['results'][0]['cost']===1 && array_key_exists('available',$pre),'Toplu önizleme düşülecek krediyi bildirmedi: '.json_encode(['route'=>$pre['route']??null,'cost'=>$pre['results'][0]['cost']??null]));
 $req['requestId']='req-'.bin2hex(random_bytes(8)); $req['confirm']=true; $req['targets'][0]->proof=$pre['results'][0]['proof'];
 $sent=$bulk->bulk($actor,(object)$req,false);
 ok($sent['results'][0]['status']==='accepted','Toplu mesaj kredi olmadan hemen telefon kuyruğuna girmedi: '.json_encode($sent['results'][0],JSON_UNESCAPED_UNICODE));

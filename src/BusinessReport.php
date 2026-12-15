@@ -62,6 +62,7 @@ final class BusinessReport
         $dataBranches = array_flip(array_values($allowedBranches));
         $branchNames = []; foreach ($branches as $b) if (isset($b->id)) $branchNames[(string)$b->id] = (string)($b->name ?? '') ?: (string)$b->id;
         $allMode = $actor['role'] === 'dealer' && ($branch === null || $branch === '');
+        $group = []; foreach ($branches as $b) if (isset($b->id)) $group[(string)$b->id] = (string)(($b->sharedWith ?? '') ?: $b->id);
         // Personelin şubesi: satış, muayene ve randevu, kaydı yapan personelin şubesine yazılır (yalnız tek şubede çalışan personel için).
         $staffSite = [];
         $sq = $this->db->prepare("SELECT name, branch_id FROM identity_membership WHERE partner_id=? AND status='active' AND role IN ('branch','staff') AND name<>''");
@@ -77,7 +78,7 @@ final class BusinessReport
         // Önbellek: aynı klinik + şube + aralık + gün, klinikte yeni kayıt olana kadar (en çok 10 dk) yeniden hesaplanmaz.
         // Aynı rapor eşzamanlı istenirse yalnız biri hesaplar; ağır hesaplar sunucu genelinde sınırlı sayıda yürür.
         $revision = (int)(new WorkspaceRepository($this->db))->revision($workspace);
-        $key = sha1(json_encode(['v9-expensebook', $staffSite, array_keys($allowedBranches), array_values($allowedBranches), $from, $to, date('Y-m-d')]));
+        $key = sha1(json_encode(['v10-fiziksel-sube', $staffSite, $group, array_keys($allowedBranches), array_values($allowedBranches), $from, $to, date('Y-m-d')]));
         $cached = $this->cached((int)$set, $key, $revision);
         if ($cached !== null) return $cached;
         $lockName = 'vzrep-'.$set.'-'.substr($key, 0, 20);
@@ -87,7 +88,7 @@ final class BusinessReport
             if (($cached = $this->cached((int)$set, $key, $revision)) !== null) return $cached;
             $slot = $this->slot();
             WorkspaceRepository::headroom(768);
-            $result = $empty + $this->compute($set, $from, $to, $prevFrom, $prevTo, $days, $allowedBranches, $dataBranches, $branchNames, $allMode, $staffSite);
+            $result = $empty + $this->compute($set, $from, $to, $prevFrom, $prevTo, $days, $allowedBranches, $dataBranches, $branchNames, $allMode, $staffSite, $group);
             $this->store((int)$set, $key, $revision, $result);
             return $result;
         } finally {
@@ -100,6 +101,27 @@ final class BusinessReport
      * İşletme analizi · satış listesi: raporla aynı süzgeç (tarih aralığı, şube, satışın girildiği şube), en yeni en üstte, sayfalı.
      * Toplamlar raporun Ciro göstergesiyle aynı kurala göre hesaplanır (tutarı 0'dan büyük satışlar).
      */
+    /**
+     * Kaydın fiilen yapıldığı şube (tek kural, tüm raporlarda): 1) atBranch, 2) "site" (aynı veri grubundaki bir şubeyse),
+     * 3) işaretsiz eski kayıtlarda yalnız tek şubede çalışan personelin şubesi (aynı veri grubundaysa), 4) veri şubesi.
+     * Açık işaret (atBranch/site) personel eşlemesinden önce gelir; başka veri grubundaki şubeye asla yazılmaz.
+     * @param array<string,string> $group şube → veri şubesi
+     */
+    public static function siteOf(array $r, array $group, array $staffSite = []): string
+    {
+        $data = (string)($r['branch'] ?? '');
+        $same = static fn(string $id): bool => $id !== '' && ($group === [] ? true : ($group[$id] ?? null) === ($group[$data] ?? $data));
+        $at = (string)($r['atBranch'] ?? '');
+        if ($same($at)) return $at;
+        $site = (string)($r['site'] ?? '');
+        if ($same($site)) return $site;
+        if ($at === '' && $site === '') {
+            $who = mb_strtolower(trim((string)($r['clinician'] ?? '')), 'UTF-8');
+            if ($who !== '' && isset($staffSite[$who]) && $same($staffSite[$who])) return $staffSite[$who];
+        }
+        return $data;
+    }
+
     public const SALES_MAX = 5000;
     public function sales(array $actor, string $from, string $to, ?string $branch, int $page, int $size): array
     {
@@ -132,11 +154,8 @@ final class BusinessReport
         $sq->execute([(string)$actor['partner_id']]);
         foreach ($sq->fetchAll(PDO::FETCH_ASSOC) as $m) $seen[mb_strtolower(trim((string)$m['name']), 'UTF-8')][(string)$m['branch_id']] = true;
         foreach ($seen as $k => $ids) if (count($ids) === 1 && isset($names[array_key_first($ids)])) $staffSite[$k] = (string)array_key_first($ids);
-        $siteOf = static function (array $r) use ($staffSite): string {
-            $who = mb_strtolower(trim((string)($r['clinician'] ?? '')), 'UTF-8');
-            if ($who !== '' && isset($staffSite[$who])) return $staffSite[$who];
-            return (string)($r['site'] ?? '') !== '' ? (string)$r['site'] : (string)($r['branch'] ?? '');
-        };
+        $group = []; foreach ($branches as $b) if (isset($b->id)) $group[(string)$b->id] = (string)(($b->sharedWith ?? '') ?: $b->id);
+        $siteOf = static fn(array $r): string => self::siteOf($r, $group, $staffSite);
         $money = static function ($v): int {
             if (is_int($v)) return $v * 100;
             if (is_float($v)) return (int)round($v * 100);
@@ -259,15 +278,11 @@ final class BusinessReport
         } catch (\PDOException) {}
     }
 
-    private function compute(int|string $set, string $from, string $to, string $prevFrom, string $prevTo, int $days, array $allowedBranches, array $dataBranches, array $branchNames = [], bool $allMode = true, array $staffSite = []): array
+    private function compute(int|string $set, string $from, string $to, string $prevFrom, string $prevTo, int $days, array $allowedBranches, array $dataBranches, array $branchNames = [], bool $allMode = true, array $staffSite = [], array $group = []): array
     {
         // Girildiği şube: ortak kayıt/depo kullanan şubelerde işlemler "site" alanına göre ayrılır (eski kayıtlar kayıt şubesine yazılır).
         $sites = array_flip(array_map('strval', array_keys($allowedBranches)));
-        $siteOf = static function (array $r) use ($staffSite): string {
-            $who = mb_strtolower(trim((string)($r['clinician'] ?? '')), 'UTF-8');
-            if ($who !== '' && isset($staffSite[$who])) return $staffSite[$who];
-            return (string)($r['site'] ?? '') !== '' ? (string)$r['site'] : (string)($r['branch'] ?? '');
-        };
+        $siteOf = static fn(array $r): string => self::siteOf($r, $group, $staffSite);
         $inSite = static fn(array $r): bool => $allMode || isset($sites[$siteOf($r)]);
         $bb = [];
         $bbRow = static fn(): array => ['revenue' => 0, 'profit' => 0, 'count' => 0, 'cashIn' => 0, 'expenses' => 0, 'income' => 0, 'supplier' => 0, 'exams' => 0, 'appointments' => 0, 'apptDone' => 0, 'customers' => []];

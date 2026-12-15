@@ -176,6 +176,11 @@ $bulk=new BulkClinicMessages($db,['rateSecret'=>str_repeat('h',32),'appointmentR
 $req=['channel'=>'sms','branchId'=>'merkez','templateId'=>'','iysfilter'=>'0','message'=>'Sayın {sahip}, kliniğimiz bayramda açıktır.','targets'=>[(object)['client'=>'c1','patient'=>'','vaccine'=>''],(object)['client'=>'c2','patient'=>'','vaccine'=>'']]];
 $pre=$bulk->bulk($actor,(object)$req,true);
 ok($pre['results'][0]['status']==='ready' && $pre['results'][0]['units']===1,'Toplu önizlemede parça sayısı yok');
+// Önizleme düşülecek toplam krediyi ve mevcut krediyi bildirir (ekranda "toplam X SMS krediniz düşülecektir")
+ok($pre['route']==='netgsm' && array_sum(array_column($pre['results'],'cost'))===2 && $pre['available']===$credit(),'Toplu önizleme kredi özeti yanlış: '.json_encode(['route'=>$pre['route']??null,'cost'=>array_column($pre['results'],'cost'),'available'=>$pre['available']??null,'credit'=>$credit()]));
+$ui=(string)file_get_contents(dirname(__DIR__).'/public/app.js');
+ok(str_contains($ui,'function vzBulkCostNote(') && str_contains($ui,'Bu gönderimde toplam {0} SMS krediniz düşülecektir.') && str_contains($ui,'Onaylıyorsanız “{0}” düğmesine tıklayabilirsiniz.') && str_contains((string)file_get_contents(dirname(__DIR__).'/public/debt-reminders.js'),'api.costNote'),'Toplu önizlemede kredi/onay metni yok');
+foreach (['en','de','fa','zh'] as $l) { $tr=json_decode((string)file_get_contents(dirname(__DIR__)."/public/ui-copy/$l.json"),true); ok(isset($tr['Bu gönderimde toplam {0} WhatsApp krediniz düşülecektir.'],$tr['Onaylıyorsanız “{0}” düğmesine tıklayabilirsiniz.']),"kredi metni çevirisi yok: $l"); }
 $req['requestId']='req-'.bin2hex(random_bytes(8)); $req['confirm']=true; foreach ($req['targets'] as $i=>$tg) $tg->proof=$pre['results'][$i]['proof'];
 $before=$credit();
 $sentBulk=$bulk->bulk($actor,(object)$req,false);

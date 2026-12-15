@@ -58,11 +58,15 @@ export function mountDebtReminders(root, api) {
     state.busy = true; state.status = ""; draw();
     try {
       const results = [];
+      let meta = null;
       for (let i = 0; i < targets.length; i += 60) {
         state.status = Math.min(i + 60, targets.length) + " / " + targets.length + " " + tr("alıcı inceleniyor."); draw();
-        results.push(...(await api.call("dealer/messages/bulk-preview", {branchId: api.branch(), templateId: "", channel: "sms", message: state.message.trim(), iysfilter: "0", targets: targets.slice(i, i + 60)})).results);
+        const out = await api.call("dealer/messages/bulk-preview", {branchId: api.branch(), templateId: "", channel: "sms", message: state.message.trim(), iysfilter: "0", targets: targets.slice(i, i + 60)});
+        results.push(...out.results);
+        meta = {route: out.route, available: out.available, channel: "sms"};
       }
-      state.preview = {results, ready: results.filter(r => r.status === "ready"), request: crypto.randomUUID(), confirm: false};
+      const ready = results.filter(r => r.status === "ready");
+      state.preview = {results, ready, meta, cost: ready.reduce((n, r) => n + (r.cost ?? r.units ?? 0), 0), request: crypto.randomUUID(), confirm: false};
       state.status = "";
     } catch (e) { state.status = e.message; }
     state.busy = false; draw();
@@ -212,6 +216,7 @@ export function mountDebtReminders(root, api) {
           const box = el("input", "", {type: "checkbox", checked: p.confirm});
           box.addEventListener("change", () => { p.confirm = box.checked; draw(); });
           c.append(box, el("span", tr("Mesajları kontrol ettim; gönderim kredimden düşülmesini onaylıyorum.")));
+          if (api.costNote) { const note = el("div"); note.innerHTML = api.costNote(p.meta, p.cost, "Gönder"); compose.append(note.firstElementChild || note); }
           const go = el("button", tr("Gönder") + " (" + p.ready.length + ")", {type: "button", className: "button primary", disabled: !p.confirm || state.busy});
           go.addEventListener("click", send);
           compose.append(c, go);

@@ -106,7 +106,7 @@ final class BossBoard
         $branch = $this->scope($actor, $q['branch'] ?? '', $sites);
         $sections = self::sections($actor);
         $today = self::today($now);
-        $key = sha1(json_encode(['v1', $branch, $sections, $actor['role'], $today]));
+        $key = sha1(json_encode(['v2-fiziksel-sube', $branch, $sections, $actor['role'], $today]));
         $fresh = ($q['fresh'] ?? '') === '1';
 
         if (random_int(1, 300) === 1) $this->db->prepare('DELETE FROM boss_cache WHERE at<?')->execute([$now - 86400]);

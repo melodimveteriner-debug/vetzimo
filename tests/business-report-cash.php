@@ -90,7 +90,7 @@ foreach (['en','de','es','fa','fr','id','it','ja','ko','nl','pt','ru','zh'] as $
 // Ana sayfa hesabını node ile çalıştır: aynı veriyle kasım günlük tahsilat toplamı 2500 TL
 $fn = ''; if (preg_match('/function vzCashByDay\(from,to\)\{.*?return A\}/s', $app, $m)) $fn = $m[0];
 ok($fn !== '', 'vzCashByDay bulunamadı');
-$js = 'const se=v=>Math.round(parseFloat(String(v||0))*100)||0;const DB='.json_encode(['sales' => $s->sales, 'collections' => $s->collections]).';const Y=k=>DB[k];'.$fn.';const A=vzCashByDay("2026-11-01","2026-11-30");let t=0;for(const v of A.values())t+=v;console.log(t+"|"+(A.get("2026-11-10")||0)+"|"+(A.get("2026-11-16")||0));';
+$js = 'const se=v=>Math.round(parseFloat(String(v||0))*100)||0;const DB='.json_encode(['sales' => $s->sales, 'collections' => $s->collections]).';const Y=k=>DB[k],vzYP=Y;'.$fn.';const A=vzCashByDay("2026-11-01","2026-11-30");let t=0;for(const v of A.values())t+=v;console.log(t+"|"+(A.get("2026-11-10")||0)+"|"+(A.get("2026-11-16")||0));';
 $out = trim((string)shell_exec('node -e '.escapeshellarg($js).' 2>&1'));
 ok($out === '250000|0|0', 'ana sayfa tahsilat hesabı rapordan farklı: '.$out);
 echo "TAMAM: tahsilat esası (ciro/kâr/personel/grafik/ana sayfa), açık alacak, borç silme, 6 eşzamanlı süreç\n";

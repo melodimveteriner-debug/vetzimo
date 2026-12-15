@@ -149,6 +149,8 @@ final class BulkClinicMessages
                 $proof=hash_hmac('sha256',json_encode([$actor['membership_id'],$partner,$branch,$channel,$iys,$client->id,$phone,$filled,$variables],
                     JSON_THROW_ON_ERROR),$this->config['rateSecret']);
                 $result['body']=$filled;$result['units']=$viaNetgsm?$segments:$units;
+                // Önizlemede gösterilen gerçek düşüm: VetZimo SMS parça kredisi, telefon hattında mesaj başına 1 hak, sağlayıcıda birim.
+                $result['cost']=$viaNetgsm?$segments:($viaPhone?1:$units);
                 if ($preview) {
                     $result['status']='ready';$result['proof']=$proof;
                 } elseif (!is_string($target->proof??null) || !hash_equals($proof,$target->proof)) {
@@ -185,7 +187,13 @@ final class BulkClinicMessages
                     foreach ($results as &$r) if (isset($r['_id'])) { $st->execute([$r['_id']]); $r['status']=(string)($st->fetchColumn()?:$r['status']); } unset($r); }
                 foreach ($results as &$r) unset($r['_id']); unset($r);
             }
-            return ['results'=>$results,'channel'=>$channel];
+            $out=['results'=>$results,'channel'=>$channel,'route'=>$viaNetgsm?'netgsm':($viaPhone?'phone':'provider')];
+            if ($preview) {
+                // Önizleme ekranı: kullanılabilir kredi (null = sınırsız). VetZimo SMS'te ek paket kredisi; diğerlerinde aylık hak + ek paket.
+                if ($viaNetgsm) $out['available']=$credit;
+                else { $left=$this->balance($partner,$channel); $out['available']=$left>=1000000000?null:$left+max(0,(new AddonPackages($this->db))->balance($partner,$channel)); }
+            }
+            return $out;
         } catch (\Throwable $error) {
             if (!$preview && $this->db->inTransaction()) $this->db->rollBack();
             throw $error;
