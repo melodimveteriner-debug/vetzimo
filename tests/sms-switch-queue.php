@@ -230,7 +230,7 @@ $kv=fn()=>$db->query("SELECT via,status,COUNT(*) n FROM phone_outbox WHERE partn
 $first=(int)$o['stats']['queuedToday'];
 // VetZimo yolunda parti büyüktür (telefon yolundaki 4 kişilik tampon değil): tüm uygun kişiler (≥12) ilk turda sıraya girer
 ok($first>=12 && !array_filter($kv(),fn($r)=>$r['via']!=='netgsm'),'VetZimo yolunda kampanya telefon sınırına takıldı / telefona gitti: '.json_encode([$first,$kv()]));
-for ($i=0;$i<3;$i++) $sp->dispatch($now+5+$i,300);
+for ($i=0;$i<3;$i++) $sp->dispatch($now+5+$i*61,300); // toplu mesaj dakikada en çok 12 (spam koruması)
 $g=$pc->get($actor,$now+60);
 ok($g['stats']['sentToday']===$first && $g['stats']['waiting']===0,'VetZimo ile giden kampanya mesajı "gönderildi" sayılmadı: '.json_encode([$g['stats'],$kv(),$db->query("SELECT error FROM phone_outbox WHERE source='bulk' AND status='failed' LIMIT 1")->fetchColumn()]));
 $vh=array_filter($gw->history($partner,'sms',500,'vetzimo'),fn($h)=>$h['kind']==='bulk' && str_contains($h['body'],'klinik.example/o/'));

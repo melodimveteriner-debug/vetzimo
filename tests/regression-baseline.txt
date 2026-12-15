@@ -98,6 +98,7 @@ server-errors
 server-tick
 settings-ids
 site-contact
+sms-bulk-pace
 sms-priority
 sms-provider
 sms-pump

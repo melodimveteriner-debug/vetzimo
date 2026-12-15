@@ -68,7 +68,8 @@ $first=$kv("1=1");
 ok($first>40,'Kampanya ilk partisi 40\'ta kaldı: '.$first);
 $pump=new SmsPump($db,$config,'https://klinik.example');
 $r=$pump->run($partner,$now+1);
-ok($r['ran'] && $r['sent']>40,'Pompa ilk çalışmada 40\'tan fazla göndermedi: '.json_encode($r));
+// Spam koruması: toplu/kampanya mesajları dakikada en çok BULK_PER_MINUTE gider; hatırlatmalar sınırsız ve beklemeden gider.
+ok($r['ran'] && $kv("status IN ('sent','unknown','claimed')")===SmsProvider::BULK_PER_MINUTE && $r['sent']>=SmsProvider::BULK_PER_MINUTE,'Pompa ilk çalışmada spam hızıyla göndermedi: '.json_encode($r).' / '.$kv("status IN ('sent','unknown','claimed')"));
 ok($pump->run($partner,$now+2)['ran']===false,'Pompa dakikada birden fazla çalıştı');
 
 // ── 2) Çoklu süreç: 4 süreç aynı anda pompa çalıştırır (kampanya + gönderim + hatırlatma)
@@ -76,15 +77,21 @@ $t=$now+200; $procs=[];
 for ($i=0;$i<4;$i++) $procs[]=proc_open([PHP_BINARY,__FILE__,'work',$partner,(string)$t],[1=>['pipe','w'],2=>['pipe','w']],$pp,null,null)?:null;
 foreach ($procs as $p) if ($p) proc_close($p);
 // Kalanlar: sırayla, kampanya bitene kadar (her tur kaldığı yerden)
-for ($i=0;$i<30 && ($kv("status IN ('sent','unknown','claimed')")<1000 || $kv("status='queued'")>0);$i++) $pump->run($partner,$t+800+$i*130,true);
+for ($i=0;$i<400 && ($kv("status IN ('sent','unknown','claimed')")<1000 || $kv("status='queued'")>0);$i++) $pump->run($partner,$t+800+$i*61,true);
+// Hız sınırı hiçbir dakikada/saatte aşılmadı (4 süreç aynı anda çalışırken de)
+$cl=array_map('intval',$db->query("SELECT claimed_at FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND via='netgsm' AND priority>1 AND claimed_at>0 ORDER BY claimed_at")->fetchAll(PDO::FETCH_COLUMN));
+$maxM=0;$maxH=0; foreach ($cl as $a0) { $maxM=max($maxM,count(array_filter($cl,fn($x)=>$x>=$a0&&$x<$a0+60))); $maxH=max($maxH,count(array_filter($cl,fn($x)=>$x>=$a0&&$x<$a0+3600))); }
+ok($maxM<=SmsProvider::BULK_PER_MINUTE && $maxH<=SmsProvider::BULK_PER_HOUR,"Toplu gönderim hızı aşıldı: dakikada $maxM, saatte $maxH");
 // Sahte Netgsm sonu 99 olan numarayı "geçersiz numara" sayar (1000 kişiden 10'u): onlar başarısız kapanır, kredisi iade edilir.
 $sentK=$kv("status='sent'"); $failK=$kv("status='failed'");
-ok($sentK===990 && $failK===10 && $kv("status='queued'")===0,'Kampanya 1000 kişiye tamamlanmadı: '.$sentK.' gönderildi, '.$failK.' geçersiz, '.$kv("status='queued'").' bekliyor');
+// Yavaş (spam korumalı) gönderim gece yarısını geçebilir: ertesi gün yeni günlük hakla kalan izinsiz kişilere de gider.
 $logged=(int)$db->query("SELECT COUNT(*) FROM clinic_permit_campaign_log WHERE partner_id=".$db->quote($partner))->fetchColumn();
-ok($logged===1000,'Kampanya kaydı 1000 değil: '.$logged);
+$midnight=(new DateTimeImmutable('@'.$now))->setTimezone(new DateTimeZone('Europe/Istanbul'))->setTime(0,0)->modify('+1 day')->getTimestamp();
+$day1=(int)$db->query("SELECT COUNT(*) FROM clinic_permit_campaign_log WHERE partner_id=".$db->quote($partner)." AND sent_at<".$midnight)->fetchColumn();
+ok($failK===10 && $sentK+$failK===$logged && $kv("status='queued'")===0 && $logged>=1000 && $logged<=1020 && $day1<=1000,'Kampanya 1000 kişiye tamamlanmadı: '.$sentK.' gönderildi, '.$failK.' geçersiz, '.$kv("status='queued'").' bekliyor, kayıt '.$logged.', ilk gün '.$day1);
 $mock=$state()['sent']??[];
-$kvTo=array_column(array_filter($mock,fn($m)=>str_contains((string)$m['text'],'KVKK')),'to');
-ok(count($kvTo)===990 && count(array_unique($kvTo))===990,'Kampanya mesajı bir kişiye iki kez gitti ya da eksik: '.count($kvTo).'/'.count(array_unique($kvTo)));
+$kvTo=array_column(array_filter($mock,fn($m)=>str_contains((string)$m['text'],'/o/')),'to');
+ok(count($kvTo)===$sentK && count(array_unique($kvTo))===$sentK,'Kampanya mesajı bir kişiye iki kez gitti ya da eksik: '.count($kvTo).'/'.count(array_unique($kvTo)));
 // Kredi: gönderilenlerin parçaları kadar düşer, çift düşüm yok
 $units=(int)$db->query("SELECT COALESCE(SUM(units),0) FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND via='netgsm' AND status IN ('sent','queued','claimed','unknown')")->fetchColumn();
 ok($credit0-$addon->balance($partner,'vsms')===$units,'Kredi düşümü gönderilen parçalarla eşleşmiyor: '.($credit0-$addon->balance($partner,'vsms')).' / '.$units);
@@ -95,9 +102,9 @@ ok(count($rem)===2 && !array_filter($rem,fn($x)=>$x['via']!=='netgsm' || $x['sta
 ok((int)$db->query("SELECT COUNT(*) FROM clinic_appointment_reminder")->fetchColumn()===2,'Hatırlatma çift kaydedildi');
 
 // ── 4) Hoş geldin SMS'i (yeni kayıt): hemen kuyruğa girer, pompa gönderir
-$w=$identity->customerPassword($actor,'v5',(object)['welcomeSms'=>true],$now+9000,$config);
+$w=$identity->customerPassword($actor,'v5',(object)['welcomeSms'=>true],$now+19000,$config);
 ok(($w['sms']??'')==='queued','Hoş geldin SMS\'i kuyruğa girmedi: '.json_encode($w));
-$pump->run($partner,$now+9100,true);
+$pump->run($partner,$now+19100,true);
 $wr=$db->query("SELECT status,error,via,not_before,expires_at,priority FROM phone_outbox WHERE source='manual' AND source_ref LIKE 'welcome:v5:%'")->fetch(PDO::FETCH_ASSOC);
 ok(($wr['status']??'')==='sent','Hoş geldin SMS\'i gitmedi: '.json_encode($wr));
 
@@ -107,23 +114,29 @@ $send=function (array $ids,string $req) use ($bulk,$actor,$now) {
     $in=['branchId'=>'merkez','channel'=>'sms','message'=>'Sayın {sahip}, klinik duyurusu.','iysfilter'=>'0'];
     $pre=$bulk->bulk($actor,(object)($in+['targets'=>array_map(fn($c)=>(object)['client'=>$c,'patient'=>'','vaccine'=>''],$ids)]),true);
     $ready=array_values(array_filter($pre['results'],fn($x)=>$x['status']==='ready'));
+    ok(($pre['pace']['perMinute']??0)===SmsProvider::BULK_PER_MINUTE && ($pre['tips']??null)===[],'Önizlemede spam koruması bilgisi/uyarıları yanlış: '.json_encode([$pre['pace']??null,$pre['tips']??null]));
+    $warn=$bulk->bulk($actor,(object)(['branchId'=>'merkez','channel'=>'sms','message'=>'Kampanya · indirim www.ornek.com','iysfilter'=>'0','targets'=>[(object)['client'=>$ids[0],'patient'=>'','vaccine'=>'']]]),true);
+    ok(array_values(array_intersect(['unicode','link','personal'],$warn['tips']??[]))===['unicode','link','personal'],'Riskli metin uyarıları çıkmadı: '.json_encode($warn['tips']??null));
     ok(count($ready)===count($ids),'Toplu önizleme eksik: '.json_encode(array_column($pre['results'],'reason')));
     return $bulk->bulk($actor,(object)($in+['requestId'=>$req,'confirm'=>true,'targets'=>array_map(fn($x)=>(object)['client'=>$x['client'],'patient'=>'','vaccine'=>'','proof'=>$x['proof']],$ready)]),false)['results'];
 };
 $res=$send(['v6','v7','v8','v9','v10','v11','v12','v13'],'pompa-toplu-istek-0001');
 ok(!array_filter($res,fn($x)=>$x['status']!=='accepted'),'Toplu mesaj gönderim isteğinde kuyruğa girmedi: '.json_encode(array_column($res,'status')));
 ok((int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE source='bulk' AND source_ref NOT LIKE 'kvkk:%' AND partner_id=".$db->quote($partner))->fetchColumn()===8,'Toplu mesajlar gönderim kuyruğunda değil');
-$pump->run($partner,$now+9300,true);
+$pump->run($partner,$now+19300,true);
 $nonK=fn(string $w)=>(int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE source='bulk' AND source_ref NOT LIKE 'kvkk:%' AND partner_id=".$db->quote($partner)." AND $w")->fetchColumn();
 ok($nonK("status='sent'")===8,'Toplu mesajlar gitmedi: '.$nonK("status='sent'"));
-// Sınır 12'ye indirilir: bugün 2 hatırlatma + 8 toplu = 10 → yeni 8 mesajdan yalnız 2'si gider, 6'sı yarına bekler
-$gw->saveSettings($actor,(object)(['sms'=>true,'smsVia'=>'vetzimo','smsPerDay'=>12,'smsInterval'=>60,'smsAscii'=>false]+$open),$now);
+// Sınır, bugün gidenlerin 2 fazlasına indirilir (spam korumalı yavaş kampanya gece yarısını geçebildiği için "bugün" sayısı ölçülür):
+// yeni 8 mesajdan yalnız 2'si gider, 6'sı yarına bekler
+$dayS=(new DateTimeImmutable('@'.($now+19500)))->setTimezone($zone)->setTime(0,0)->getTimestamp();
+$usedToday=(int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND channel='sms' AND priority>0 AND NOT (source='bulk' AND source_ref LIKE 'kvkk:%') AND status IN ('claimed','sent','unknown') AND COALESCE(claimed_at,done_at)>=".$dayS)->fetchColumn();
+$gw->saveSettings($actor,(object)(['sms'=>true,'smsVia'=>'vetzimo','smsPerDay'=>$usedToday+2,'smsInterval'=>60,'smsAscii'=>false]+$open),$now);
 $send(['v14','v15','v16','v17','v18','v19','v2','v3'],'pompa-toplu-istek-0002');
-$pump->run($partner,$now+9500,true);
+$pump->run($partner,$now+19500,true);
 ok($nonK("status='sent'")===10 && $nonK("status='queued'")===6,'Toplu mesajda günlük SMS sınırı korunmadı: gönderilen '.$nonK("status='sent'").', bekleyen '.$nonK("status='queued'"));
 
 // ── 6) Aynı klinik telefon hattına geçer: yeni randevunun hatırlatması pompayla telefon kuyruğuna girer (VetZimo'ya gitmez)
-$t6=$now+9700; $appt2=(new DateTimeImmutable('@'.($t6+5*3600)))->setTimezone($zone);
+$t6=$now+19700; $appt2=(new DateTimeImmutable('@'.($t6+5*3600)))->setTimezone($zone);
 $d2=$work->read($cookies,$t6); $s2=$d2['state'];
 $s2->patients[]=(object)['id'=>'p3','branch'=>'merkez','name'=>'Boncuk','owner'=>'v4','species'=>'Kedi'];
 $s2->appointments[]=(object)['id'=>'a2','branch'=>'merkez','patient'=>'p3','client'=>'v4','date'=>$appt2->format('Y-m-d'),'time'=>$appt2->format('H:i'),'status'=>'Planlandı','service'=>'Muayene'];

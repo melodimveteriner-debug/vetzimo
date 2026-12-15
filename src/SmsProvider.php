@@ -453,6 +453,23 @@ final class SmsProvider
     }
 
     /**
+     * Toplu mesaj / kampanya hız sınırı (VetZimo SMS): aynı metnin kısa sürede yüzlerce numaraya gitmesi operatör ve telefonların
+     * istenmeyen ileti süzgecine takılır. Bayi başına dakikada ve saatte en çok bu kadar toplu mesaj çıkar; şifre, onam ve
+     * hatırlatmalar (öncelik 0-1) bu sınıra takılmaz. 1000 kişilik gönderim birkaç saate yayılır.
+     */
+    public const BULK_PER_MINUTE = 12;
+    public const BULK_PER_HOUR = 300;
+
+    /** Bayinin şu an gönderebileceği toplu mesaj sayısı (son 1 dakika ve son 1 saatte çıkanlara göre). */
+    public function bulkRoom(string $partner, int $now): int
+    {
+        $q = $this->db->prepare("SELECT COALESCE(SUM(claimed_at>=?),0) m, COUNT(*) h FROM phone_outbox WHERE partner_id=? AND via='netgsm' AND priority>1 AND status IN ('claimed','sent','unknown','failed') AND claimed_at>=?");
+        $q->execute([$now - 60, $partner, $now - 3600]);
+        $r = $q->fetch(PDO::FETCH_ASSOC) ?: ['m' => 0, 'h' => 0];
+        return max(0, min(self::BULK_PER_MINUTE - (int)$r['m'], self::BULK_PER_HOUR - (int)$r['h']));
+    }
+
+    /**
      * Sağlayıcıyla gidecek kuyruk kayıtlarını gönderir. Öncelikli işler (onam/onay bağlantısı, şifre, sohbet yanıtı, merkez
      * mesajı) hemen; hatırlatma ve toplu mesajlar kliniğin gönderim penceresinde gider. Aynı anda tek süreç çalışır.
      * @return int gönderilen
@@ -468,7 +485,7 @@ final class SmsProvider
         $sent = 0;
         try {
             $gw = new PhoneGateway($this->db);
-            $settings = []; $today = [];
+            $settings = []; $today = []; $pace = [];
             $cap = max(1, min(1000, $limit * 3));
             // Öncelikli işler (ve merkez mesajları) önce; ardından her bayinin hatırlatma/toplu mesajları bayi bazında seçilir.
             // Böylece penceresi kapalı ya da günlük sınırı dolmuş bir bayinin binlerce bekleyen mesajı diğer bayileri sıradan atmaz.
@@ -493,14 +510,21 @@ final class SmsProvider
                 array_push($rows, ...$r->fetchAll(PDO::FETCH_ASSOC));
                 // KVKK onay kampanyası kendi "günlük gönderim sayısı" ile sınırlıdır (klinik kampanyada ayarlar); "günde en fazla SMS"
                 // ayarı ona uygulanmaz. Diğer toplu mesajlar o ayara uyar.
-                $k = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND via='netgsm' AND status='queued' AND priority>1 AND source='bulk' AND source_ref LIKE 'kvkk:%' AND not_before<=? ORDER BY id LIMIT ".max(1, $cap - count($rows)));
+                // Spam koruması: toplu mesaj + kampanya birlikte dakikalık/saatlik hızı aşamaz. Kliniğin elle gönderdiği toplu mesaj
+                // kampanyanın önüne geçer; kampanya kalan hakla, kaldığı yerden sürer.
+                $pace[$p] = $this->bulkRoom($p, $now);
+                if ($pace[$p] <= 0) continue;
+                $room = min($cap - count($rows), (int)$settings[$p]['smsPerDay'] - $today[$p] - count(array_filter($rows, static fn($x) => $x['partner_id'] === $p && (int)$x['priority'] === 1)), $pace[$p]);
+                if ($room > 0) {
+                    $b = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND via IN ('netgsm','wacloud') AND status='queued' AND priority>1 AND NOT (source='bulk' AND source_ref LIKE 'kvkk:%') AND not_before<=? ORDER BY priority,id LIMIT ".(int)$room);
+                    $b->execute([$p, $now]);
+                    array_push($rows, ...$b->fetchAll(PDO::FETCH_ASSOC));
+                }
+                $kRoom = min($pace[$p] - count(array_filter($rows, static fn($x) => $x['partner_id'] === $p && (int)$x['priority'] > 1 && $x['via'] === 'netgsm')), $cap - count($rows));
+                if ($kRoom <= 0) continue;
+                $k = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND via='netgsm' AND status='queued' AND priority>1 AND source='bulk' AND source_ref LIKE 'kvkk:%' AND not_before<=? ORDER BY id LIMIT ".(int)$kRoom);
                 $k->execute([$p, $now]);
                 array_push($rows, ...$k->fetchAll(PDO::FETCH_ASSOC));
-                $room = min($cap - count($rows), (int)$settings[$p]['smsPerDay'] - $today[$p] - count(array_filter($rows, static fn($x) => $x['partner_id'] === $p && (int)$x['priority'] === 1)));
-                if ($room <= 0) continue;
-                $b = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND via IN ('netgsm','wacloud') AND status='queued' AND priority>1 AND NOT (source='bulk' AND source_ref LIKE 'kvkk:%') AND not_before<=? ORDER BY priority,id LIMIT ".(int)$room);
-                $b->execute([$p, $now]);
-                array_push($rows, ...$b->fetchAll(PDO::FETCH_ASSOC));
             }
             $ready = $this->ready();
             foreach ($rows as $row) {
@@ -522,6 +546,8 @@ final class SmsProvider
                             $today[$p] = (int)$d->fetchColumn();
                         }
                         if ((int)$row['priority'] > 1 && $today[$p] >= (int)$settings[$p]['smsPerDay'] && !($row['source'] === 'bulk' && str_starts_with((string)$row['source_ref'], 'kvkk:'))) continue;
+                        // Toplu mesaj hız sınırı (istenmeyen ileti süzgecine takılmamak için yavaş ve dağıtılmış gönderim).
+                        if ((int)$row['priority'] > 1) { $pace[$p] ??= $this->bulkRoom($p, $now); if ($pace[$p] <= 0) continue; }
                     }
                 }
                 $u = $this->db->prepare("UPDATE phone_outbox SET status='claimed',device_id=?,claimed_at=? WHERE id=? AND status='queued'");
@@ -529,6 +555,7 @@ final class SmsProvider
                 if ($u->rowCount() !== 1) continue;
                 // Yol değişiminde taşınan mesaj iki kez gitmesin: aynı alıcıya aynı metin zaten gittiyse/gidiyorsa kapatılır.
                 if ($row['partner_id'] !== self::CENTER_PARTNER && ($dup = $gw->duplicateOf($row))) { $gw->closeDuplicate($row, $dup, $now); continue; }
+                if ((int)$row['priority'] > 1 && $row['via'] === 'netgsm' && isset($pace[$row['partner_id']])) $pace[$row['partner_id']]--;
                 if ((int)$row['priority'] > 0 && $row['via'] === 'netgsm' && isset($today[$row['partner_id']]) && !($row['source'] === 'bulk' && str_starts_with((string)$row['source_ref'], 'kvkk:'))) $today[$row['partner_id']]++;
                 $text = $row['body'];
                 if ($row['via'] === 'netgsm' && $row['partner_id'] !== self::CENTER_PARTNER) {

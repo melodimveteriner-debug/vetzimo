@@ -21,7 +21,10 @@ use RuntimeException;
  */
 final class PermitCampaign
 {
-    public const DEFAULT_TEMPLATE = "{klinik} · Tel: {klinik_telefon}\nSayın {sahip}, SMS ile bilgilendirme almak ve hasta bilgilerinizi (aşı, randevu, kayıtlar) görmek istiyorsanız KVKK ve iletişim onayınızı bu bağlantıdan verebilirsiniz: {link}";
+    // Kısa (tek SMS, Türkçe kodlama), kişiye özel ve süzgeç dostu: "·" gibi işaretler mesajı Unicode'a (4 kat kredi) çevirir.
+    public const DEFAULT_TEMPLATE = "Sayın {sahip}, {klinik} aşı/randevu hatırlatmaları için onayınız: {link}";
+    /** Eski varsayılan metin (4 SMS kredisi): kayıtlı kampanyada aynen duruyorsa yeni kısa metin kullanılır. */
+    private const OLD_TEMPLATE = "{klinik} · Tel: {klinik_telefon}\nSayın {sahip}, SMS ile bilgilendirme almak ve hasta bilgilerinizi (aşı, randevu, kayıtlar) görmek istiyorsanız KVKK ve iletişim onayınızı bu bağlantıdan verebilirsiniz: {link}";
     public const LINK_TTL = 30 * 86400;
     private const FIELDS = ['klinik', 'klinik_telefon', 'sahip', 'link'];
     private const BUFFER = 4;      // kuyrukta aynı anda bekleyen en çok kampanya kişisi
@@ -103,6 +106,7 @@ final class PermitCampaign
             $q->execute([$partner]);
             return $q->fetch(PDO::FETCH_ASSOC);
         });
+        if ($row && (string)$row['template'] === self::OLD_TEMPLATE) $row['template'] = self::DEFAULT_TEMPLATE;
         return $row ?: ['partner_id' => $partner, 'active' => 0, 'sms' => 1, 'whatsapp' => 0, 'daily_limit' => 100, 'template' => self::DEFAULT_TEMPLATE,
             'started_at' => null, 'send_start' => '10:00', 'send_end' => '18:00', 'updated_at' => 0, 'updated_by' => '', 'last_run' => 0, 'last_error' => ''];
     }

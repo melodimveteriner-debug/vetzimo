@@ -190,8 +190,21 @@ final class BulkClinicMessages
             $out=['results'=>$results,'channel'=>$channel,'route'=>$viaNetgsm?'netgsm':($viaPhone?'phone':'provider')];
             if ($preview) {
                 // Önizleme ekranı: kullanılabilir kredi (null = sınırsız). VetZimo SMS'te ek paket kredisi; diğerlerinde aylık hak + ek paket.
-                if ($viaNetgsm) $out['available']=$credit;
-                else { $left=$this->balance($partner,$channel); $out['available']=$left>=1000000000?null:$left+max(0,(new AddonPackages($this->db))->balance($partner,$channel)); }
+                if ($viaNetgsm) {
+                    $out['available']=$credit;
+                    // İstenmeyen ileti (spam) süzgecine takılmamak için: yavaş gönderim bilgisi ve metne özel uyarılar.
+                    $out['pace']=['perMinute'=>SmsProvider::BULK_PER_MINUTE,'perHour'=>SmsProvider::BULK_PER_HOUR];
+                    $sample=''; foreach ($results as $r) if (($r['body']??'')!=='') { $sample=$r['body']; break; }
+                    $tips=[];
+                    if ($sample!=='') {
+                        $plan=SmsProvider::plan($ascii?PhoneGateway::gsm($sample):$sample);
+                        if ($plan['encoding']==='UNICODE') $tips[]='unicode';
+                        if ($plan['segments']>1) $tips[]='long';
+                    }
+                    if (preg_match('~https?://|www\.|\b[a-z0-9-]+\.(com|net|org|tr|me|ly|gl)(/|\b)~i',$body)) $tips[]='link';
+                    if (!str_contains($body,'{sahip}')) $tips[]='personal';
+                    $out['tips']=$tips;
+                } else { $left=$this->balance($partner,$channel); $out['available']=$left>=1000000000?null:$left+max(0,(new AddonPackages($this->db))->balance($partner,$channel)); }
             }
             return $out;
         } catch (\Throwable $error) {
