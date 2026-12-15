@@ -12,7 +12,7 @@ use VetNet\Cpanel\SessionRepository;
 
 require_once dirname(__DIR__).'/src/StaffPlan.php';
 
-foreach (['CenterSlots','AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','PartnerHub','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','CenterDashboard','FamilyPhotos','StaffProfiles','PetListings','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','SmsProvider','PhoneGateway','ClientPermit','SignDevice','PermitCampaign','PrintTemplates','Support','VetDrugCatalog','Livestock','LivestockHerd','DemoSeed','Commerce','Appearance','MarketSeo','MarketI18n','OpenApi','WaitQueue','VaccinePacks','CashBoxes','ExpenseBook','StaffHr','BossBoard','IysConsent','SmsPump','ServerTick'] as $class) {
+foreach (['CenterSlots','AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','PartnerHub','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','CenterDashboard','FamilyPhotos','StaffProfiles','PetListings','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','SmsProvider','PhoneGateway','ClientPermit','SignDevice','PermitCampaign','PrintTemplates','Support','VetDrugCatalog','Livestock','LivestockHerd','LivestockFarm','LivestockFeed','LivestockRecords','DemoSeed','Commerce','Appearance','MarketSeo','MarketI18n','OpenApi','WaitQueue','VaccinePacks','CashBoxes','ExpenseBook','StaffHr','BossBoard','IysConsent','SmsPump','ServerTick'] as $class) {
     require_once dirname(__DIR__) . '/src/' . $class . '.php';
 }
 
@@ -960,6 +960,42 @@ try {
             throw $error;
         }
     }
+    if (($path==='/ciftlik' || $path==='/belge-dogrula') && $method==='GET') {
+        // Çiftlik saha uygulaması (çoban, sağımcı, işletme sahibi) ve damızlık satış belgesi doğrulama: oturum belirteci / kod # kısmında kalır.
+        header('Cache-Control: no-store');
+        header('Referrer-Policy: no-referrer');
+        header('X-Robots-Tag: noindex, nofollow');
+        header("Content-Security-Policy: default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+        header('Content-Type: text/html; charset=utf-8');
+        echo VetNet\Cpanel\UiLocale::page((string)file_get_contents(__DIR__.($path==='/ciftlik'?'/ciftlik.html':'/belge-dogrula.html')),$config);
+        exit;
+    }
+    if ($path==='/api/belge-dogrula' && $method==='GET') {
+        header('Cache-Control: no-store');
+        header('Referrer-Policy: no-referrer');
+        $certLimit=new DealerLogin($db,$config['rateSecret']);
+        $certLimit->throttle('lv-cert:'.($_SERVER['REMOTE_ADDR'] ?? ''),$now);
+        reply((new VetNet\Cpanel\LivestockRecords($db,new VetNet\Cpanel\Livestock($db)))->verify((string)($_GET['k'] ?? '')));
+    }
+    if ($path==='/api/ciftlik' && in_array($method,['GET','POST'],true)) {
+        // Çiftlik ekibi: yalnız kendi işletmesi; yetki her istekte rol + üyelik durumundan okunur. Klinik paketinde büyükbaş kapalıysa giriş yok.
+        header('Cache-Control: no-store');
+        header('Referrer-Policy: no-referrer');
+        $farmLv=new VetNet\Cpanel\Livestock($db);
+        $farmApp=new VetNet\Cpanel\LivestockFarm($db,$farmLv);
+        $farmToken=(string)($_SERVER['HTTP_X_FARM_SESSION'] ?? '');
+        $farmIp=(string)($_SERVER['REMOTE_ADDR'] ?? '');
+        if ($method==='POST' && $farmToken==='') {
+            $farmBody=input(4096);
+            reply($farmApp->auth($farmBody,$farmIp,new DealerLogin($db,$config['rateSecret']),$now));
+        }
+        try { $farmMember=$farmApp->actor($farmToken); }
+        catch (RuntimeException $error) { if ($error->getCode()===401) (new DealerLogin($db,$config['rateSecret']))->throttle('lv-farm-miss:'.$farmIp,$now); throw $error; }
+        $farmPkg=(new VetNet\Cpanel\Commerce($db))->packageActor(['partner_id'=>$farmMember['partner_id'],'role'=>'dealer']);
+        if (!VetNet\Cpanel\ClinicAccess::feature($farmPkg,'livestock')) throw new RuntimeException('Veteriner hekiminizin büyükbaş paketi şu anda kapalı. Hekiminizle görüşün.',403);
+        if ($method==='GET') reply($farmApp->fieldGet($farmMember,$_GET));
+        reply($farmApp->fieldPost($farmMember,input(1500000)));
+    }
     if ($path==='/api/livestock' && in_array($method,['GET','POST'],true)) {
         // Büyükbaş, koyun, keçi: aynı oturum ve çalışma alanı; yalnız paketinde büyükbaş olan klinikte açılır.
         $lvActor=$workspaces->actor($_COOKIE,$now,$method==='POST');
@@ -968,7 +1004,7 @@ try {
         header('Cache-Control: private, no-store');
         $livestock=new VetNet\Cpanel\Livestock($db);
         if ($method==='GET') reply($livestock->get($lvActor,$_GET));
-        reply($livestock->post($lvActor,input(400000)));
+        reply($livestock->post($lvActor,input(2000000)));
     }
     if ($path==='/api/drug-catalog' && $method==='GET') {
         // Bakanlık ruhsatlı veteriner ilaç kataloğu: ortak, salt okunur veri. Oturum açmış her klinik (kedi-köpek dahil) ürün kartına ilaç seçebilir.

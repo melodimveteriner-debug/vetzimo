@@ -19,7 +19,7 @@ final class SystemHealth
 {
     /** Görev adı => beklenen en uzun çalışma aralığı (sn). */
     private const JOBS = ['appointment-reminders'=>1800, 'home-visit-mail'=>1800, 'web-builder-mail'=>1800, 'app-push'=>1800,
-        'inbox-poll'=>3600, 'center-analytics'=>7200, 'subscription-reminders'=>90000, 'expire-access-records'=>90000, 'staff-daily'=>90000];
+        'inbox-poll'=>3600, 'center-analytics'=>7200, 'subscription-reminders'=>90000, 'expire-access-records'=>90000, 'staff-daily'=>90000, 'livestock-daily'=>90000];
 
     public function __construct(private readonly PDO $db, private readonly string $root) {}
 
@@ -77,7 +77,7 @@ final class SystemHealth
         foreach (self::JOBS as $job => $interval) {
             $row = $known[$job] ?? null;
             if (!$row) {
-                $daily = in_array($job, ['subscription-reminders', 'expire-access-records', 'staff-daily'], true);
+                $daily = in_array($job, ['subscription-reminders', 'expire-access-records', 'staff-daily', 'livestock-daily'], true);
                 $add('Zamanlanmış görev: '.$job, 'henüz çalışmadı', $daily ? 'ok' : 'warn', $daily
                     ? 'Günlük görev; ayrı cron satırı gerekmez, randevu hatırlatma görevi gün içinde kendisi başlatır.'
                     : 'cPanel › Cron işlerine bu görevi ekleyin (kurulum rehberindeki satır).');

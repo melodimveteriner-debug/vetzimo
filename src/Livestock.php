@@ -151,6 +151,9 @@ final class Livestock
         }
         // Sürü Zekâsı tabloları da işlem (transaction) açılmadan kurulur.
         (new LivestockHerd($this->db, $this))->ensure();
+        (new LivestockFarm($this->db, $this))->ensure();
+        (new LivestockFeed($this->db, $this))->ensure();
+        (new LivestockRecords($this->db, $this))->ensure();
         self::$ready = true;
     }
 
@@ -464,7 +467,8 @@ final class Livestock
             'drugs' => (new VetDrugCatalog($this->db))->search(mb_substr((string)($q['q'] ?? ''), 0, 80), (string)($q['species'] ?? ''), (int)($q['limit'] ?? 30)),
             'drug' => ['drug' => (new VetDrugCatalog($this->db))->get(mb_substr((string)($q['id'] ?? ''), 0, 40))],
             'druginfo' => ['info' => (new VetDrugCatalog($this->db))->info()],
-            default => str_starts_with($view, 'herd.') ? (new LivestockHerd($this->db, $this))->get($p, $a, $branch, substr($view, 5), $q) : throw new RuntimeException('Görünüm bulunamadı.', 404),
+            default => str_starts_with($view, 'herd.') ? (new LivestockHerd($this->db, $this))->get($p, $a, $branch, substr($view, 5), $q)
+                : (str_starts_with($view, 'ext.') ? $this->ext($p, $a, $branch, substr($view, 4), $q, null) : throw new RuntimeException('Görünüm bulunamadı.', 404)),
         };
     }
 
@@ -976,7 +980,8 @@ final class Livestock
                 'visit.save' => $this->visitSave($p, $a, $b),
                 'settings.save' => $this->settingsSave($p, $a, $b),
                 'data.restore' => $this->dataRestore($p, $a, $b),
-                default => str_starts_with($op, 'herd.') ? (new LivestockHerd($this->db, $this))->post($p, $a, substr($op, 5), $b) : throw new RuntimeException('İşlem bulunamadı.', 404),
+                default => str_starts_with($op, 'herd.') ? (new LivestockHerd($this->db, $this))->post($p, $a, substr($op, 5), $b)
+                    : (str_starts_with($op, 'ext.') ? $this->ext($p, $a, null, substr($op, 4), [], $b) : throw new RuntimeException('İşlem bulunamadı.', 404)),
             };
             if ($own) $this->db->commit();
             return $out;
@@ -989,6 +994,23 @@ final class Livestock
             }
             throw $e;
         }
+    }
+
+    /**
+     * Ek modüller (çiftlik ekibi, yem-rasyon-hesap, kayıtlar): ext.farm.*, ext.feed.*, ext.rec.* — mevcut işlemlerle ad çakışmaz.
+     * Çiftlik uygulamasının yapay aktörü ("farmer") klinik tarafındaki bu uçlara giremez.
+     */
+    private function ext(string $p, array $a, ?string $branch, string $name, array $q, ?object $b): array
+    {
+        if (($a['role'] ?? '') === 'farmer') throw new RuntimeException('Bu işlem için yetkiniz yok.', 403);
+        [$mod, $rest] = array_pad(explode('.', $name, 2), 2, '');
+        $obj = match ($mod) {
+            'farm' => new LivestockFarm($this->db, $this),
+            'feed' => new LivestockFeed($this->db, $this),
+            'rec' => new LivestockRecords($this->db, $this),
+            default => throw new RuntimeException($b ? 'İşlem bulunamadı.' : 'Görünüm bulunamadı.', 404),
+        };
+        return $b ? $obj->clinicPost($p, $a, $rest, $b) : $obj->clinicGet($p, $a, $branch, $rest, $q);
     }
 
     private function farmSave(string $p, array $a, object $b): array
@@ -1958,6 +1980,9 @@ final class Livestock
             foreach (['lv_tag_history', 'lv_case', 'lv_exam', 'lv_plan', 'lv_admin', 'lv_release', 'lv_event', 'lv_lab'] as $t) $this->db->prepare("DELETE FROM $t WHERE partner_id=? AND animal_id IN ($ia)")->execute([$p, ...$chunk]);
         }
         LivestockHerd::clearFarms($this->db, $p, $farms);
+        LivestockFarm::clearFarms($this->db, $p, $farms);
+        LivestockFeed::clearFarms($this->db, $p, $farms);
+        LivestockRecords::clearFarms($this->db, $p, $farms);
         foreach (['lv_animal', 'lv_batch', 'lv_tank', 'lv_visit'] as $t) $this->db->prepare("DELETE FROM $t WHERE partner_id=? AND farm_id IN ($in)")->execute([$p, ...$farms]);
         $this->db->prepare("DELETE FROM lv_farm WHERE partner_id=? AND id IN ($in)")->execute([$p, ...$farms]);
         $this->patchSettings($p, static function (array $keep): array { unset($keep['demoFarms']); $keep['demoCleared'] = true; return $keep; });
@@ -1969,7 +1994,7 @@ final class Livestock
     {
         $this->ensure();
         foreach (['lv_farm', 'lv_animal', 'lv_tag_history', 'lv_case', 'lv_exam', 'lv_rule', 'lv_plan', 'lv_admin', 'lv_release', 'lv_batch', 'lv_event', 'lv_tank', 'lv_lab', 'lv_visit', 'lv_recall', 'lv_audit', 'lv_settings'] as $t) {
-            if ($t === 'lv_farm') LivestockHerd::purge($this->db, $p);
+            if ($t === 'lv_farm') { LivestockHerd::purge($this->db, $p); LivestockFarm::purge($this->db, $p); LivestockFeed::purge($this->db, $p); LivestockRecords::purge($this->db, $p); }
             $this->db->prepare("DELETE FROM $t WHERE partner_id=?")->execute([$p]);
         }
     }
