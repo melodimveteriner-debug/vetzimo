@@ -13,7 +13,7 @@ use PDO;
  */
 final class ClinicAlerts
 {
-    private const KINDS = ['inbox', 'permit', 'job', 'phone', 'web', 'subscription', 'device', 'pregnancy', 'daily', 'family', 'reset', 'stay', 'task'];
+    private const KINDS = ['inbox', 'permit', 'job', 'phone', 'web', 'subscription', 'device', 'pregnancy', 'daily', 'family', 'reset', 'stay', 'task', 'leave', 'birthday', 'staff-profile'];
 
     public function __construct(private readonly PDO $db) {}
 
@@ -196,6 +196,8 @@ final class ClinicAlerts
             $safe(function () use (&$items, $actor) { foreach ((new FamilyPhotos($this->db))->pendingAlerts($actor) as $i) $items[] = $i; });
         // Ekip profilleri: bayi yöneticisine "Yarın … doğum günü", doğum tarihi eksik olana profil tamamlama hatırlatması.
         if (class_exists(StaffProfiles::class)) $safe(function () use (&$items, $actor, $now) { foreach ((new StaffProfiles($this->db))->alerts($actor, $now) as $i) $items[] = $i; });
+        // İK izin talepleri: yöneticilere bekleyen talep (karar verilince kalkar), personele onay/ret/iptal sonucu.
+        if (class_exists(StaffHr::class)) $safe(function () use (&$items, $actor, $now) { foreach ((new StaffHr($this->db))->alerts($actor, $now) as $i) $items[] = $i; });
         if (class_exists(DailyNote::class)) $safe(function () use (&$items, $actor, $now) {
             $item = (new DailyNote($this->db))->alert($actor, $now);
             if ($item) $items[] = $item;

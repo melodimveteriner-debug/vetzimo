@@ -43,6 +43,7 @@ finance
 finance-ops
 home-visit
 homecare-triage
+hr-notify
 icu
 inbox
 install

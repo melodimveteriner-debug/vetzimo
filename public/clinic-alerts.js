@@ -2,10 +2,12 @@
 // Yeni uyarı gelince kart düşer (önemli olanlar kapatılana kadar kalır); "Tamamlandı" ya da "Aç" ile işlem yapılan uyarı
 // kişi bazında listeden kalkar. Okunan mesaj ve çözülen işler sunucuda kendiliğinden düşer.
 const STYLE = "/clinic-alerts.css?v=2";
-const ICON = {daily: "📋", pregnancy: "🍼", inbox: "💬", permit: "🛡", job: "⚠", phone: "📱", web: "🌐", subscription: "⏳", device: "🧪", family: "📷", reset: "🔑", stay: "🛏", task: "✅", birthday: "🎂", profile: "👤"};
+const ICON = {daily: "📋", pregnancy: "🍼", inbox: "💬", permit: "🛡", job: "⚠", phone: "📱", web: "🌐", subscription: "⏳", device: "🧪", family: "📷", reset: "🔑", stay: "🛏", task: "✅", birthday: "🎂", profile: "👤", leave: "🌴"};
 let dailyEditable = false, api, scope, tr = s => s, onChange = () => {}, items = [], seen = new Set(), timer = 0, stack, started = false;
 
 const h = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+// Çok dilli gövde: sunucu parçaları gönderirse (ad, izin türü, tarih, ["3","gün"]) her parça ayrı çevrilir; yoksa düz metin.
+const bodyText = item => Array.isArray(item.bodyParts) ? item.bodyParts.map(p => Array.isArray(p) ? p[0] + " " + tr(String(p[1])) : tr(String(p))).join(" · ") : item.body;
 const ago = t => { const s = Math.max(0, Date.now() / 1000 - t); return s < 60 ? tr("az önce") : s < 3600 ? Math.round(s / 60) + " " + tr("dk önce") : s < 86400 ? Math.round(s / 3600) + " " + tr("sa önce") : new Date(t * 1000).toLocaleDateString("tr-TR"); };
 
 // Sesli uyarı: yeni düşen her bildirimde türüne göre kısa bir ton çalınır. "Ses açık/kapalı" (vetnet-alert-sound) ayarına uyar.
@@ -190,7 +192,7 @@ function toast(item) {
   const body = h("div", "ca-toast-body");
   const daily = item.kind === "daily";
   if (daily) t.classList.add("ca-toast-daily");
-  body.append(h("strong", "", tr(item.title)), daily ? dailyBody(item) : h("p", "", item.body));
+  body.append(h("strong", "", tr(item.title)), daily ? dailyBody(item) : h("p", "", bodyText(item)));
   const actions = h("div", "ca-toast-actions");
   if (daily) actions.append(...dailyActions(item));
   else {
@@ -219,7 +221,7 @@ export function render(root) {
   for (const item of items) {
     const li = h("li", "tone-" + item.tone);
     const text = h("div", "ca-list-text");
-    text.append(h("strong", "", (ICON[item.kind] || "") + " " + tr(item.title)), item.kind === "daily" ? dailyBody(item) : h("span", "", item.body), h("small", "", ago(item.time)));
+    text.append(h("strong", "", (ICON[item.kind] || "") + " " + tr(item.title)), item.kind === "daily" ? dailyBody(item) : h("span", "", bodyText(item)), h("small", "", ago(item.time)));
     const actions = h("div", "ca-toast-actions");
     if (item.kind === "daily") actions.append(...dailyActions(item));
     else {

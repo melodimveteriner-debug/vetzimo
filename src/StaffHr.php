@@ -847,4 +847,74 @@ final class StaffHr
         $this->audit($actor, 'clock.delete');
         return ['id' => $id];
     }
+
+    /** İzin aralığını okunur yazar: "12.01.2027 – 14.01.2027" veya yarım günde "12.01.2027 (yarım gün)". */
+    private static function leaveRange(string $starts, string $ends): array
+    {
+        $from = substr($starts, 0, 10);
+        $half = substr($starts, 11, 5) === '13:00' || substr($ends, 11, 5) === '13:00';
+        $to = $half ? $from : (substr($ends, 11, 8) === '00:00:00' ? self::addDays(substr($ends, 0, 10), -1) : substr($ends, 0, 10));
+        $f = static fn(string $d): string => substr($d, 8, 2).'.'.substr($d, 5, 2).'.'.substr($d, 0, 4);
+        return [$from === $to || $to < $from ? $f($from) : $f($from).' – '.$f($to), $half];
+    }
+
+    /**
+     * Sağ üst zil + telefon bildirimi (ClinicAlerts → AppHub):
+     * - Bayi yöneticisi tüm şubelerin, şube yöneticisi yalnız kendi şubesinin onay bekleyen izin taleplerini görür; kişinin kendi
+     *   talebi kendisine düşmez (kendi iznini onaylayamaz). Talep sonuçlanınca/iptal edilince uyarı kendiliğinden kalkar (auto).
+     * - Personel (ve izin isteyen şube yöneticisi) talebi onaylanınca, reddedilince veya yöneticisi iptal edince bilgilendirilir.
+     * Kimlik karşılaştırması hesap + bayi ile yapılır; telefon bildirimi görevinde üyelik numarası taşınmasa da doğru çalışır.
+     */
+    public function alerts(array $actor, int $now): array
+    {
+        $role = (string)($actor['role'] ?? '');
+        $partner = (string)($actor['partner_id'] ?? '');
+        $account = (string)($actor['account_id'] ?? '');
+        if (!in_array($role, ['dealer', 'branch', 'staff'], true) || $partner === '' || $account === '' || !ClinicAccess::feature($actor, 'staffHr')) return [];
+        $types = self::LEAVE_TYPES;
+        $items = [];
+        try {
+            if (self::manager($actor)) {
+                $team = $this->members($partner, $role === 'branch' ? (string)($actor['branch_id'] ?? '') : '');
+                if ($role === 'branch' && (string)($actor['branch_id'] ?? '') === '') $team = [];
+                $accounts = array_values(array_unique(array_filter(array_column($team, 'account'), static fn($a) => $a !== $account)));
+                if ($accounts) {
+                    // (partner_id, account_id, status, ends) dizini: yalnız ekibin bekleyen kayıtları okunur; vardiya geçmişi taranmaz.
+                    $in = implode(',', array_fill(0, count($accounts), '?'));
+                    $q = $this->db->prepare("SELECT p.id,p.member_id,p.starts,p.ends,UNIX_TIMESTAMP(p.updated_at) t,m.leave_type,m.days FROM clinic_staff_plan p
+                        LEFT JOIN hr_plan_meta m ON m.plan_id=p.id WHERE p.partner_id=? AND p.account_id IN ($in) AND p.status='pending' AND p.kind='leave' AND p.ends>?
+                        ORDER BY p.starts,p.id LIMIT 200");
+                    $q->execute([$partner, ...$accounts, (new DateTimeImmutable('@'.($now - 30 * 86400)))->setTimezone(self::tz())->format('Y-m-d H:i:s')]);
+                    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                        if (!isset($team[$r['member_id']]) || count($items) >= 20) continue;
+                        [$range, $half] = self::leaveRange((string)$r['starts'], (string)$r['ends']);
+                        $type = $types[$r['leave_type'] ?? ''] ?? 'İzin talebi';
+                        $days = rtrim(rtrim(number_format((float)$r['days'], 1, '.', ''), '0'), '.');
+                        $items[] = ['key' => 'leave:'.$r['id'], 'kind' => 'leave', 'tone' => 'warn', 'title' => 'Yeni izin talebi',
+                            'body' => $team[$r['member_id']]['name'].' · '.$type.' · '.$range.($half ? ' (yarım gün)' : '').' · '.$days.' gün',
+                            'bodyParts' => [$team[$r['member_id']]['name'], $type, $range, $half ? 'yarım gün' : [$days, 'gün']],
+                            'href' => '#insan-kaynaklari', 'time' => (int)$r['t'] ?: $now, 'auto' => true];
+                    }
+                }
+            }
+            if ($role !== 'dealer') {
+                $q = $this->db->prepare("SELECT p.id,p.status,p.starts,p.ends,UNIX_TIMESTAMP(p.updated_at) t,m.leave_type,m.decision FROM clinic_staff_plan p
+                    LEFT JOIN hr_plan_meta m ON m.plan_id=p.id WHERE p.partner_id=? AND p.account_id=? AND p.kind='leave' AND p.status IN ('approved','declined','cancelled')
+                    AND p.changed_by<>? AND p.changed_by<>'' AND p.updated_at>FROM_UNIXTIME(?) ORDER BY p.updated_at DESC,p.id DESC LIMIT 10");
+                $q->execute([$partner, $account, $account, $now - 14 * 86400]);
+                $title = ['approved' => 'İzin talebiniz onaylandı', 'declined' => 'İzin talebiniz reddedildi', 'cancelled' => 'İzniniz yöneticiniz tarafından iptal edildi'];
+                $tone = ['approved' => 'ok', 'declined' => 'danger', 'cancelled' => 'warn'];
+                foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                    [$range, $half] = self::leaveRange((string)$r['starts'], (string)$r['ends']);
+                    $type = $types[$r['leave_type'] ?? ''] ?? 'İzin talebi';
+                    $note = $r['status'] === 'cancelled' ? '' : trim((string)($r['decision'] ?? ''));
+                    $items[] = ['key' => 'leave:res:'.$r['id'].':'.$r['status'], 'kind' => 'leave', 'tone' => $tone[$r['status']], 'title' => $title[$r['status']],
+                        'body' => $type.' · '.$range.($half ? ' (yarım gün)' : '').($note !== '' ? ' · '.$note : ''),
+                        'bodyParts' => array_values(array_filter([$type, $range, $half ? 'yarım gün' : '', $note], static fn($x) => $x !== '')),
+                        'href' => '#insan-kaynaklari', 'time' => (int)$r['t'] ?: $now, 'auto' => false];
+                }
+            }
+        } catch (\PDOException) { return $items; }
+        return $items;
+    }
 }
