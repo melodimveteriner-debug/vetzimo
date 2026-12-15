@@ -6,6 +6,7 @@ asset-versions
 boss-board
 branch-shared-split
 bridge
+bulk-price
 business-report-cash
 business-report-patients
 care-plan
@@ -61,6 +62,7 @@ legal
 livestock
 livestock-acceptance
 livestock-farm
+livestock-forms
 livestock-herd
 livestock-load
 market-compare
@@ -75,6 +77,7 @@ open-api
 owner-duplicates
 package-features
 package-matrix
+package-score
 partial-save
 partner-hub
 partner-intake
@@ -95,13 +98,16 @@ sale-correction
 sale-discounts
 sale-peek
 sale-staff-lock
+sale-stock
 scale
 sensing-cores
 server-errors
 server-tick
 settings-ids
+settings-mobile-layout
 site-contact
 sms-bulk-pace
+sms-compliance
 sms-priority
 sms-provider
 sms-pump

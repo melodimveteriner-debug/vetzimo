@@ -77,7 +77,8 @@ $t=$now+200; $procs=[];
 for ($i=0;$i<4;$i++) $procs[]=proc_open([PHP_BINARY,__FILE__,'work',$partner,(string)$t],[1=>['pipe','w'],2=>['pipe','w']],$pp,null,null)?:null;
 foreach ($procs as $p) if ($p) proc_close($p);
 // Kalanlar: sırayla, kampanya bitene kadar (her tur kaldığı yerden)
-for ($i=0;$i<400 && ($kv("status IN ('sent','unknown','claimed')")<1000 || $kv("status='queued'")>0);$i++) $pump->run($partner,$t+800+$i*61,true);
+// Geçersiz numaralar (failed) da işlenmiş sayılır; yoksa döngü gece yarısına göre 400 tur dönüp pompa saatini ileri taşır.
+for ($i=0;$i<400 && ($kv("status IN ('sent','unknown','claimed','failed')")<1000 || $kv("status='queued'")>0);$i++) $pump->run($partner,$t+800+$i*61,true);
 // Hız sınırı hiçbir dakikada/saatte aşılmadı (4 süreç aynı anda çalışırken de)
 $cl=array_map('intval',$db->query("SELECT claimed_at FROM phone_outbox WHERE partner_id=".$db->quote($partner)." AND via='netgsm' AND priority>1 AND claimed_at>0 ORDER BY claimed_at")->fetchAll(PDO::FETCH_COLUMN));
 $maxM=0;$maxH=0; foreach ($cl as $a0) { $maxM=max($maxM,count(array_filter($cl,fn($x)=>$x>=$a0&&$x<$a0+60))); $maxH=max($maxH,count(array_filter($cl,fn($x)=>$x>=$a0&&$x<$a0+3600))); }
@@ -116,7 +117,7 @@ $send=function (array $ids,string $req) use ($bulk,$actor,$now) {
     $ready=array_values(array_filter($pre['results'],fn($x)=>$x['status']==='ready'));
     ok(($pre['pace']['perMinute']??0)===SmsProvider::BULK_PER_MINUTE && ($pre['tips']??null)===[],'Önizlemede spam koruması bilgisi/uyarıları yanlış: '.json_encode([$pre['pace']??null,$pre['tips']??null]));
     $warn=$bulk->bulk($actor,(object)(['branchId'=>'merkez','channel'=>'sms','message'=>'Kampanya · indirim www.ornek.com','iysfilter'=>'0','targets'=>[(object)['client'=>$ids[0],'patient'=>'','vaccine'=>'']]]),true);
-    ok(array_values(array_intersect(['unicode','link','personal'],$warn['tips']??[]))===['unicode','link','personal'],'Riskli metin uyarıları çıkmadı: '.json_encode($warn['tips']??null));
+    ok(array_values(array_intersect(['cleaned','link','promo','personal'],$warn['tips']??[]))===['cleaned','link','promo','personal'] && !in_array('unicode',$warn['tips']??[],true),'Riskli metin uyarıları çıkmadı: '.json_encode($warn['tips']??null));
     ok(count($ready)===count($ids),'Toplu önizleme eksik: '.json_encode(array_column($pre['results'],'reason')));
     return $bulk->bulk($actor,(object)($in+['requestId'=>$req,'confirm'=>true,'targets'=>array_map(fn($x)=>(object)['client'=>$x['client'],'patient'=>'','vaccine'=>'','proof'=>$x['proof']],$ready)]),false)['results'];
 };

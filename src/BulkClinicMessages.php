@@ -2,6 +2,8 @@
 declare(strict_types=1);
 namespace VetNet\Cpanel;
 
+require_once __DIR__.'/SmsCompliance.php';
+
 require_once __DIR__.'/PhoneGateway.php';
 require_once __DIR__.'/PatientIdentity.php';
 
@@ -68,6 +70,9 @@ final class BulkClinicMessages
         $viaNetgsm=$channel==='sms' && $viaPhone && $gateway->smsVia($partner)==='netgsm';
         $ascii=$viaNetgsm && $gateway->settings($partner)['smsAscii'];
         $credit=$viaNetgsm?max(0,(new AddonPackages($this->db))->balance($partner,AddonPackages::VSMS)):0;
+        // Ticari ileti (İYS 11/12): işletme adı ve ücretsiz ret satırı otomatik eklenir (ticari elektronik ileti kuralları).
+        $commercial=$channel==='sms' && SmsCompliance::isCommercial($iys);
+        $optOut=$commercial?(string)((new SmsProvider($this->db))->settings()['optOut']??SmsCompliance::DEFAULT_OPT_OUT):'';
         if (!$preview) $this->db->beginTransaction();
         try {
             if (!$preview) {
@@ -142,6 +147,8 @@ final class BulkClinicMessages
                         :(strlen($filled)>3800?'Mesaj çok uzun.':'Metinde tanınmayan { } işareti var.');
                     $results[]=$result+['reason'=>$reason,'missing'=>array_keys($missing)];continue;
                 }
+                // SMS uyumu: işaretler sadeleştirilir; ticari iletiye kimlik + ret satırı eklenir (önizleme ve gönderim aynı metni kullanır).
+                if ($channel==='sms') $filled=$commercial?SmsCompliance::commercial($filled,(string)($clinic->name??''),$optOut):SmsCompliance::clean($filled);
                 $phones[$phone]=true;
                 $characters=preg_match_all('/./us',$filled)+preg_match_all('/[\x{10000}-\x{10FFFF}]/u',$filled);
                 $units=$viaPhone?0:($channel==='whatsapp'?1:($characters<=70?1:(int)ceil($characters/67)));
@@ -189,21 +196,19 @@ final class BulkClinicMessages
             }
             $out=['results'=>$results,'channel'=>$channel,'route'=>$viaNetgsm?'netgsm':($viaPhone?'phone':'provider')];
             if ($preview) {
+                if ($channel==='sms') {
+                    // BTK / İYS / operatör süzgeci uyarıları (SmsCompliance::lint) ve "Metni düzelt" için sadeleştirilmiş şablon.
+                    $sample=''; foreach ($results as $r) if (($r['body']??'')!=='') { $sample=$r['body']; break; }
+                    $tips=SmsCompliance::lint($body,$sample,$commercial,$ascii);
+                    if ($viaPhone && !$viaNetgsm) $tips[]='phoneline';
+                    $out['tips']=$tips;
+                    if (!$template && SmsCompliance::clean($body)!==trim($body)) $out['fixed']=SmsCompliance::clean($body);
+                }
                 // Önizleme ekranı: kullanılabilir kredi (null = sınırsız). VetZimo SMS'te ek paket kredisi; diğerlerinde aylık hak + ek paket.
                 if ($viaNetgsm) {
                     $out['available']=$credit;
                     // İstenmeyen ileti (spam) süzgecine takılmamak için: yavaş gönderim bilgisi ve metne özel uyarılar.
                     $out['pace']=['perMinute'=>SmsProvider::BULK_PER_MINUTE,'perHour'=>SmsProvider::BULK_PER_HOUR];
-                    $sample=''; foreach ($results as $r) if (($r['body']??'')!=='') { $sample=$r['body']; break; }
-                    $tips=[];
-                    if ($sample!=='') {
-                        $plan=SmsProvider::plan($ascii?PhoneGateway::gsm($sample):$sample);
-                        if ($plan['encoding']==='UNICODE') $tips[]='unicode';
-                        if ($plan['segments']>1) $tips[]='long';
-                    }
-                    if (preg_match('~https?://|www\.|\b[a-z0-9-]+\.(com|net|org|tr|me|ly|gl)(/|\b)~i',$body)) $tips[]='link';
-                    if (!str_contains($body,'{sahip}')) $tips[]='personal';
-                    $out['tips']=$tips;
                 } else { $left=$this->balance($partner,$channel); $out['available']=$left>=1000000000?null:$left+max(0,(new AddonPackages($this->db))->balance($partner,$channel)); }
             }
             return $out;
@@ -351,7 +356,7 @@ final class BulkClinicMessages
                         DealerLogin::normalizePhone($client->phone??'')===$job['phone']) {
                         $this->db->prepare("UPDATE clinic_bulk_message SET status='sending' WHERE id=?")->execute([$row['id']]);
                         if ($viaPhone) {
-                            try {$reference='phone:'.(new PhoneGateway($this->db))->enqueue($row['partner_id'],$channel,$job['phone'],$job['message'],'bulk',$row['id'],2,time(),time()+3*86400);$status='accepted';}
+                            try {$reference='phone:'.(new PhoneGateway($this->db))->enqueue($row['partner_id'],$channel,$job['phone'],$job['message'],'bulk',$row['id'],2,time(),time()+3*86400,'',(string)($job['iys']??''));$status='accepted';}
                             catch (\Throwable) {$status='rejected';}
                         } else {
                             try {[$status,$reference]=AppointmentReminders::send($request,$channel);}

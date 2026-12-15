@@ -36,9 +36,10 @@ final class BusinessReport
 
     /** @param ?string $branch dealer için şube kimliği; '' = tüm şubeler. Şube/personel kendi şubesiyle sınırlıdır. */
     /**
-     * İşletme analizi. Şube süzgecinde kasa, ciro, stok ve tahsilat fiziksel şubede kalır (kasa tutarlılığı);
-     * personel bölümü (satış, kâr, prim, sıralama, tahsil bekleyen) ise kişinin BUGÜNKÜ şubesine göre hesaplanır:
-     * şubesi değişen personelin tüm satışları yeni şubesinde görünür, eski şubenin personel listesinden anında çıkar.
+     * İşletme analizi. Şube süzgecinde satış cirosu, kârı ve satış tahsilatları (kasa girişi) satışı yapan tek şubeli personelin
+     * BUGÜNKÜ şubesine yazılır (CF1, moneySite); stok, gider, tedarikçi ödemesi, klinik kayıtlar ve fiziksel kasa çekmecesi
+     * (CashBoxes gün sonu sayımı) işlemin yapıldığı şubede kalır. Personel bölümü de kişinin bugünkü şubesine göre kurulur:
+     * şubesi değişen personelin tüm satışları ve cirosu yeni şubesinde görünür, eski şubeden anında çıkar.
      */
     public function build(array $actor, string $from, string $to, ?string $branch): array
     {
@@ -150,7 +151,7 @@ final class BusinessReport
         // Önbellek: aynı klinik + şube + aralık + gün, klinikte yeni kayıt olana kadar (en çok 10 dk) yeniden hesaplanmaz.
         // Aynı rapor eşzamanlı istenirse yalnız biri hesaplar; ağır hesaplar sunucu genelinde sınırlı sayıda yürür.
         $revision = (int)(new WorkspaceRepository($this->db))->revision($workspace);
-        $key = sha1(json_encode(['v10-fiziksel-sube', $staffSite, $group, array_keys($allowedBranches), array_values($allowedBranches), $from, $to, date('Y-m-d')]));
+        $key = sha1(json_encode(['v11-kisi-sube', $staffSite, $group, array_keys($allowedBranches), array_values($allowedBranches), $from, $to, date('Y-m-d')]));
         $cached = $this->cached((int)$set, $key, $revision);
         if ($cached !== null) return $cached;
         $lockName = 'vzrep-'.$set.'-'.substr($key, 0, 20);
@@ -160,7 +161,9 @@ final class BusinessReport
             if (($cached = $this->cached((int)$set, $key, $revision)) !== null) return $cached;
             $slot = $this->slot();
             WorkspaceRepository::headroom(768);
-            $result = $empty + $this->compute($set, $from, $to, $prevFrom, $prevTo, $days, $allowedBranches, $dataBranches, $branchNames, $allMode, $staffSite, $group);
+            // Şubesi değişen personelin satışları başka veri şubesinde kalmış olabilir: bu şubeye bağlı personel varsa satış/tahsilat tüm veri şubelerinden okunur.
+            $wideData = !$allMode && array_intersect($staffSite, array_keys($allowedBranches)) ? array_flip(array_values($group)) : [];
+            $result = $empty + $this->compute($set, $from, $to, $prevFrom, $prevTo, $days, $allowedBranches, $dataBranches, $branchNames, $allMode, $staffSite, $group, $wideData);
             $this->store((int)$set, $key, $revision, $result);
             return $result;
         } finally {
@@ -192,6 +195,18 @@ final class BusinessReport
             if ($who !== '' && isset($staffSite[$who]) && $same($staffSite[$who])) return $staffSite[$who];
         }
         return $data;
+    }
+
+    /**
+     * Ciro/kasa şubesi (CF1): satışı yapan personel tek şubede çalışıyorsa satış ve tahsilatı kişinin BUGÜNKÜ şubesine yazılır
+     * (personel başka şubeye geçirilince cirosu ve kasası da geçer; aynı bayinin şubeleri arasında). Diğer kayıtlar siteOf kuralıyla.
+     * @param array<string,string> $staffSite küçük harfli ad → şube
+     */
+    public static function moneySite(array $r, array $group, array $staffSite = []): string
+    {
+        $who = mb_strtolower(trim((string)($r['clinician'] ?? '')), 'UTF-8');
+        if ($who !== '' && isset($staffSite[$who]) && ($group === [] || isset($group[$staffSite[$who]]))) return $staffSite[$who];
+        return self::siteOf($r, $group, $staffSite);
     }
 
     public const SALES_MAX = 5000;
@@ -227,7 +242,7 @@ final class BusinessReport
         foreach ($sq->fetchAll(PDO::FETCH_ASSOC) as $m) $seen[mb_strtolower(trim((string)$m['name']), 'UTF-8')][(string)$m['branch_id']] = true;
         foreach ($seen as $k => $ids) if (count($ids) === 1 && isset($names[array_key_first($ids)])) $staffSite[$k] = (string)array_key_first($ids);
         $group = []; foreach ($branches as $b) if (isset($b->id)) $group[(string)$b->id] = (string)(($b->sharedWith ?? '') ?: $b->id);
-        $siteOf = static fn(array $r): string => self::siteOf($r, $group, $staffSite);
+        $siteOf = static fn(array $r): string => self::moneySite($r, $group, $staffSite);
         $money = static function ($v): int {
             if (is_int($v)) return $v * 100;
             if (is_float($v)) return (int)round($v * 100);
@@ -247,7 +262,9 @@ final class BusinessReport
         $all = [];
         while (($json = $s->fetchColumn()) !== false) {
             $r = json_decode((string)$json, true);
-            if (!is_array($r) || !isset($dataBranches[(string)($r['branch'] ?? '')])) continue;
+            if (!is_array($r)) continue;
+            // Şube süzgecinde: satışın ciro şubesi (personelin bugünkü şubesi) bu şubeyse, başka veri şubesinde kayıtlı olsa da listelenir.
+            if ($allMode && !isset($dataBranches[(string)($r['branch'] ?? '')])) continue;
             $site = $siteOf($r);
             if (!$allMode && !isset($sites[$site])) continue;
             $id = (string)($r['id'] ?? ''); $d = (string)($r['date'] ?? ''); $amount = $money($r['amount'] ?? '0');
@@ -350,12 +367,18 @@ final class BusinessReport
         } catch (\PDOException) {}
     }
 
-    private function compute(int|string $set, string $from, string $to, string $prevFrom, string $prevTo, int $days, array $allowedBranches, array $dataBranches, array $branchNames = [], bool $allMode = true, array $staffSite = [], array $group = []): array
+    private function compute(int|string $set, string $from, string $to, string $prevFrom, string $prevTo, int $days, array $allowedBranches, array $dataBranches, array $branchNames = [], bool $allMode = true, array $staffSite = [], array $group = [], array $wideData = []): array
     {
         // Girildiği şube: ortak kayıt/depo kullanan şubelerde işlemler "site" alanına göre ayrılır (eski kayıtlar kayıt şubesine yazılır).
         $sites = array_flip(array_map('strval', array_keys($allowedBranches)));
         $siteOf = static fn(array $r): string => self::siteOf($r, $group, $staffSite);
         $inSite = static fn(array $r): bool => $allMode || isset($sites[$siteOf($r)]);
+        // Ciro ve kasa (CF1): satış ve satışa bağlı tahsilat, satışı yapan personelin BUGÜNKÜ şubesine yazılır (yalnız tek şubede
+        // çalışan personel). Personel başka şubeye geçirilince cirosu ve tahsilatı da yeni şubeye geçer. Fiziksel kasa çekmecesi
+        // (gün sonu sayımı), stok, gider ve klinik kayıtlar işlemin yapıldığı şubede kalır.
+        $moneyOf = static fn(array $r): string => self::moneySite($r, $group, $staffSite);
+        $inMoney = static fn(array $r): bool => $allMode || isset($sites[$moneyOf($r)]);
+        $mapped = static fn(array $r): bool => isset($staffSite[mb_strtolower(trim((string)($r['clinician'] ?? '')), 'UTF-8')]);
         $bb = [];
         $bbRow = static fn(): array => ['revenue' => 0, 'profit' => 0, 'count' => 0, 'cashIn' => 0, 'expenses' => 0, 'income' => 0, 'supplier' => 0, 'exams' => 0, 'appointments' => 0, 'apptDone' => 0, 'customers' => []];
 
@@ -367,34 +390,44 @@ final class BusinessReport
             return (int)round((float)str_replace(',', '.', $s) * 100);
         };
         $inBranch = static fn(array $r) => isset($dataBranches[(string)($r['branch'] ?? '')]);
-        $stream = function (string $collection, callable $fn) use ($set, $inBranch): void {
+        $foreign = static fn(array $r): bool => !isset($dataBranches[(string)($r['branch'] ?? '')]);
+        $inWide = static fn(array $r): bool => isset($dataBranches[(string)($r['branch'] ?? '')]) || isset($wideData[(string)($r['branch'] ?? '')]);
+        $stream = function (string $collection, callable $fn, bool $wide = false) use ($set, $inBranch, $inWide, $wideData): void {
+            $wide = $wide && $wideData !== [];
             $s = $this->db->prepare('SELECT record_data FROM clinic_record WHERE set_id=? AND collection=?');
             $s->execute([(int)$set, $collection]);
             while (($json = $s->fetchColumn()) !== false) {
                 $r = json_decode((string)$json, true);
-                if (is_array($r) && $inBranch($r)) $fn($r);
+                if (is_array($r) && ($wide ? $inWide($r) : $inBranch($r))) $fn($r);
             }
             $s->closeCursor();
         };
 
         // ── Ana kayıtlar: ürün, müşteri, hasta (ad, tür, kategori)
-        $products = []; $nameToProduct = [];
-        $stream('products', function (array $p) use (&$products, &$nameToProduct, $money) {
+        $products = []; $nameToProduct = []; $xProducts = []; $xName = [];
+        $stream('products', function (array $p) use (&$products, &$nameToProduct, &$xProducts, &$xName, $money, $foreign) {
             $id = (string)($p['id'] ?? ''); if ($id === '') return;
+            if ($foreign($p)) { // başka veri şubesinden taşınan personel satışları için yalnız ad/maliyet bilgisi (stok değerine girmez)
+                $xProducts[$id] = ['name' => (string)($p['name'] ?? ''), 'service' => ($p['category'] ?? '') === 'Hizmet', 'category' => (string)($p['family'] ?? $p['category'] ?? ''),
+                    'price' => $money($p['price'] ?? '0'), 'buy' => $money($p['buy'] ?? '0'), 'buyAt' => (string)($p['buyAt'] ?? ''), 'stock' => 0.0, 'track' => false, 'archived' => true];
+                $k = mb_strtolower(trim((string)($p['name'] ?? '')), 'UTF-8'); if ($k !== '' && !isset($xName[$k])) $xName[$k] = $id;
+                return;
+            }
             $products[$id] = ['name' => (string)($p['name'] ?? ''), 'service' => ($p['category'] ?? '') === 'Hizmet', 'category' => (string)($p['family'] ?? $p['category'] ?? ''),
                 'price' => $money($p['price'] ?? '0'), 'buy' => $money($p['buy'] ?? '0'), 'buyAt' => (string)($p['buyAt'] ?? ''), 'stock' => (float)($p['stock'] ?? 0), 'track' => ($p['track'] ?? '') !== 'Hayır', 'archived' => ($p['archived'] ?? '') === 'Evet'];
             $key = mb_strtolower(trim((string)($p['name'] ?? '')), 'UTF-8');
             if ($key !== '' && !isset($nameToProduct[$key])) $nameToProduct[$key] = $id;
-        });
+        }, true);
         $lotCost = []; $lotValue = 0; $lotStock = [];
-        $stream('stockLots', function (array $l) use (&$lotCost, &$lotValue, &$lotStock, $money) {
+        $stream('stockLots', function (array $l) use (&$lotCost, &$lotValue, &$lotStock, $money, $foreign) {
             $pid = (string)($l['product'] ?? ''); $buy = $money($l['buy'] ?? '0');
             $rec = max(0.0, (float)($l['received'] ?? 0)); $rem = max(0.0, (float)($l['remaining'] ?? 0));
             if ($pid === '') return;
             if ($buy > 0 && $rec > 0) { $lotCost[$pid][0] = ($lotCost[$pid][0] ?? 0) + $buy * $rec; $lotCost[$pid][1] = ($lotCost[$pid][1] ?? 0) + $rec; }
+            if ($foreign($l)) return; // başka şubenin stoğu bu şubenin stok değerine girmez
             $lotStock[$pid] = ($lotStock[$pid] ?? 0) + $rem;
             $lotValue += (int)round($buy * $rem);
-        });
+        }, true);
         $purchaseCost = []; $purchasesIn = 0; $purchasesPrev = 0;
         $stream('purchases', function (array $p) use (&$purchaseCost, &$purchasesIn, &$purchasesPrev, $money, $from, $to, $prevFrom, $prevTo, $inSite) {
             $amount = $money($p['amount'] ?? '0'); $qty = max(0.0, (float)($p['quantity'] ?? 0)); $d = (string)($p['date'] ?? '');
@@ -402,9 +435,9 @@ final class BusinessReport
             if (!$inSite($p)) return;
             if ($d >= $from && $d <= $to) $purchasesIn += $amount;
             elseif ($d >= $prevFrom && $d <= $prevTo) $purchasesPrev += $amount;
-        });
+        }, true);
         $unitCost = [];
-        foreach ($products as $id => $p) {
+        foreach ($products + $xProducts as $id => $p) {
             // Hizmet: elle girilen alış (maliyet) fiyatı, yoksa 0. Ürün: stok partileri, yoksa son alış kaydı;
             // ürün kartında sonradan elle düzeltilen alış fiyatı, son alış kaydından yeniyse onun yerine geçer.
             if ($p['service']) { $unitCost[$id] = max(0, $p['buy']); continue; }
@@ -415,10 +448,12 @@ final class BusinessReport
         $clients = [];
         $stream('clients', function (array $c) use (&$clients) {
             $id = (string)($c['id'] ?? ''); if ($id !== '') $clients[$id] = ['name' => (string)($c['name'] ?? ''), 'phone' => (string)($c['phone'] ?? ''), 'registered' => (string)($c['registered'] ?? '')];
-        });
-        $patients = [];
-        $stream('patients', function (array $p) use (&$patients) {
-            $id = (string)($p['id'] ?? ''); if ($id !== '') $patients[$id] = ['species' => (string)($p['species'] ?? '') ?: 'Belirtilmemiş', 'owner' => (string)($p['owner'] ?? ''), 'name' => (string)($p['name'] ?? ''),
+        }, true);
+        $patients = []; $xPatients = [];
+        $stream('patients', function (array $p) use (&$patients, &$xPatients, $foreign) {
+            $id = (string)($p['id'] ?? ''); if ($id === '') return;
+            if ($foreign($p)) { $xPatients[$id] = ['species' => (string)($p['species'] ?? '') ?: 'Belirtilmemiş']; return; }
+            $patients[$id] = ['species' => (string)($p['species'] ?? '') ?: 'Belirtilmemiş', 'owner' => (string)($p['owner'] ?? ''), 'name' => (string)($p['name'] ?? ''),
                 'reg' => substr((string)($p['registered'] ?? $p['createdAt'] ?? ''), 0, 10), 'birth' => substr((string)($p['birth'] ?? ''), 0, 10), 'sex' => (string)($p['sex'] ?? ''),
                 'breed' => trim((string)($p['breed'] ?? '')), 'dead' => in_array($p['deceased'] ?? '', ['Evet', true, '1'], true), 'merged' => !empty($p['mergedInto'])];
         });
@@ -426,8 +461,15 @@ final class BusinessReport
         // ── Tahsilatlar (satış bazında toplam; dönem içi nakit girişi; borç silme ayrı)
         // Tahsilat esası: ciro ve kâr, paranın alındığı gün yazılır. Bu yüzden dönemlere düşen her tahsilat satış bazında saklanır.
         $collectedBySale = []; $writeOffBySale = []; $cashIn = ['cur' => 0, 'prev' => 0]; $writeOffs = ['cur' => 0, 'prev' => 0]; $methods = []; $collectionSeries = [];
-        $cashEvents = []; $looseCash = [];
-        $stream('collections', function (array $c) use (&$collectedBySale, &$writeOffBySale, &$cashIn, &$writeOffs, &$methods, &$collectionSeries, &$cashEvents, &$looseCash, &$bb, $bbRow, $siteOf, $inSite, $money, $from, $to, $prevFrom, $prevTo) {
+        $cashEvents = []; $looseCash = []; $deferred = [];
+        // Tahsilatı kasa göstergelerine yazar (satışa bağlı olanlar satış okunurken, satışın şubesine göre).
+        $applyCash = function (array $c, string $slot, bool $wo, int $amount, string $d, string $site) use (&$cashIn, &$writeOffs, &$methods, &$collectionSeries, &$bb, $bbRow): void {
+            if ($wo) { $writeOffs[$slot] += $amount; return; }
+            $cashIn[$slot] += $amount;
+            if ($slot === 'cur') { $m = (string)($c['method'] ?? '') ?: 'Diğer'; $methods[$m] = ($methods[$m] ?? 0) + $amount; $collectionSeries[$d] = ($collectionSeries[$d] ?? 0) + $amount;
+                $bb[$site] ??= $bbRow(); $bb[$site]['cashIn'] += $amount; }
+        };
+        $stream('collections', function (array $c) use (&$collectedBySale, &$writeOffBySale, &$cashEvents, &$looseCash, &$deferred, $applyCash, $siteOf, $inSite, $money, $from, $to, $prevFrom, $prevTo) {
             $amount = $money($c['amount'] ?? '0'); $sale = (string)($c['sale'] ?? ''); $d = (string)($c['date'] ?? '');
             $wo = in_array($c['method'] ?? '', [self::WRITE_OFF, 'İndirim'], true); // borç silme ve tahsilat indirimi kasaya girmez
             if ($wo) $writeOffBySale[$sale] = ($writeOffBySale[$sale] ?? 0) + $amount; else $collectedBySale[$sale] = ($collectedBySale[$sale] ?? 0) + $amount;
@@ -436,13 +478,10 @@ final class BusinessReport
                 if ($sale !== '') $cashEvents[$sale][] = [$d, $amount];
                 elseif ($inSite($c)) $looseCash[] = [$d, $amount, $slot, $siteOf($c), (string)($c['client'] ?? '')];
             }
-            if (!$inSite($c)) return;
             if ($slot === null) return;
-            if ($wo) { $writeOffs[$slot] += $amount; return; }
-            $cashIn[$slot] += $amount;
-            if ($slot === 'cur') { $m = (string)($c['method'] ?? '') ?: 'Diğer'; $methods[$m] = ($methods[$m] ?? 0) + $amount; $collectionSeries[$d] = ($collectionSeries[$d] ?? 0) + $amount;
-                $bb[$siteOf($c)] ??= $bbRow(); $bb[$siteOf($c)]['cashIn'] += $amount; }
-        });
+            if ($sale !== '') { $deferred[$sale][] = [$c, $slot, $wo, $amount, $d]; return; }
+            if ($inSite($c)) $applyCash($c, $slot, $wo, $amount, $d, $siteOf($c));
+        }, true);
 
         // ── Satışlar (tahsilat esası): satış, parası alındığı gün ve alınan oranda ciroya, maliyete ve kâra yazılır.
         // Hiç ödenmeyen satış ciroda ve kârda görünmez, yalnız açık alacakta durur; borç silinirse hiçbir zaman kâra girmez.
@@ -452,11 +491,21 @@ final class BusinessReport
         $firstSale = []; $periodClients = []; $receivables = [0, 0, 0, 0, 0]; $receivableTotal = 0; $debtors = [];
         $soldProducts = []; $unpaid = ['cur' => 0, 'prev' => 0]; $staffPending = [];
         $stream('sales', function (array $s) use (&$sum, &$items, &$customers, &$staff, &$species, &$weekday, &$series, &$firstSale, &$periodClients, &$receivables, &$receivableTotal, &$debtors, &$soldProducts, &$cashIn, &$methods, &$collectionSeries, &$cashEvents, &$unpaid, &$staffPending,
-            $money, $products, $nameToProduct, $unitCost, $patients, $collectedBySale, $writeOffBySale, $from, $to, $prevFrom, $prevTo, &$bb, $bbRow, $siteOf, $inSite) {
+            $money, $products, $nameToProduct, $xProducts, $xName, $unitCost, $patients, $xPatients, $collectedBySale, $writeOffBySale, $from, $to, $prevFrom, $prevTo, &$bb, $bbRow, &$deferred, $applyCash, $siteOf, $inSite, $moneyOf, $inMoney, $mapped) {
             $id = (string)($s['id'] ?? '');
             $events = $id !== '' ? ($cashEvents[$id] ?? []) : [];
             if ($id !== '') unset($cashEvents[$id]); // satışa bağlı tahsilat satışla birlikte işlenir (şube süzgecinde de ayrı gelir sayılmaz)
-            if (!$inSite($s)) return;
+            // Sonradan alınan tahsilatlar: personeli bilinen satışta satışın (personelin bugünkü) şubesine, diğerlerinde alındığı şubeye.
+            $dfr = $id !== '' ? ($deferred[$id] ?? []) : [];
+            if ($dfr) {
+                unset($deferred[$id]);
+                $follow = $mapped($s); $ms = $follow && $inMoney($s) ? $moneyOf($s) : null;
+                foreach ($dfr as [$c0, $sl0, $wo0, $am0, $d0]) {
+                    if ($follow) { if ($ms !== null) $applyCash($c0, $sl0, $wo0, $am0, $d0, $ms); }
+                    elseif ($inSite($c0)) $applyCash($c0, $sl0, $wo0, $am0, $d0, $siteOf($c0));
+                }
+            }
+            if (!$inMoney($s)) return;
             $d = (string)($s['date'] ?? ''); $amount = $money($s['amount'] ?? '0');
             if ($id === '' || $d === '' || $amount <= 0) return;
             $client = (string)($s['client'] ?? ''); $paid = $money($s['paid'] ?? '0');
@@ -474,7 +523,7 @@ final class BusinessReport
             if ($saleSlot !== null && $paid > 0) {
                 $cashIn[$saleSlot] += $paid;
                 if ($saleSlot === 'cur') { $m = (string)($s['method'] ?? '') ?: 'Diğer'; $methods[$m] = ($methods[$m] ?? 0) + $paid; $collectionSeries[$d] = ($collectionSeries[$d] ?? 0) + $paid;
-                    $bb[$siteOf($s)] ??= $bbRow(); $bb[$siteOf($s)]['cashIn'] += $paid; }
+                    $bb[$moneyOf($s)] ??= $bbRow(); $bb[$moneyOf($s)]['cashIn'] += $paid; }
             }
             // Dönemde müşteriyle iş yapıldı (ziyaret, yeni/tekrar müşteri, satılan ürün): satış günü esas alınır.
             if ($saleSlot === 'cur' && $client !== '') {
@@ -517,8 +566,8 @@ final class BusinessReport
                 $rev = $i === $n - 1 ? $remaining : ($totalAfter > 0 ? (int)round($amount * $l['after'] / $totalAfter) : intdiv($amount, $n));
                 $remaining -= $rev;
                 $net = (int)round($rev / (1 + $l['rate']));
-                $pid = $l['product'] !== '' && isset($products[$l['product']]) ? $l['product'] : ($nameToProduct[mb_strtolower($l['name'], 'UTF-8')] ?? '');
-                $p = $pid !== '' ? $products[$pid] : null;
+                $pid = $l['product'] !== '' && (isset($products[$l['product']]) || isset($xProducts[$l['product']])) ? $l['product'] : ($nameToProduct[mb_strtolower($l['name'], 'UTF-8')] ?? $xName[mb_strtolower($l['name'], 'UTF-8')] ?? '');
+                $p = $pid !== '' ? ($products[$pid] ?? $xProducts[$pid]) : null;
                 $isService = !$p || $p['service'];
                 $cost = 0;
                 if (!$isService) { if (isset($unitCost[$pid])) $cost = (int)round($unitCost[$pid] * $l['qty']); else $costKnown = false; }
@@ -527,10 +576,10 @@ final class BusinessReport
                 if ($saleSlot === 'cur' && !$isService && $pid !== '') $soldProducts[$pid] = true;
                 $parts[] = ['pid' => $pid, 'p' => $p, 'name' => $l['name'], 'service' => $isService, 'qty' => $l['qty'], 'rev' => $rev, 'net' => $net, 'cost' => $cost];
             }
-            $site = $siteOf($s);
+            $site = $moneyOf($s);
             $who = trim((string)($s['clinician'] ?? '')) ?: 'Belirtilmemiş';
             $pt = (string)($s['patient'] ?? '');
-            $sp = $pt !== '' && isset($patients[$pt]) ? $patients[$pt]['species'] : 'Hasta seçilmemiş';
+            $sp = $pt !== '' && isset($patients[$pt]) ? $patients[$pt]['species'] : ($pt !== '' && isset($xPatients[$pt]) ? $xPatients[$pt]['species'] : 'Hasta seçilmemiş');
             $counted = [];
             foreach ($cash as [$ed, $ea]) {
                 $slot = $slotOf((string)$ed);
@@ -575,7 +624,10 @@ final class BusinessReport
                 unset($st);
                 $species[$sp] = ($species[$sp] ?? [0, 0]); $species[$sp][0] += $rev; if ($first) $species[$sp][1]++;
             }
-        });
+        }, true);
+        // Satışı okunmayan (silinmiş ya da başka veri şubesinde) satışa bağlı tahsilatlar: alındığı şubenin kasasında kalır.
+        foreach ($deferred as $list) foreach ($list as [$c0, $sl0, $wo0, $am0, $d0]) if ($inSite($c0)) $applyCash($c0, $sl0, $wo0, $am0, $d0, $siteOf($c0));
+        unset($deferred);
         // Satışa bağlı olmayan tahsilatlar (ör. aktarımdan gelen eski borç ödemesi): kasaya giren para olduğu için ciroya ve kâra yazılır
         // (maliyeti bilinmez, KDV ayrıştırılmaz). Satışı silinmiş tahsilatlar da bu kurala girer.
         // Satışı bulunamayan (silinmiş) satışa bağlı tahsilatlar ciroya yazılmaz; yalnız Tahsilat kartında görünür.

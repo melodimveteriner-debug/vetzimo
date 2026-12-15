@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace VetNet\Cpanel;
 
+require_once __DIR__.'/SmsCompliance.php';
+
 use PDO;
 use RuntimeException;
 
@@ -933,7 +935,7 @@ final class OmniInbox
                 $curl = curl_init($this->endpoint('netgsm').'/sms/rest/v2/send');
                 curl_setopt_array($curl, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 15,
                     CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Basic '.base64_encode($c['account'].':'.$c['password'])],
-                    CURLOPT_POSTFIELDS => json_encode(['msgheader' => $c['sender'], 'encoding' => 'UNICODE', 'iysfilter' => '0', 'messages' => [['no' => substr($digits, 2), 'msg' => $text]]], JSON_UNESCAPED_UNICODE)]);
+                    CURLOPT_POSTFIELDS => json_encode(['msgheader' => $c['sender'], 'encoding' => 'UNICODE', 'iysfilter' => '0', 'messages' => [['no' => substr($digits, 2), 'msg' => SmsCompliance::clean($text)]]], JSON_UNESCAPED_UNICODE)]);
                 $raw = curl_exec($curl); $http = (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE); unset($curl);
                 $data = is_string($raw) ? json_decode($raw, true) : null;
                 $code = str_pad((string)($data['code'] ?? ''), 2, '0', STR_PAD_LEFT);

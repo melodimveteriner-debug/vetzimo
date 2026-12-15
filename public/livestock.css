@@ -635,6 +635,7 @@ a.lv-kpi:hover,a.lv-kpi:focus-visible{transform:translateY(-3px);box-shadow:0 14
 .hz-menu a .lv-ic{color:var(--accent);flex:0 0 auto}
 .hz-menu a:hover,.hz-menu a:focus-visible{background:var(--lv-soft,color-mix(in srgb,var(--accent) 10%,transparent));outline:none}
 .hz-menu a[aria-current]{background:var(--accent);color:#fff}.hz-menu a[aria-current] .lv-ic{color:#fff}
+.hz-menu{z-index:40}.hz-grp:has(.hz-grp-btn[aria-expanded=true]){z-index:41}
 @keyframes hzMenu{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 @media (max-width:1100px){.hz-groups{grid-template-columns:repeat(3,minmax(0,1fr))}.hz-grp{position:static}.hz-menu,.hz-grp:nth-child(n+4) .hz-menu{left:0;right:0;width:auto;max-width:none;top:auto;margin-top:6px;grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}}
 @media (max-width:560px){.hz-groups{grid-template-columns:1fr 1fr;gap:6px}.hz-grp-btn{padding:9px 10px;gap:7px;min-height:52px}.hz-grp-btn b{font-size:.82rem;white-space:normal}.hz-grp:last-child{grid-column:1/-1}}

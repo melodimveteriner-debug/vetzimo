@@ -294,14 +294,17 @@ final class PhoneGateway
 
     // ───────────────────────────── kuyruk ─────────────────────────────
     /** Mesajı gönderim kuyruğuna ekler; aynı kaynak+referans ikinci kez eklenmez. Kuyruk kimliğini döndürür. */
-    public function enqueue(string $partner, string $channel, string $phone, string $body, string $source, string $ref, int $priority, int $now, ?int $expires = null, string $by = ''): int
+    public function enqueue(string $partner, string $channel, string $phone, string $body, string $source, string $ref, int $priority, int $now, ?int $expires = null, string $by = '', string $iys = ''): int
     {
         // Uygulama yanıtında (Instagram/Facebook/Telegram) numara yerine uygulama adı tutulur.
         $phone = $channel === 'app' ? (in_array($phone, self::APP_KINDS, true) ? $phone : '') : DealerLogin::normalizePhone($phone);
         if ($phone === '') throw new RuntimeException('Telefon numarası geçersiz (Türkiye cep numarası gerekli).', 422);
         if ($channel !== 'app' && DemoSeed::fakePhone($phone)) throw new RuntimeException('Bu numara demo örnek numarasıdır; gerçek bir kişiye ait değildir, mesaj gönderilmez.', 422);
-        $body = trim($body);
+        // SMS uyumu: operatör süzgecine takılan / Unicode'a düşüren işaretler (· • “ ” … emoji) sadeleştirilir (SmsCompliance).
+        $body = $channel === 'sms' ? SmsCompliance::clean($body) : trim($body);
         if ($body === '' || mb_strlen($body) > 4000) throw new RuntimeException('Mesaj 1-4000 karakter olmalı.', 422);
+        // Ticari ileti (İYS 11/12) mesaj başına işaretlenir; bilgilendirme iletileri İYS süzgecine takılmaz.
+        $iys = in_array($iys, SmsCompliance::COMMERCIAL, true) ? $iys : '';
         if (!in_array($channel, ['sms', 'whatsapp', 'app'], true) || !in_array($source, ['reminder', 'bulk', 'inbox', 'test', 'manual', 'center'], true)) throw new RuntimeException('Kuyruk isteği geçersiz.', 422);
         // Çift gönderim koruması: aynı kayıt (kaynak + referans) zaten kuyruktaysa yeni mesaj açılmaz.
         $q = $this->db->prepare('SELECT id FROM phone_outbox WHERE source=? AND source_ref=?');
@@ -353,8 +356,8 @@ final class PhoneGateway
         } elseif ($via === '') {
             $this->checkMonthlyLimit($partner, $channel, $source, $ref, $now);
         }
-        $ins = $this->db->prepare('INSERT IGNORE INTO phone_outbox (partner_id,channel,phone,body,source,source_ref,priority,expires_at,created_by,created_at,via,units,charge) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
-        $ins->execute([$partner, $channel, $phone, $body, $source, mb_substr($ref, 0, 190), $priority, $expires, mb_substr($by, 0, 120), $now, $via, $units, $charge]);
+        $ins = $this->db->prepare('INSERT IGNORE INTO phone_outbox (partner_id,channel,phone,body,source,source_ref,priority,expires_at,created_by,created_at,via,units,charge,iys) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+        $ins->execute([$partner, $channel, $phone, $body, $source, mb_substr($ref, 0, 190), $priority, $expires, mb_substr($by, 0, 120), $now, $via, $units, $charge, $iys]);
         $q = $this->db->prepare('SELECT id,charge FROM phone_outbox WHERE source=? AND source_ref=?');
         $q->execute([$source, mb_substr($ref, 0, 190)]);
         $row = $q->fetch(PDO::FETCH_ASSOC);

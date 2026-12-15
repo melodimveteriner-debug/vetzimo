@@ -2,6 +2,8 @@
 declare(strict_types=1);
 
 namespace VetNet\Cpanel;
+
+require_once __DIR__.'/SmsCompliance.php';
 require_once __DIR__.'/PatientIdentity.php';
 
 use DateTimeImmutable;
@@ -78,6 +80,8 @@ final class AppointmentReminders
                 foreach (['sms','whatsapp','email'] as $channel) {
                     $permission = $channel==='email' ? 'emailPermission' : $channel;
                     if (($client->$permission ?? '')!=='Var') continue;
+                    // Doğum günü kutlaması ticari iletidir: SMS/WhatsApp yalnız ticari ileti onayı (İYS) olan kişiye gider.
+                    if ($birthday && $channel!=='email' && ($client->marketingConsent ?? '')!=='Var') continue;
                     if (($prefs->{$setting.$channel} ?? ($legacy ? ($prefs->{'reminder_'.$channel} ?? '') : ''))!=='Evet') continue;
                     if ($channel==='email' ? !filter_var($client->email ?? '',FILTER_VALIDATE_EMAIL) : !$phone) continue;
                     $chosen = self::pickTemplate($templates,$kind,$channel,(string)($prefs->{$setting.($channel==='whatsapp' ? 'tplWhatsapp' : 'tplSms')} ?? ''),(string)$row->branch);
@@ -274,6 +278,8 @@ final class AppointmentReminders
                         $stats[$sent?'accepted':'rejected']++;
                         continue;
                     }
+                    // Doğum günü kutlaması ticari iletidir (İYS 11): SMS'e klinik adı + ücretsiz ret satırı eklenir.
+                    if (!empty($job['birthday']) && $job['channel']==='sms') $job['message'] = SmsCompliance::commercial((string)$job['message'], (string)($job['parameters'][2] ?? $row['name']), $optOut ??= SmsCompliance::optOut($this->db));
                     $provider = $settings[$job['channel']] ?? null;
                     $email = $job['channel']==='email';
                     $viaPhone = !$email && $gateway && !empty($routes[$partner][$job['channel']]);
@@ -300,7 +306,7 @@ final class AppointmentReminders
                         } else $claim->execute([$key]);
                         try {
                             $expires = strtotime(($job['expires'] ?? $job['due']).' +03:00') ?: null;
-                            $id = $gateway->enqueue($partner, $job['channel'], $job['phone'], $job['message'], 'reminder', $ref, 1, $now, $expires);
+                            $id = $gateway->enqueue($partner, $job['channel'], $job['phone'], $job['message'], 'reminder', $ref, 1, $now, $expires, '', !empty($job['birthday']) ? '11' : '');
                             $finish->execute(['accepted', 'phone:'.$id, $key]);
                             $stats['accepted']++;
                         } catch (\Throwable $failure) {
@@ -360,7 +366,7 @@ final class AppointmentReminders
                 !preg_match("/\A[A-Za-z0-9ÇĞİÖŞÜçğıöşü .&'()-]{3,11}\z/u", $sender)) return null;
             return ['https://api.netgsm.com.tr/sms/rest/v2/send', 'Basic '.base64_encode($account.':'.$password),
                 ['msgheader'=>$sender, 'encoding'=>'UNICODE', 'iysfilter'=>!empty($job['birthday'])?'11':'0', 'referansID'=>substr($key,0,32),
-                    'messages'=>[['no'=>substr($job['phone'],3), 'msg'=>$job['message'] ?? "$patient için randevunuz $date. $clinic"]]]];
+                    'messages'=>[['no'=>substr($job['phone'],3), 'msg'=>SmsCompliance::clean((string)($job['message'] ?? "$patient için randevunuz $date. $clinic"))]]]];
         }
         $version = $provider['version'] ?? '';
         $phoneId = $provider['phoneId'] ?? '';

@@ -69,6 +69,6 @@ final class UiLocale
         return str_replace('</head>',
             '<meta name="vetzimo-language" content="'.$locale.'" data-mode="'.$mode.'"><link rel="stylesheet" href="/ui-locale.css?v=r64">'.
             '<script type="module" src="/ui-locale.js?v=20261123-r64"></script>'.
-            ($locale!=='tr'?'<link rel="preload" as="fetch" href="/ui-copy/'.$locale.'.json?v=r321" crossorigin><script type="module" src="/ui-copy.js?v=r321"></script>':'').'</head>',$html);
+            ($locale!=='tr'?'<link rel="preload" as="fetch" href="/ui-copy/'.$locale.'.json?v=r323" crossorigin><script type="module" src="/ui-copy.js?v=r323"></script>':'').'</head>',$html);
     }
 }

@@ -11,7 +11,7 @@ OUT=$(mktemp -d)
 P=${PARALEL:-6}
 sql=(mariadb -h127.0.0.1 -uroot)
 SCHEMA_TESTS=" core scale concurrency cold "
-MOCK_TESTS=" addon-load sms-provider sms-report sms-switch-queue sms-pump sms-priority server-tick sms-bulk-pace "
+MOCK_TESTS=" addon-load sms-provider sms-report sms-switch-queue sms-pump sms-priority server-tick sms-bulk-pace sms-compliance "
 
 one() { # $1 = test dosyası, $2 = lane
   local f=$1 n; n=$(basename "$f"); n=${n%.*}

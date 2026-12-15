@@ -20,6 +20,10 @@ ok($legal->company()['unvan']==='Soft Zimo Yazılım Tasarım İthalat İhracat 
 $db->exec('DELETE FROM site_legal_company');
 $ks=SiteLegal::defaults('kullanim-sozlesmesi')['body'];
 ok(!str_contains($ks,'VetZimo') && substr_count($ks,'Vetzimo ({unvan})')>=15,'Sözleşmede şirket unvanı eksik');
+// SMS: kural dışı iletilerin düzeltilmesi/iptali, gönderici adının değiştirilebilmesi, spam sorumluluğu ve kredi iadesizliği (yasal dayanaklarıyla)
+foreach (['### 8.1','### 8.2','### 8.3','gönderimden önce düzeltme ya da gönderimini iptal etme','önceden bildirim yapılmaksızın değiştirilebileceğini','göndereni olan Abone\'ye aittir','düşülen krediler iade edilmez',
+  '6563 sayılı','m.6 onay şartı','İleti Yönetim Sistemi (İYS)','5809 sayılı','BTK','6502 sayılı','6102 sayılı Türk Ticaret Kanunu m.18/2','6098 sayılı Türk Borçlar Kanunu m.112'] as $needle) ok(str_contains($ks,$needle),'Sözleşmede SMS maddesi eksik: '.$needle);
+ok(SiteLegal::defaults('kullanim-sozlesmesi')['version']===4,'Kullanım sözleşmesi sürümü 4 olmalı');
 ok(!preg_match('/\{[a-z_]+\}/',$page),'Doldurulmamış alan kaldı');
 $saved=$legal->save((object)['slug'=>'cerez-politikasi','title'=>'Çerez Politikası','summary'=>'Özet','body'=>"## Başlık\n<script>alert(1)</script> **kalın**\n- {unvan}\n- KEP: {kep}",'note'=>'Test','effectiveOn'=>'2026-12-01','version'=>1],'Test Yönetici',$now);
 ok($saved['version']===2 && $saved['effective_on']==='2026-12-01','Sürüm artmadı');

@@ -3,6 +3,7 @@ declare(strict_types=1);
 // Ortak kayıt kullanan şubeler (sharedWith): işlemler veri şubesine yazılır, fiziksel şube "site" / "atBranch" alanındadır.
 // Patron ekranı, iş raporu (şube ligi, şube süzgeci, satış listesi) ve kasalar her şubeyi ayrı göstermeli; hiçbir şube 0 kalmamalı,
 // hiçbir işlem iki şubeye birden sayılmamalı. Hekimin kayıtlı şubesi yalnız işaretsiz (eski) kayıtlarda kullanılır.
+// CF1: ciro ve kasa ise satışı yapan tek şubeli personelin BUGÜNKÜ şubesine yazılır (moneySite); klinik kayıtlar siteOf ile kalır.
 use VetNet\Cpanel\{Database,Installer,DealerLogin,SessionRepository,DealerWorkspace,ClinicApi,IdentityApi,BossBoard,BusinessReport};
 require __DIR__.'/bootstrap.php';
 function ok(bool $v,string $m): void { if(!$v) throw new RuntimeException($m); }
@@ -29,7 +30,7 @@ $S=fn(string $id,string $br,string $amt,array $x=[],string $cl='c1')=>(object)([
 $s->sales=[
   $S('m1','merkez','1000.00',['site'=>'merkez']),
   $S('m2','merkez','200.00',['clinician'=>'Ayşe Test']),                        // işaretsiz eski kayıt, hekim Merkez'de → Merkez
-  $S('g1','merkez','500.00',['site'=>'guney','clinician'=>'Ayşe Test']),        // Güney'de girildi; hekim Merkez personeli olsa da Güney
+  $S('g1','merkez','500.00',['site'=>'guney','clinician'=>'Ayşe Test']),        // Güney'de girildi ama hekim bugün Merkez personeli → ciro Merkez (CF1)
   $S('g2','merkez','300.00',['atBranch'=>'guney']),                              // istemci atBranch yazdı, site yok → Güney
   $S('g3','merkez','150.00',['clinician'=>'Güney Hekim']),                        // işaretsiz eski kayıt, hekim yalnız Güney'de → Güney
   $S('k1','kuzey','400.00',[],'c2'),
@@ -46,19 +47,19 @@ $bb=new BossBoard($db);
 $today=fn(array $a,string $b)=>(int)$bb->overview($a,['branch'=>$b,'fresh'=>'1'],$now)['finance']['today']['revenue'];
 // 1) Patron ekranı şube şube
 ok($today($boss,'')===255000,'tüm şubeler toplamı yanlış: '.$today($boss,''));
-ok($today($boss,'merkez')===120000,'Merkez yanlış: '.$today($boss,'merkez'));
-ok($today($boss,'guney')===95000,'Güney (ortak kayıtlı şube) yanlış: '.$today($boss,'guney'));
+ok($today($boss,'merkez')===170000,'Merkez yanlış: '.$today($boss,'merkez'));
+ok($today($boss,'guney')===45000,'Güney (ortak kayıtlı şube) yanlış: '.$today($boss,'guney'));
 ok($today($boss,'kuzey')===40000,'Kuzey yanlış: '.$today($boss,'kuzey'));
-ok($today($gbm,'')===95000,'Güney şube yöneticisi kendi şubesini göremedi: '.$today($gbm,''));
+ok($today($gbm,'')===45000,'Güney şube yöneticisi kendi şubesini göremedi: '.$today($gbm,''));
 $lg=array_column($bb->overview($boss,['branch'=>'','fresh'=>'1'],$now)['finance']['branchLeague'],'revenue','id');
-ok(($lg['merkez']??0)===120000 && ($lg['guney']??0)===95000 && ($lg['kuzey']??0)===40000,'şube ligi yanlış: '.json_encode($lg));
+ok(($lg['merkez']??0)===170000 && ($lg['guney']??0)===45000 && ($lg['kuzey']??0)===40000,'şube ligi yanlış: '.json_encode($lg));
 // 2) İş raporu satış listesi şube süzgeci
 $rep=new BusinessReport($db);
 $ids=fn(string $b)=>array_column($rep->sales($boss,'2026-12-14','2026-12-14',$b,1,50)['rows'],'id');
-$g=$ids('guney'); sort($g); ok($g===['g1','g2','g3'],'Güney satış listesi yanlış: '.json_encode($g));
-$m=$ids('merkez'); sort($m); ok($m===['m1','m2'],'Merkez satış listesi yanlış: '.json_encode($m));
+$g=$ids('guney'); sort($g); ok($g===['g2','g3'],'Güney satış listesi yanlış: '.json_encode($g));
+$m=$ids('merkez'); sort($m); ok($m===['g1','m1','m2'],'Merkez satış listesi yanlış: '.json_encode($m));
 // 3) Eşzamanlı: 6 süreç dört şube görünümünü aynı anda ister; her biri doğru ve tutarlı
-$procs=[];$pipes=[];$go=sprintf('%.4f',microtime(true)+0.8);$want=[''=>255000,'merkez'=>120000,'guney'=>95000,'kuzey'=>40000];$keys=array_keys($want);
+$procs=[];$pipes=[];$go=sprintf('%.4f',microtime(true)+0.8);$want=[''=>255000,'merkez'=>170000,'guney'=>45000,'kuzey'=>40000];$keys=array_keys($want);
 for($i=0;$i<8;$i++){$b=$keys[$i%4];$procs[$i]=[$b,proc_open([PHP_BINARY,__FILE__,'view',$b],[1=>['pipe','w'],2=>['pipe','w']],$pipes[$i],null,array_merge(getenv(),['VZ_ACTOR'=>json_encode($boss),'VZ_GO'=>$go]))];}
 foreach($procs as $i=>[$b,$pr]){$out=trim((string)stream_get_contents($pipes[$i][1]));$err=trim((string)stream_get_contents($pipes[$i][2]));proc_close($pr);ok($err===''&&(int)$out===$want[$b],"eşzamanlı görünüm ($b): $out $err");}
 // 4) Tek kural (sunucu): açık işaret personel eşlemesinden önce gelir; başka veri grubuna asla yazılmaz
@@ -69,6 +70,11 @@ ok(BusinessReport::siteOf(['branch'=>'merkez','clinician'=>'Güney Hekim'],$grp,
 ok(BusinessReport::siteOf(['branch'=>'kuzey','clinician'=>'Güney Hekim'],$grp,$staff)==='kuzey','başka veri grubundaki personel şubesine yazıldı');
 ok(BusinessReport::siteOf(['branch'=>'kuzey','site'=>'guney'],$grp,$staff)==='kuzey','başka veri grubundaki site işaretine yazıldı');
 ok(BusinessReport::siteOf(['branch'=>'merkez','site'=>'merkez','clinician'=>'Güney Hekim'],$grp,$staff)==='merkez','açık site işareti personel eşlemesiyle ezildi');
+// Ciro/kasa şubesi (CF1): tek şubeli personelin bugünkü şubesi; personeli bilinmeyen kayıtta siteOf; bilinmeyen şubeye asla
+ok(BusinessReport::moneySite(['branch'=>'merkez','site'=>'merkez','clinician'=>'Güney Hekim'],$grp,$staff)==='guney','ciro personelin şubesine geçmedi');
+ok(BusinessReport::moneySite(['branch'=>'kuzey','clinician'=>'Güney Hekim'],$grp,$staff)==='guney','ciro başka veri grubundaki yeni şubeye geçmedi');
+ok(BusinessReport::moneySite(['branch'=>'merkez','atBranch'=>'guney','clinician'=>'Bilinmeyen'],$grp,$staff)==='guney','personeli bilinmeyen satışta fiziksel şube kuralı bozuldu');
+ok(BusinessReport::moneySite(['branch'=>'merkez','clinician'=>'Silinmiş'],$grp,['silinmiş'=>'yok'])==='merkez','bilinmeyen şubeye yazıldı');
 // 5) Aynı kural istemcide (app.js): vzSiteOf + vzYP (Genel Bakış ciro, kasa listesi, raporlar, muhasebe giderleri)
 $js=(string)file_get_contents(dirname(__DIR__).'/public/app.js');
 $grab=function(string $name) use ($js): string { $i=strpos($js,'function '.$name.'('); ok($i!==false,"$name yok"); $e=strpos($js,"\n",$i); return substr($js,$i,$e-$i); };

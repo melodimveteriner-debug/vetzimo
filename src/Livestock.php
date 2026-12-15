@@ -467,6 +467,7 @@ final class Livestock
             'drugs' => (new VetDrugCatalog($this->db))->search(mb_substr((string)($q['q'] ?? ''), 0, 80), (string)($q['species'] ?? ''), (int)($q['limit'] ?? 30)),
             'drug' => ['drug' => (new VetDrugCatalog($this->db))->get(mb_substr((string)($q['id'] ?? ''), 0, 40))],
             'druginfo' => ['info' => (new VetDrugCatalog($this->db))->info()],
+            'forms' => (new LivestockForms($this->db, $this))->get($p, $a, $branch, $q),
             default => str_starts_with($view, 'herd.') ? (new LivestockHerd($this->db, $this))->get($p, $a, $branch, substr($view, 5), $q)
                 : (str_starts_with($view, 'ext.') ? $this->ext($p, $a, $branch, substr($view, 4), $q, null) : throw new RuntimeException('Görünüm bulunamadı.', 404)),
         };

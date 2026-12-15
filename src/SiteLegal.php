@@ -43,8 +43,9 @@ final class SiteLegal
         'telefon' => '', 'web' => 'www.vetzimo.com',
     ];
     public const DEFAULT_DATE = '2026-11-24';
-    /** Varsayılan metni sonradan güncellenen belgeler: [tarih, sürüm] (süre bitişi, 30 gün saklama ve yedek maddesi). */
-    private const DEFAULT_REVISIONS = ['kullanim-sozlesmesi' => ['2026-12-03', 3], 'kullanim-sartlari' => ['2026-12-03', 3], 'kvkk-aydinlatma' => ['2026-12-03', 3],
+    /** Varsayılan metni sonradan güncellenen belgeler: [tarih, sürüm] (süre bitişi, 30 gün saklama ve yedek maddesi;
+     *  2026-12-15 kullanım sözleşmesi: SMS kural dışı iletilerin düzeltilmesi/iptali, gönderici adı değişikliği, spam ve kredi iadesizliği). */
+    private const DEFAULT_REVISIONS = ['kullanim-sozlesmesi' => ['2026-12-15', 4], 'kullanim-sartlari' => ['2026-12-03', 3], 'kvkk-aydinlatma' => ['2026-12-03', 3],
         'gizlilik-politikasi' => ['2026-12-03', 2],
         // Klinik metinleri mevzuata göre kapsamlı yenilendi (KVKK m.4-14 ve 7499 sayılı değişiklik, 6563, 6502, TBK/TTK/VUK saklama süreleri, çerez rehberi);
         // 2026-12-03: hizmet sağlayıcı "Vetzimo (Soft Zimo Yazılım Tasarım İthalat İhracat A.Ş.)" olarak açık unvanla yazıldı.
@@ -57,7 +58,7 @@ final class SiteLegal
         'klinik-gizlilik-politikasi' => ['a85706e5b612da0e19793fc750717cdbbcb4f575c97e42d4d17c65f7a2f4dfba', 'ec584bebc6672aa2cab10c36fdb28ba2b6c0caba909fba9ba8482956991a14d5'],
         'klinik-cerez-politikasi' => ['96b0881e15871c56b994faffc91760f1c1882c4eccf32900d4fd7df9858d7e7f'],
         'klinik-kullanim-kosullari' => ['0ab79ffdf889cbedcbb75d648222fdae05240f655e39d137756298e38bb466f5', '98a66ffb642a0a2731ef22c24c536220ee0e2c1b45a2f73780b87697d4871fff'],
-        'kullanim-sozlesmesi' => ['2e86ae2668fee6b9f8cca489f4d4d661349bb990e61eefc994277b1e767f460a'],
+        'kullanim-sozlesmesi' => ['2e86ae2668fee6b9f8cca489f4d4d661349bb990e61eefc994277b1e767f460a', '27d937af973e6c59e9f2e44b584c3867b1e3b15d1a50d34c6881355287554c1b'],
         'kullanim-sartlari' => ['63b2ee436803472f2072c8da5f80ef43999717b143c18b590ba788b7f3daba5b'],
         'kvkk-aydinlatma' => ['558a7ae24971e57b5ce641b7de0e73d9ec44e941f69523b0f58c669e8df49106'],
         'gizlilik-politikasi' => ['e3e7e7239e468f7771582dca0684623d899ac4f9fa94d62685f7639d41a8b98b'],

@@ -2,8 +2,10 @@
 declare(strict_types=1);
 // Şube değişimi sonrası personel hesapları (CC4): personel ya da şube yöneticisi başka şubeye geçirildiğinde satışları, kârı,
 // tahsil bekleyenleri, Prim/Ekip sıralaması ve Patron ekranı personel bölümü ANINDA yeni şubede görünür, eski şubenin personel
-// listesinden çıkar. Şubenin kasası/cirosu (fiziksel kayıt yeri) değişmez. İki şubeli kişide kendi şubelerinin satışı yerinde kalır.
-// 6 eşzamanlı süreç (3 rapor okuyucu, 2 taşıyıcı, 1 satıcı): her raporda kişi ya tam toplamıyla görünür ya hiç; ciro sabit kalır.
+// listesinden çıkar. CF1: kişinin satış cirosu, kârı ve tahsilatı (kasa girişi) da yeni şubeye geçer; sonradan alınan tahsilat
+// satışın yeni şubesine yazılır; tüm şubeler toplamı ve stok değişmez. İki şubeli kişide kendi şubelerinin satışı yerinde kalır.
+// 6 eşzamanlı süreç (3 rapor okuyucu, 2 taşıyıcı, 1 satıcı): her raporda kişi ya tam toplamıyla görünür ya hiç; Merkez cirosu
+// yalnız iki geçerli değerden birini alır (Buse orada ya da değil), asla ara değer olmaz.
 use VetNet\Cpanel\{Database,Installer,DealerLogin,SessionRepository,DealerWorkspace,ClinicApi,IdentityApi,BusinessReport,StaffProfiles};
 require __DIR__.'/bootstrap.php';
 function ok(bool $v,string $m): void { if(!$v) throw new RuntimeException($m); }
@@ -35,9 +37,9 @@ if (($argv[1] ?? '')==='child') {
             if ($mode==='read') {
                 foreach (['merkez','sube2'] as $b) {
                     $r=$rep->build($actor,$first,$today,$b);
-                    if ($b==='merkez' && (int)($r['kpi']['revenue'] ?? -1)!==50000) $err[]="merkez cirosu değişti: ".($r['kpi']['revenue'] ?? '?');
+                    if ($b==='merkez' && !in_array((int)($r['kpi']['revenue'] ?? -1),[0,40000],true)) $err[]="merkez cirosu ara değerde: ".($r['kpi']['revenue'] ?? '?');
                     $s=$staffOf($r);
-                    if (isset($s['Buse Test']) && (int)$s['Buse Test']['revenue']!==30000) $err[]="$b: Buse kısmi toplamla göründü: ".$s['Buse Test']['revenue'];
+                    if (isset($s['Buse Test']) && (int)$s['Buse Test']['revenue']!==40000) $err[]="$b: Buse kısmi toplamla göründü: ".$s['Buse Test']['revenue'];
                 }
             } elseif ($mode==='move') {
                 $identity->manage($actor,$scope,'edit',(object)['membershipId'=>$busesId,'name'=>'Buse Test','branchId'=>($i+$k)%2?'sube2':'merkez'],$now);
@@ -84,17 +86,35 @@ ok((int)$sm['Buse Test']['revenue']===30000 && (int)$sm['Buse Test']['count']===
 $mRev=(int)$m['kpi']['revenue']; $eRev=(int)$e['kpi']['revenue'];
 ok($mRev===50000 && $eRev===10000,"Şube cirosu yanlış: $mRev / $eRev");
 
-// 1) Personel şubesi değişir → personel listesi, tahsil bekleyen ve Prim sıralaması anında Emek Şube'de; ciro yerinde
+$aRev=(int)$rep->build($actor,$first,$today,null)['kpi']['revenue'];
+ok($aRev===60000,"Tüm şubeler cirosu yanlış: $aRev");
+$mStock=$rep->build($actor,$first,$today,'merkez')['stock']['value'] ?? null;
+// 1) Personel şubesi değişir → personel listesi, tahsil bekleyen, Prim sıralaması VE ciro/kasa anında Emek Şube'de
 $identity->manage($actor,$scope,'edit',(object)['membershipId'=>$buse,'name'=>'Buse Test','branchId'=>'sube2'],$now);
 $m=$rep->build($actor,$first,$today,'merkez'); $e=$rep->build($actor,$first,$today,'sube2');
 $sm=$staffOf($m); $se=$staffOf($e);
 ok(!isset($sm['Buse Test']),'Taşınan personel eski şubenin listesinde kaldı');
 ok(isset($se['Buse Test']) && (int)$se['Buse Test']['revenue']===30000 && (int)$se['Buse Test']['count']===3,'Taşınan personel yeni şubede tam toplamla görünmedi: '.json_encode($se['Buse Test'] ?? null));
 ok(isset($e['staffPending']['Buse Test']) && !isset($m['staffPending']['Buse Test']),'Tahsil bekleyen satış yeni şubeye geçmedi');
-ok((int)$m['kpi']['revenue']===$mRev && (int)$e['kpi']['revenue']===$eRev,'Şube kasası/cirosu değişti (fiziksel kayıt korunmalı)');
+ok((int)$m['kpi']['revenue']===$mRev-30000 && (int)$e['kpi']['revenue']===$eRev+30000,'Ciro yeni şubeye geçmedi: '.$m['kpi']['revenue'].' / '.$e['kpi']['revenue']);
+ok((int)$m['kpi']['cashIn']===$mRev-30000 && (int)$e['kpi']['cashIn']===$eRev+30000,'Kasa girişi yeni şubeye geçmedi: '.$m['kpi']['cashIn'].' / '.$e['kpi']['cashIn']);
+ok(($m['stock']['value'] ?? null)===$mStock,'Stok değeri değişti (stok fiziksel şubede kalmalı)');
+$all=$rep->build($actor,$first,$today,null);
+ok((int)$all['kpi']['revenue']===$aRev,'Tüm şubeler toplamı değişti');
+$bk=[]; foreach (($all['branchBreakdown'] ?? []) as $r0) $bk[$r0['id'] ?? '']=(int)($r0['revenue'] ?? -1);
+ok(($bk['merkez'] ?? -1)===20000 && ($bk['sube2'] ?? -1)===40000,'Şube kırılımı yeni şubeyi göstermedi: '.json_encode($bk));
+$ls=$rep->sales($actor,$first,$today,'sube2',1,50); $ids=array_column($ls['rows'],'id'); sort($ids);
+ok($ids===['b1','b2','b3','b4','z0'],'Satış listesi ciroyla aynı şubeyi göstermedi: '.json_encode($ids));
+ok(count($rep->sales($actor,$first,$today,'merkez',1,50)['rows'])===2,'Eski şubenin satış listesinde taşınan satış kaldı');
+// Sonradan alınan tahsilat (Merkez'de kayıtlı) satışın yeni şubesinin kasasına yazılır
+ok($save($dealer,function($st) use($today){ $st->collections[]=(object)['id'=>'col-b4','branch'=>'merkez','site'=>'merkez','sale'=>'b4','client'=>'c-merkez','date'=>$today,'amount'=>'100','method'=>'Nakit']; })==='ok','Tahsilat kaydedilemedi');
+$m=$rep->build($actor,$first,$today,'merkez'); $e=$rep->build($actor,$first,$today,'sube2');
+ok((int)$e['kpi']['cashIn']===$eRev+40000 && (int)$m['kpi']['cashIn']===$mRev-30000,'Sonradan alınan tahsilat yeni şubeye yazılmadı: '.$m['kpi']['cashIn'].' / '.$e['kpi']['cashIn']);
+ok((int)$e['kpi']['revenue']===$eRev+40000,'Tahsil edilen satış yeni şubenin cirosuna girmedi');
+$eRev+=10000; // b4 artık tahsil edildi
 ok(isset($sm['Kerem Yönetici']),'Diğer personel etkilendi');
 $all=$rep->build($actor,$first,$today,null);
-ok((int)$staffOf($all)['Buse Test']['revenue']===30000,'Tüm şubeler raporunda toplam değişti');
+ok((int)$staffOf($all)['Buse Test']['revenue']===40000,'Tüm şubeler raporunda kişi toplamı yanlış (3 satış + sonradan tahsil edilen 1)');
 // Prim / Ekip sıralaması (şube grupları) anında yeni şubede
 $sp=new StaffProfiles($db);
 $board=$sp->overview($actor,$now)['board'] ?? [];
@@ -102,12 +122,13 @@ $groups=[]; foreach (($board['groups'] ?? []) as $g) $groups[$g['id']]=array_col
 ok(in_array('Buse Test',$groups['sube2'] ?? [],true) && !in_array('Buse Test',$groups['merkez'] ?? [],true),'Prim şube sıralaması anında değişmedi: '.json_encode($groups));
 $cards=$sp->cards($actor,$now);
 $bc=null; foreach (($cards['members'] ?? []) as $c) if (is_array($c) && ($c['name'] ?? '')==='Buse Test') $bc=$c;
-ok($bc!==null && (int)$bc['sales']===3,'Personel kartı satış adedi yanlış: '.json_encode($bc));
+ok($bc!==null && (int)$bc['sales']===4,'Personel kartı satış adedi yanlış: '.json_encode($bc));
 
 // 2) Şube yöneticisi de taşınır
 $identity->manage($actor,$scope,'edit',(object)['membershipId'=>$kerem,'name'=>'Kerem Yönetici','branchId'=>'sube2'],$now);
 $sm=$staffOf($rep->build($actor,$first,$today,'merkez')); $se=$staffOf($rep->build($actor,$first,$today,'sube2'));
 ok(!isset($sm['Kerem Yönetici']) && (int)($se['Kerem Yönetici']['revenue'] ?? 0)===20000,'Şube yöneticisi taşınınca hesapları geçmedi');
+ok((int)$rep->build($actor,$first,$today,'merkez')['kpi']['revenue']===0 && (int)$rep->build($actor,$first,$today,'sube2')['kpi']['revenue']===$eRev+50000,'Şube yöneticisinin cirosu geçmedi');
 $board=$sp->overview($actor,$now)['board'] ?? [];
 $groups=[]; foreach (($board['groups'] ?? []) as $g) $groups[$g['id']]=array_column($g['rows'],'name');
 ok(in_array('Kerem Yönetici',$groups['sube2'] ?? [],true),'Şube yöneticisi Prim sıralamasında yeni şubede değil');
@@ -117,6 +138,7 @@ $identity->manage($actor,$scope,'add-branch',(object)['membershipId'=>$kerem,'br
 $sm=$staffOf($rep->build($actor,$first,$today,'merkez')); $se=$staffOf($rep->build($actor,$first,$today,'sube2'));
 ok((int)($sm['Kerem Yönetici']['revenue'] ?? 0)===20000,'İki şubeli kişinin kendi şubesindeki satışı yerinde görünmedi');
 ok((int)($se['Kerem Yönetici']['revenue'] ?? 0)===0,'İki şubeli kişinin satışı iki şubede birden sayıldı');
+ok((int)$rep->build($actor,$first,$today,'merkez')['kpi']['revenue']===20000,'İki şubeli kişinin cirosu kaydın şubesinde kalmadı');
 // Geri: tekrar yalnız Emek
 $q=$db->prepare("SELECT id FROM identity_membership WHERE partner_id=? AND name='Kerem Yönetici' AND branch_id='merkez'"); $q->execute([$partner]);
 $identity->manage($actor,$scope,'revoke',(object)['membershipId'=>(string)$q->fetchColumn()],$now);
@@ -132,9 +154,10 @@ foreach ($procs as [$p,$pipes,$mode]) { $out=stream_get_contents($pipes[1]); $er
 ok(!$errs,'Eşzamanlı hatalar: '.implode(' | ',array_slice($errs,0,5)));
 $identity->manage($actor,$scope,'edit',(object)['membershipId'=>$buse,'name'=>'Buse Test','branchId'=>'sube2'],$now);
 $m=$rep->build($actor,$first,$today,'merkez'); $e=$rep->build($actor,$first,$today,'sube2');
-ok((int)$m['kpi']['revenue']===$mRev,'Eşzamanlı işlem sonrası Merkez cirosu değişti');
-ok((int)$e['kpi']['revenue']===$eRev+8*10000,'Eşzamanlı satışlar eksik: '.$e['kpi']['revenue']);
-ok((int)($staffOf($e)['Zeynep Test']['count'] ?? 0)===9 && (int)($staffOf($e)['Buse Test']['revenue'] ?? 0)===30000,'Eşzamanlı sonrası personel toplamları yanlış');
+ok((int)$m['kpi']['revenue']===0,'Eşzamanlı işlem sonrası Merkez cirosu yanlış: '.$m['kpi']['revenue']);
+ok((int)$e['kpi']['revenue']===$eRev+50000+8*10000,'Eşzamanlı satışlar eksik: '.$e['kpi']['revenue']);
+ok((int)$rep->build($actor,$first,$today,null)['kpi']['revenue']===$aRev+10000+8*10000,'Eşzamanlı sonrası toplam yanlış');
+ok((int)($staffOf($e)['Zeynep Test']['count'] ?? 0)===9 && (int)($staffOf($e)['Buse Test']['revenue'] ?? 0)===40000,'Eşzamanlı sonrası personel toplamları yanlış');
 ok(!isset($staffOf($m)['Buse Test']),'Eşzamanlı sonrası Buse eski şubede');
 
-echo "staff-branch-move: tamam (taşıma, şube yöneticisi, iki şube, prim sıralaması, kart, 6 eşzamanlı süreç)\n";
+echo "staff-branch-move: tamam (taşıma, ciro/kasa/tahsilat yeni şubede, stok yerinde, şube yöneticisi, iki şube, prim sıralaması, kart, 6 eşzamanlı süreç)\n";

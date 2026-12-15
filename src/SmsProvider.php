@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 namespace VetNet\Cpanel;
+
+require_once __DIR__.'/SmsCompliance.php';
 require_once __DIR__ . '/CenterSlots.php';
 
 require_once __DIR__.'/Totp.php';
@@ -27,7 +29,7 @@ final class SmsProvider
     private const BASE = 'https://ext-api.netgsm.com.tr';
     private const GRAPH = 'https://graph.facebook.com';
     private const DEFAULTS = ['enabled' => false, 'sender' => '', 'iys' => 'NONE', 'centerSms' => 'netgsm', 'demoGift' => 0,
-        'partnerCode' => '', 'waEnabled' => false, 'waVersion' => 'v21.0', 'waPhoneId' => '', 'waTemplate' => '', 'waLanguage' => 'tr', 'centerWa' => 'phone'];
+        'partnerCode' => '', 'optOut' => SmsCompliance::DEFAULT_OPT_OUT, 'waEnabled' => false, 'waVersion' => 'v21.0', 'waPhoneId' => '', 'waTemplate' => '', 'waLanguage' => 'tr', 'centerWa' => 'phone'];
 
     private static string $key = '';
     private static string $base = '';
@@ -60,6 +62,10 @@ final class SmsProvider
         if (self::$schema) return;
         self::$schema = true;
         try {
+            // Mesaj başına İYS türü (11/12 ticari, boş bilgilendirme): canlıda geçiş dosyası uygulanmamışsa burada eklenir.
+            if (!$db->query("SHOW COLUMNS FROM phone_outbox LIKE 'iys'")->fetchColumn()) {
+                $db->exec("ALTER TABLE phone_outbox ADD COLUMN IF NOT EXISTS iys varchar(4) NOT NULL DEFAULT ''");
+            }
             $has = $db->query("SHOW COLUMNS FROM phone_outbox LIKE 'dlr'")->fetchColumn();
             if ($has) return;
             $db->exec("ALTER TABLE phone_outbox ADD COLUMN IF NOT EXISTS via varchar(8) NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS ext_id varchar(64) NOT NULL DEFAULT '',
@@ -176,6 +182,12 @@ final class SmsProvider
         $p['iys'] = $iys;
         $p['demoGift'] = $gift;
         $p['partnerCode'] = preg_replace('/[^A-Za-z0-9_-]/', '', $str($b->partnerCode ?? '', 40)) ?? '';
+        // Ticari iletilere eklenen ücretsiz ret satırı (ör. "Ret: iys.org.tr" veya "RET yazip 3XXX'e gonderin").
+        if (isset($b->optOut)) {
+            $opt = SmsCompliance::clean($str($b->optOut, 60));
+            if ($opt !== '' && !SmsCompliance::hasOptOut($opt)) throw new RuntimeException('Ret satırı alıcının nasıl reddedeceğini açıkça yazmalı (ör. "Ret: iys.org.tr").', 422);
+            $p['optOut'] = $opt !== '' ? $opt : SmsCompliance::DEFAULT_OPT_OUT;
+        }
         if (isset($b->centerSms)) { $p['centerSms'] = $b->centerSms === 'netgsm' ? 'netgsm' : 'phone'; $p['centerSmsSet'] = true; }
         $key = $str($b->apiKey ?? '', 200);
         if ($key !== '') {
@@ -323,11 +335,15 @@ final class SmsProvider
 
     // ───────────────────────────── gönderim ─────────────────────────────
     /** Doğrudan tek SMS (yönetim paneli deneme gönderimi). @return array{ok:bool,status:string,jobId:string,error:string} */
-    public function sendSms(string $phone, string $text, string $reference = ''): array
+    public function sendSms(string $phone, string $text, string $reference = '', string $iys = ''): array
     {
         $s = $this->settings();
+        $text = SmsCompliance::clean($text);
         $plan = self::plan($text);
-        $body = ['sender' => $s['sender'], 'messages' => [['text' => $text, 'recipient' => self::msisdn($phone)]], 'encoding' => $plan['encoding'], 'iysFilter' => $s['iys'], 'appName' => 'VetZimo'];
+        // İYS süzgeci mesaj başına: bilgilendirme (hatırlatma, şifre, onam, ödeme) her zaman NONE; ticari ileti merkezin seçtiği
+        // İYS kontrolüyle gider. Uygulama ticari iletiyi zaten yalnız ticari onayı (İYS) olan alıcıya kuyruğa alır.
+        $filter = in_array($iys, SmsCompliance::COMMERCIAL, true) ? $s['iys'] : 'NONE';
+        $body = ['sender' => $s['sender'], 'messages' => [['text' => $text, 'recipient' => self::msisdn($phone)]], 'encoding' => $plan['encoding'], 'iysFilter' => $filter, 'appName' => 'VetZimo'];
         if ($reference !== '') $body['referenceId'] = mb_substr($reference, 0, 50);
         if ($s['partnerCode'] !== '') $body['partnerCode'] = $s['partnerCode'];
         try { [$code, $j, $err] = $this->api('POST', '/sms/v3/send', $body); }
@@ -562,7 +578,7 @@ final class SmsProvider
                     $settings[$row['partner_id']] ??= $gw->settings($row['partner_id']);
                     if ($settings[$row['partner_id']]['smsAscii']) $text = PhoneGateway::gsm($text);
                 }
-                $r = $row['via'] === 'wacloud' ? $this->sendWhatsApp($row['phone'], $text) : $this->sendSms($row['phone'], $text, 'vz'.$row['id']);
+                $r = $row['via'] === 'wacloud' ? $this->sendWhatsApp($row['phone'], $text) : $this->sendSms($row['phone'], $text, 'vz'.$row['id'], (string)($row['iys'] ?? ''));
                 if ($r['status'] === 'retry') {
                     $this->db->prepare("UPDATE phone_outbox SET status='queued',device_id='',claimed_at=NULL,not_before=?,error=? WHERE id=?")
                         ->execute([$now + 120, mb_substr($r['error'], 0, 300), $row['id']]);

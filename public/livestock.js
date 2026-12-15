@@ -10,9 +10,9 @@ const KINDS = {heat: "Kızgınlık", insemination: "Tohumlama", pregcheck: "Gebe
 const EXIT_REASONS = {ureme: "Üreme sorunu", meme: "Meme / mastitis", ayak: "Ayak / topallık", metabolik: "Metabolik", verim: "Düşük verim", yas: "Yaş", kaza: "Kaza / yaralanma", hastalik: "Diğer hastalık", satis: "Damızlık / canlı satış", besi: "Besi sonu kesim", diger: "Diğer"};
 const DEVICES = {sunger: "Vajinal sünger", cidr: "CIDR", diger: "Diğer progesteron aygıtı"};
 const QUARTERS = {SO: "Sol ön", SA: "Sol arka", RO: "Sağ ön", RA: "Sağ arka"};
-const TABS = [["", "Pano"], ["isler", "İş listesi"], ["zeka", "Sürü zekâsı"], ["hayvanlar", "Hayvanlar"], ["isletmeler", "İşletmeler"], ["ciftlik", "Çiftlik yönetimi"], ["toplu", "Toplu uygulama"], ["ureme", "Üreme"], ["lab", "Laboratuvar"], ["ziyaret", "Saha ziyaretleri"], ["rapor", "Raporlar"], ["ayarlar", "Ayarlar"]];
-const TAB_ICON = {"": "grid", isler: "check", zeka: "pulse", hayvanlar: "tag", isletmeler: "barn", ciftlik: "herd", toplu: "syringe", ureme: "heart", lab: "flask", ziyaret: "pin", rapor: "chart", ayarlar: "gear"};
-const ICONS = {grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", tag: "M3 12V4h8l9 9-8 8zM7.5 7.5h.01", barn: "M3 21V10l9-6 9 6v11M9 21v-6h6v6M3 10h18",
+const TABS = [["", "Pano"], ["isler", "İş listesi"], ["zeka", "Sürü zekâsı"], ["hayvanlar", "Hayvanlar"], ["isletmeler", "İşletmeler"], ["ciftlik", "Çiftlik yönetimi"], ["toplu", "Toplu uygulama"], ["ureme", "Üreme"], ["lab", "Laboratuvar"], ["ziyaret", "Saha ziyaretleri"], ["rapor", "Raporlar"], ["formlar", "Formlar ve çıktılar"], ["ayarlar", "Ayarlar"]];
+const TAB_ICON = {"": "grid", isler: "check", zeka: "pulse", hayvanlar: "tag", isletmeler: "barn", ciftlik: "herd", toplu: "syringe", ureme: "heart", lab: "flask", ziyaret: "pin", rapor: "chart", formlar: "doc", ayarlar: "gear"};
+const ICONS = {grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", doc: "M6 2h9l5 5v15H6zM14 2v6h6M9 13h8M9 17h8M9 9h2", tag: "M3 12V4h8l9 9-8 8zM7.5 7.5h.01", barn: "M3 21V10l9-6 9 6v11M9 21v-6h6v6M3 10h18",
   syringe: "M18 2l4 4M17 7l-3-3M15 5L5 15l4 4L19 9M7 17l-3 3M10 10l2 2M13 7l2 2", heart: "M12 20s-7-4.4-9-9a5 5 0 0 1 9-4 5 5 0 0 1 9 4c-2 4.6-9 9-9 9z",
   flask: "M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7.5 15h9", pin: "M12 21s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12zM12 11.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5",
   chart: "M4 20V10M10 20V4M16 20v-7M22 20H2", gear: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
@@ -1128,10 +1128,15 @@ export function mountLivestock(root, ctx) {
   };
   /* Çiftlik yönetimi: ekip, bildirim, rasyon, hesap, belge, sayım, risk, mera — ayrı modül, yalnız açıldığında yüklenir. */
   const farmView = async () => {
-    const m = await import("./livestock-farm.js?v=1");
+    const m = await import("./livestock-farm.js?v=2");
     await m.farmView({ctx, get, post, body, T, esc, ask, modal, card, chip, empty, fmtD, fmtDT, go, toast, icon, countUp, render, canWrite, farms, eventForm, when, nowLocal, today, opKey, id, root, form, dlg, KINDS, SPECIES, EXIT_REASONS, qs, branch});
   };
-  const views = {"": viewSummary, ciftlik: farmView, isler: herdView("isler"), tarama: herdView("tarama"), zeka: herdView("zeka"), hayvanlar: viewAnimals, hayvan: viewAnimal, isletmeler: viewFarms, isletme: viewFarm, toplu: viewBatches, parti: viewBatch, ureme: viewRepro, lab: viewLabs, ziyaret: viewVisits, rapor: viewReports, ayarlar: viewSettings};
+  /* Formlar ve çıktılar: resmî belgeler, sürü çizelgeleri, klinik formları — ayrı modül, yalnız açıldığında yüklenir. */
+  const formsView = async () => {
+    const m = await import("./livestock-forms.js?v=1");
+    await m.formsView({ctx, get, post, body, T, esc, ask, modal, card, chip, empty, fmtD, fmtDT, go, toast, icon, countUp, render, canWrite, farms, eventForm, when, nowLocal, today, opKey, id, root, form, dlg, KINDS, SPECIES, EXIT_REASONS, qs, branch});
+  };
+  const views = {"": viewSummary, formlar: formsView, ciftlik: farmView, isler: herdView("isler"), tarama: herdView("tarama"), zeka: herdView("zeka"), hayvanlar: viewAnimals, hayvan: viewAnimal, isletmeler: viewFarms, isletme: viewFarm, toplu: viewBatches, parti: viewBatch, ureme: viewRepro, lab: viewLabs, ziyaret: viewVisits, rapor: viewReports, ayarlar: viewSettings};
   async function render() {
     if (!root.isConnected) return;
     try { await (views[sub] || viewSummary)(); } catch (e) { fail(e); }

@@ -208,6 +208,7 @@ export async function mountCenterSms(root, {call}) {
     }));
     const iys = h("select", "mk-input");
     for (const [v, t] of [["NONE", "Bilgilendirme (İYS kontrolü yok) · önerilen"], ["BRAND", "Ticari · marka İYS kontrolü"], ["RETAILER", "Ticari · bayi İYS kontrolü"], ["BRAND_AND_RETAILER", "Ticari · marka + bayi"]]) iys.append(new Option(t, v, false, s.iys === v));
+    const optOut = h("input", "mk-input", null, {value: s.optOut || "Ret: iys.org.tr", maxLength: 60, placeholder: "Ret: iys.org.tr"});
     const gift = h("input", "mk-input", null, {type: "number", min: 0, max: 1000, value: s.demoGift});
     const partnerCode = h("input", "mk-input", null, {value: s.partnerCode, maxLength: 40, placeholder: "Netgsm iş ortağı kodu (varsa)"});
     const [centerBox, centerVal] = radios("vz-center-sms", s.centerSms, [["phone", "Merkez telefon hattından (ücretsiz)"], ["netgsm", "Netgsm'den (kurumsal başlıkla)"]]);
@@ -224,13 +225,14 @@ export async function mountCenterSms(root, {call}) {
       guide, enL,
       lab("Netgsm API anahtarı", key, s.hasKey ? "Kayıtlı. Boş bırakırsanız değişmez." : "Netgsm panelinden kopyalayın."),
       lab("Gönderici başlığı (SMS başlığı)", sender, "En çok 11 karakter, Netgsm'de onaylı olmalı."), senderList, senderBtn,
-      lab("İleti türü (İYS)", iys, "Hatırlatma, onam ve şifre mesajları bilgilendirme amaçlıdır. Kampanya mesajı gönderiyorsanız ticari seçin; İYS'de reddi olan alıcıya gönderilmez."),
+      lab("Ticari iletilerde İYS kontrolü", iys, "Yalnız ticari iletilere (kampanya, doğum günü kutlaması) uygulanır. Hatırlatma, onam, şifre ve ödeme bilgilendirmeleri her zaman İYS kontrolü olmadan (bilgilendirme) gider. Ticari iletiler zaten yalnız ticari ileti onayı olan alıcılara kuyruğa alınır."),
+      lab("Ticari ileti ret satırı", optOut, "Ticari SMS'lerin sonuna otomatik eklenir (yasal ücretsiz ret yolu). Ör. \"Ret: iys.org.tr\". Klinik adı da otomatik eklenir."),
       h("strong", "", "Merkez SMS'leri (demo doğrulama kodu, size gelen uyarılar, abonelik hatırlatmaları)"), centerBox,
       lab("Yeni demoya hediye VetZimo SMS kredisi", gift, "Telefonla doğrulanıp otomatik açılan her demoya bir kez tanımlanır. 0 = yok."),
       lab("İş ortağı kodu", partnerCode, "Netgsm size verdiyse; boş bırakılabilir."), rmL, h("div", "mk-row", null), save);
     f.addEventListener("submit", e => { e.preventDefault(); run(save, async () => {
       draw(await call("sms-provider", {...collectWa(), enabled: en.checked, apiKey: key.value.trim(), sender: sender.value.trim(), iys: iys.value, demoGift: parseInt(gift.value, 10) || 0,
-        partnerCode: partnerCode.value.trim(), centerSms: centerVal(), removeKey: rm.checked}));
+        partnerCode: partnerCode.value.trim(), centerSms: centerVal(), removeKey: rm.checked, optOut: optOut.value.trim()}));
       say("Netgsm ayarları kaydedildi.");
     }); });
 

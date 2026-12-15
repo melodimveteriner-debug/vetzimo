@@ -28,7 +28,9 @@ function groupMenus(nav) {
   const close = except => nav.querySelectorAll(".hz-grp-btn[aria-expanded=true]").forEach(b => { if (b !== except) { b.setAttribute("aria-expanded", "false"); b.nextElementSibling.hidden = true; } });
   nav.addEventListener("click", e => {
     const b = e.target.closest(".hz-grp-btn"); if (!b) { if (e.target.closest(".hz-menu a")) close(); return; }
-    const open = b.getAttribute("aria-expanded") !== "true"; close(b);
+    // Fareli cihazda üzerine gelince zaten açıktır; tıklama menüyü kapatmasın (sürü menüsüyle aynı davranış).
+    const hov = matchMedia("(hover: hover) and (pointer: fine)").matches;
+    const open = hov || b.getAttribute("aria-expanded") !== "true"; close(b);
     b.setAttribute("aria-expanded", String(open)); b.nextElementSibling.hidden = !open;
   });
   if (matchMedia("(hover: hover) and (pointer: fine)").matches) {
@@ -38,7 +40,9 @@ function groupMenus(nav) {
       const b = g.querySelector(".hz-grp-btn");
       g.addEventListener("mouseenter", () => show(b));
       g.addEventListener("mouseleave", () => { clearTimeout(timer); timer = setTimeout(() => close(), 180); });
+      g.addEventListener("focusin", () => show(b));
     });
+    nav.addEventListener("focusout", e => { if (!nav.contains(e.relatedTarget)) close(); });
   }
   const outside = e => { if (!nav.isConnected) { document.removeEventListener("click", outside, true); document.removeEventListener("keydown", key, true); return; } if (!nav.contains(e.target)) close(); };
   const key = e => { if (nav.isConnected && e.key === "Escape") close(); };
