@@ -91,6 +91,7 @@ saas-payment
 sale-correction
 sale-discounts
 sale-peek
+sale-staff-lock
 scale
 sensing-cores
 server-errors
@@ -104,6 +105,7 @@ sms-report
 sms-switch-queue
 staff-booking
 staff-booking-branches
+staff-branch-move
 staff-branches
 staff-hr
 staff-mail

@@ -56,6 +56,13 @@ final class ClinicApi
                 $this->sync = [];
                 $clinicUpdates = [];
                 return $this->saveOnce($cookies, $scope, $now, $request, $clinicUpdates);
+            } catch (\PDOException $error) {
+                // Kilitlenme (ör. aynı anda personel şubesi değişirken satış kaydı): veritabanı işlemi tamamen geri aldı; güvenle yeniden denenir.
+                if ((int)($error->errorInfo[1] ?? 0) !== 1213 || $attempt >= 4) throw $error;
+                $db = $this->workspaces->database();
+                if ($db->inTransaction()) { try { $db->rollBack(); } catch (\PDOException) {} }
+                $request->revision = $base;
+                usleep(random_int(3000, 20000) * ($attempt + 1));
             } catch (RuntimeException $error) {
                 if ($error->getCode() !== 409 || !str_contains($error->getMessage(), 'güncellendi') || $attempt >= 4 || !property_exists($request, 'patch') || $this->workspaces->rebased === null && $attempt > 0) throw $error;
                 if ($this->workspaces->database()->inTransaction()) throw $error;
@@ -353,6 +360,17 @@ final class ClinicApi
                 if ($prior) { if (isset($prior->site)) $row->site=$prior->site; else unset($row->site); continue; }
                 if (in_array($actor['role'],['staff','branch'],true)) $row->site=(string)$actor['branch_id'];
                 elseif (!is_string($row->site ?? null) || !isset($knownBranches[$row->site])) unset($row->site);
+            }
+        }
+        // Satışı yapan personel (prim ve ödüller buna göre hesaplanır): personel rolünde yeni satış her zaman giriş yapan kişinin
+        // adıyla açılır ve kayıtlı satışta değiştirilemez. Yalnız şube yöneticisi ve bayi yöneticisi (patron) değiştirebilir.
+        if (($actor['role'] ?? '')==='staff') {
+            $priorSales=[];foreach($original->sales ?? [] as $row) if (isset($row->id)) $priorSales[$row->id]=$row;
+            foreach($next->sales ?? [] as $row) {
+                if (!is_object($row)) continue;
+                $prior=$priorSales[$row->id ?? ''] ?? null;
+                if (!$prior) { $row->clinician=(string)($actor['name'] ?? ''); continue; }
+                if (trim((string)($row->clinician ?? ''))!==trim((string)($prior->clinician ?? ''))) throw new RuntimeException('Satışı yapan personeli yalnız şube yöneticisi veya bayi yöneticisi değiştirebilir.',403);
             }
         }
         VisitorConversion::validate($original, $indexed['visitors'], $indexed['clients']);

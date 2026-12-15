@@ -508,6 +508,8 @@ final class IdentityApi
             $q->execute([$input->membershipId,$actor['partner_id']]); $member=$q->fetch();
             if(!$member) throw new RuntimeException('Üyelik bulunamadı.',404);
             $this->db->prepare('DELETE FROM identity_session WHERE membership_id=?')->execute([$member['id']]);
+            // Şube/görev değişimi personel kartı sıralamasına (satış formu) anında yansısın.
+            if ($member['role']!=='customer') { try { $this->db->prepare('DELETE FROM staff_card_cache WHERE partner_id=?')->execute([$actor['partner_id']]); } catch (\PDOException) {} }
             if ($action==='delete') {
                 if (($input->confirm ?? false)!==true) throw new RuntimeException('Üyeliği kaldırmayı onaylayın.',422);
                 foreach (['identity_activation','clinic_visit_read','clinic_delivery_notice'] as $table) {

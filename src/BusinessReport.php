@@ -35,7 +35,79 @@ final class BusinessReport
     }
 
     /** @param ?string $branch dealer için şube kimliği; '' = tüm şubeler. Şube/personel kendi şubesiyle sınırlıdır. */
+    /**
+     * İşletme analizi. Şube süzgecinde kasa, ciro, stok ve tahsilat fiziksel şubede kalır (kasa tutarlılığı);
+     * personel bölümü (satış, kâr, prim, sıralama, tahsil bekleyen) ise kişinin BUGÜNKÜ şubesine göre hesaplanır:
+     * şubesi değişen personelin tüm satışları yeni şubesinde görünür, eski şubenin personel listesinden anında çıkar.
+     */
     public function build(array $actor, string $from, string $to, ?string $branch): array
+    {
+        $result = $this->physical($actor, $from, $to, $branch);
+        if (!isset($result['staff']) || (($actor['role'] ?? '') === 'dealer' && ($branch === null || $branch === ''))) return $result;
+        return $this->personal($actor, $from, $to, $result);
+    }
+
+    /** Personel bölümünü kişinin güncel şube(ler)ine göre yeniden kurar (tüm şubelerin raporundan; önbellekli). */
+    private function personal(array $actor, string $from, string $to, array $result): array
+    {
+        $here = array_flip(array_map('strval', $result['branches'] ?? []));
+        if (!$here) return $result;
+        $q = $this->db->prepare("SELECT account_id, name, branch_id FROM identity_membership WHERE partner_id=? AND status='active' AND role IN ('branch','staff') AND name<>'' ORDER BY id");
+        $q->execute([(string)$actor['partner_id']]);
+        $home = []; $byAcc = [];
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $m) {
+            $k = mb_strtolower(trim((string)$m['name']), 'UTF-8');
+            if ($k !== '') $home[$k][(string)$m['branch_id']] = true;
+            $byAcc[(string)$m['account_id']][(string)$m['branch_id']] = true;
+        }
+        // Profildeki görünen ad ile girilmiş satışlar da aynı kişinin şubesine gider.
+        try {
+            $p = $this->db->prepare("SELECT account_id, display_name FROM staff_profile WHERE partner_id=? AND display_name<>''");
+            $p->execute([(string)$actor['partner_id']]);
+            foreach ($p->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $k = mb_strtolower(trim((string)$r['display_name']), 'UTF-8');
+                if ($k !== '' && !isset($home[$k]) && isset($byAcc[(string)$r['account_id']])) $home[$k] = $byAcc[(string)$r['account_id']];
+            }
+        } catch (\PDOException) {}
+        if (!$home) return $result;
+        $system = ['partner_id' => (string)$actor['partner_id'], 'role' => 'dealer', 'branch_id' => '', 'modules' => '{}', 'membership_id' => '', 'account_id' => '', 'name' => ''];
+        $full = $this->physical($system, $from, $to, null);
+        $key = static fn($n): string => mb_strtolower(trim((string)$n), 'UTF-8');
+        $rows = [];
+        // Şubesi bilinmeyen adlar (eski kayıt adları, bayi yöneticisi) fiziksel şubede kalır.
+        foreach ($result['staff'] ?? [] as $s) if (!isset($home[$key($s['name'] ?? '')])) $rows[] = $s;
+        $mineAll = [];
+        foreach ($full['staff'] ?? [] as $s) {
+            $h = $home[$key($s['name'] ?? '')] ?? null;
+            if ($h === null) continue;
+            $inHere = array_intersect_key($h, $here);
+            if (!$inHere) continue;
+            $primary = (string)array_key_first($h);
+            if (count($inHere) === count($h)) { $rows[] = $s; $mineAll[$key($s['name'])] = true; continue; }
+            // Birden çok şubede çalışan kişi: kendi şubelerindeki satışlar o şubede; eski (artık çalışmadığı) şubelerdeki satışlar ana şubesinde.
+            $r = $s; $r['revenue'] = 0; $r['profit'] = 0; $r['count'] = 0; $per = [];
+            foreach ($s['branches'] ?? [] as $b) {
+                $site = (string)($b['id'] ?? '');
+                $take = isset($inHere[$site]) || (!isset($h[$site]) && isset($inHere[$primary]));
+                if (!$take) continue;
+                $r['revenue'] += (int)$b['revenue']; $r['profit'] += (int)$b['profit']; $r['count'] += (int)$b['count']; $per[] = $b;
+            }
+            if ($r['revenue'] <= 0 && $r['count'] <= 0 && !isset($inHere[$primary])) continue;
+            $r['branches'] = $per; $r['avgTicket'] = $r['count'] ? intdiv($r['revenue'], $r['count']) : 0;
+            if (isset($inHere[$primary])) $mineAll[$key($s['name'])] = true;
+            $rows[] = $r;
+        }
+        usort($rows, static fn($a, $b) => $b['revenue'] <=> $a['revenue']);
+        $result['staff'] = array_slice($rows, 0, 50);
+        $pending = [];
+        foreach ($result['staffPending'] ?? [] as $n => $v) if (!isset($home[$key($n)])) $pending[$n] = $v;
+        foreach ($full['staffPending'] ?? [] as $n => $v) if (isset($mineAll[$key($n)])) $pending[$n] = $v;
+        $result['staffPending'] = $pending;
+        $result['staffByHome'] = true;
+        return $result;
+    }
+
+    private function physical(array $actor, string $from, string $to, ?string $branch): array
     {
         if (!self::allowed($actor)) throw new RuntimeException('İşletme analizi için Raporlar ve "Ciro ve satış toplamları" yetkisi gerekir.', 403);
         foreach ([$from, $to] as $d) if (!preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $d) || !checkdate((int)substr($d, 5, 2), (int)substr($d, 8, 2), (int)substr($d, 0, 4))) throw new RuntimeException('Tarih geçersiz.', 422);

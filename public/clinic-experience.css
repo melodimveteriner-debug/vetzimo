@@ -2028,3 +2028,7 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 .ca-danger>summary{cursor:pointer;font-weight:750;color:#b42318}
 @media (max-width:640px){.ca-person-head{grid-template-columns:auto minmax(0,1fr)}.ca-person-head>.button{grid-column:1/-1;justify-self:start}.ca-avatar{width:44px;height:44px;border-radius:13px}}
 @media (max-width:640px){.ca-branch-table,.ca-people{min-width:0!important;width:100%}.ca-branch-table thead,.ca-people thead{display:none}.ca-branch-table tbody,.ca-people tbody{display:grid;gap:10px}.ca-branch-table tr,.ca-people tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 10px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--paper)}.ca-branch-table td,.ca-people td{display:block;padding:0;border:0;min-width:0}.ca-branch-table td:nth-child(2),.ca-people td:nth-child(2){grid-column:1/-1;order:3}.ca-branch-table td:nth-child(4),.ca-people td:nth-child(4){grid-column:1/-1;order:4}.ca-branch-table .ca-role-pick{width:100%}.ca-branch-table .ca-row-actions{display:flex;flex-wrap:wrap;gap:8px}}
+/* CC3 · Satışta personel alanı personel rolünde kilitli */
+select.vz-locked{pointer-events:none;background-color:var(--brand-tint,#f3f0ff);color:var(--ink);opacity:1;background-image:none}
+.vz-lock-note{display:block;margin-top:4px;font-size:.78rem;color:var(--muted)}
+.vz-lock-note::before{content:"🔒 "}
