@@ -94,6 +94,7 @@ pet-listings
 phone-gateway
 pregnancy
 pregnancy-db
+reminder-scan
 reminder-templates
 roles
 saas-payment

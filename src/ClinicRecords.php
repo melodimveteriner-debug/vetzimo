@@ -76,6 +76,81 @@ final class ClinicRecords
         return $state;
     }
 
+    /**
+     * Otomatik hatırlatma taraması için hafif durum. Büyük klinikte (on binlerce aşı, randevu, hasta) tüm kayıtları belleğe
+     * almak sunucunun bellek sınırını aşıp taramayı sessizce durduruyordu; burada kayıtlar parça parça okunur ve yalnız
+     * gerekenler tutulur:
+     *   · randevu ve aşı/takip: tarihi bugün ile 8 gün sonrası arasında olanlar,
+     *   · hasta ve müşteri: bu kayıtlara bağlı olanlar, gebelik takibindeki hastalar ve (açıksa) bugün doğum günü olanlar,
+     *   · mesaj şablonları: tümü (küçüktür).
+     * Üst veri (şubeler, ayarlar) her zamanki gibi gelir. Eski (tek belge) biçimde null döner.
+     * @param list<string> $extraPatients ayrıca yüklenecek hasta kimlikleri (gebelik takibi)
+     */
+    public function reminderState(string $workspace, int $now, array $extraPatients = []): ?object
+    {
+        $head = $this->db->prepare('SELECT w.payload, s.id FROM clinic_workspace w JOIN clinic_record_set s ON s.workspace_id=w.user_id WHERE w.user_id=?');
+        $head->execute([$workspace]);
+        $row = $head->fetch(PDO::FETCH_NUM);
+        if (!$row) return null;
+        $state = json_decode($row[0], false, 512, JSON_THROW_ON_ERROR);
+        if (!$state instanceof \stdClass) return null;
+        $set = (int)$row[1];
+        foreach (self::COLLECTIONS as $collection) $state->$collection = [];
+        $zone = new \DateTimeZone('Europe/Istanbul');
+        $today = (new \DateTimeImmutable('@'.$now))->setTimezone($zone);
+        $from = $today->format('Y-m-d'); $to = $today->modify('+8 days')->format('Y-m-d'); $monthDay = $today->format('m-d');
+        $page = $this->db->prepare('SELECT ordinal, record_data FROM clinic_record WHERE set_id=? AND collection=? AND ordinal>? ORDER BY ordinal LIMIT 2000');
+        // Parça parça okuma: aynı anda en çok 2000 ham satır bellekte durur; $keep yalnız gereken satırları döndürür.
+        $stream = function (string $collection, callable $keep) use ($page, $set, $state): void {
+            $last = PHP_INT_MIN;
+            do {
+                $page->execute([$set, $collection, $last]);
+                $rows = $page->fetchAll(PDO::FETCH_NUM);
+                $page->closeCursor();
+                foreach ($rows as [$ordinal, $json]) {
+                    $last = (int)$ordinal;
+                    if (!$keep((string)$json)) continue;
+                    $record = json_decode((string)$json, false, 512, JSON_THROW_ON_ERROR);
+                    if (is_object($record)) $state->{$collection}[] = $record;
+                }
+            } while (count($rows) === 2000);
+        };
+        $dated = static function (string $json) use ($from, $to): bool {
+            // Ön süzgeç geniş tutulur (iç içe bir "date" alanı da sayılır); kesin karar hatırlatma kurallarındadır.
+            if (!preg_match_all('/"date"\s*:\s*"(\d{4}-\d{2}-\d{2})/', $json, $m)) return false;
+            foreach ($m[1] as $d) if ($d >= $from && $d <= $to) return true;
+            return false;
+        };
+        $stream('appointments', $dated);
+        $stream('followups', $dated);
+        $prefs = $state->preferences ?? (object)[];
+        $born = static fn(string $json): bool => (bool)preg_match('/"birth"\s*:\s*"\d{4}-'.preg_quote($monthDay, '/').'/', $json);
+        if (($prefs->customerReminder_patientBirthday_mode ?? '') === 'auto') $stream('patients', $born);
+        if (($prefs->customerReminder_customerBirthday_mode ?? '') === 'auto') $stream('clients', $born);
+        $stream('templates', static fn(): bool => true);
+        $byId = function (string $collection, array $ids) use ($set, $state): void {
+            $have = [];
+            foreach ($state->$collection as $r) $have[(string)($r->id ?? '')] = true;
+            $ids = array_values(array_filter(array_unique(array_map('strval', $ids)), static fn($id) => $id !== '' && strlen($id) <= 80 && !isset($have[$id])));
+            foreach (array_chunk($ids, 500) as $chunk) {
+                $q = $this->db->prepare('SELECT record_data FROM clinic_record WHERE set_id=? AND collection=? AND record_id IN ('.implode(',', array_fill(0, count($chunk), '?')).') ORDER BY ordinal');
+                $q->execute([$set, $collection, ...$chunk]);
+                while (($json = $q->fetchColumn()) !== false) {
+                    $record = json_decode((string)$json, false, 512, JSON_THROW_ON_ERROR);
+                    if (is_object($record)) $state->{$collection}[] = $record;
+                }
+            }
+        };
+        $patients = $extraPatients;
+        foreach (['appointments', 'followups'] as $c) foreach ($state->$c as $r) if (is_string($r->patient ?? null)) $patients[] = $r->patient;
+        $byId('patients', $patients);
+        $clients = [];
+        foreach (['appointments', 'followups'] as $c) foreach ($state->$c as $r) if (is_string($r->client ?? null)) $clients[] = $r->client;
+        foreach ($state->patients as $p) if (is_string($p->owner ?? null)) $clients[] = $p->owner;
+        $byId('clients', $clients);
+        return $state;
+    }
+
     public function slice(string $workspace, array $wanted): ?object
     {
         $head = $this->db->prepare('SELECT w.payload, s.id FROM clinic_workspace w JOIN clinic_record_set s ON s.workspace_id=w.user_id WHERE w.user_id=?');

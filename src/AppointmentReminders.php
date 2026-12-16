@@ -239,16 +239,22 @@ final class AppointmentReminders
             }
             $records = new ClinicRecords($this->db);
             foreach ($connections as $partner => $settings) {
+              // Bir bayideki beklenmedik hata (bozuk kayıt vb.) diğer bayilerin hatırlatmalarını durdurmaz; sonucu kaydedilir.
+              $scan = ['due'=>0, 'queued'=>0, 'already'=>0, 'credit'=>0, 'rejected'=>0];
+              try {
                 $read->execute([$partner]);
                 $row = $read->fetch();
                 if (!$row) continue;
                 // Paket "Otomatik hatırlatmalar" özelliğini kapatmışsa bu bayiye hatırlatma gönderilmez.
                 if ((((new Commerce($this->db))->packageActor(['partner_id'=>$partner,'role'=>'dealer']))['packageFeatures']['reminders'] ?? true) === false) continue;
-                // Yalnız hatırlatmanın kullandığı tablolar okunur (büyük klinikte tüm çalışma alanı belleğe alınmaz).
-                $state = $records->collections('partner:'.$partner, ['appointments','followups','patients','clients','templates'])
+                // Büyük klinikte tüm kayıtlar belleğe alınmaz: yalnız önümüzdeki 8 günün randevu/aşı kayıtları, bunların hasta ve
+                // sahipleri, gebelik takibindeki hastalar ve bugünün doğum günleri okunur (bellek sınırında tarama sessizce durmaz).
+                $plans = class_exists(Pregnancy::class) ? (new Pregnancy($this->db))->forPatients($partner) : [];
+                $planPatients = array_values(array_map(static fn(array $p): string => (string)($p['patient'] ?? ''), array_filter($plans, static fn(array $p): bool => empty($p['ended']))));
+                $state = $records->reminderState('partner:'.$partner, $now, $planPatients)
                     ?? $workspaces->load('partner:'.$partner)['state'];
                 if (!$state) continue;
-                if (class_exists(Pregnancy::class)) $state->_pregnancies = (new Pregnancy($this->db))->forPatients($partner);
+                $state->_pregnancies = $plans;
                 // İmzalı müşteri onay formu varsa SMS/WhatsApp/e-posta izni olarak o esas alınır.
                 if (class_exists(ClientPermit::class)) (new ClientPermit($this->db))->overlay($partner, $state->clients ?? []);
                 // Telefon Bağlantısı'nda "SMS ve WhatsApp birlikte" açıksa otomatik hatırlatmalar iki kanaldan da gider.
@@ -285,6 +291,7 @@ final class AppointmentReminders
                     $viaPhone = !$email && $gateway && !empty($routes[$partner][$job['channel']]);
                     if (!$viaPhone && ($email ? (!$notifications || !$notifications->settings()['smtpEnabled']) : !is_array($provider))) continue;
                     if (!$job['birthday'] && (strtotime($job['due'].' +03:00') ?: 0) <= time()) continue;
+                    $scan['due']++;
                     $key = hash('sha256', json_encode([$partner,$job['branch'],$job['appointment'],($job['birthday'] ? substr($job['due'],0,10) : $job['due']),$job['channel'],...($job['kind']==='appointments'?[]:[$job['kind']])], JSON_THROW_ON_ERROR));
                     $exists->execute([$key]);
                     $prev = $exists->fetch(PDO::FETCH_ASSOC);
@@ -296,7 +303,7 @@ final class AppointmentReminders
                         // Yarım kalan hatırlatma devam eder: yol değişiminde (telefon → VetZimo SMS) kredi yetmediği için iptal edilen,
                         // kuyruğa alınamayıp "reddedildi" kalan ya da bir kez başarısız olan mesaj, randevu/aşı saati geçmediyse yeniden
                         // kuyruğa alınır. Kişinin elle iptal ettiği, aynı mesajın zaten gittiği ve geçersiz numara tekrar denenmez.
-                        if (!$viaPhone || !($ref = $this->resumable($prev, $key, $partner))) continue;
+                        if (!$viaPhone || !($ref = $this->resumable($prev, $key, $partner))) { $scan['already']++; continue; }
                     }
                     if ($viaPhone) {
                         if ($prev) {
@@ -308,17 +315,18 @@ final class AppointmentReminders
                             $expires = strtotime(($job['expires'] ?? $job['due']).' +03:00') ?: null;
                             $id = $gateway->enqueue($partner, $job['channel'], $job['phone'], $job['message'], 'reminder', $ref, 1, $now, $expires, '', !empty($job['birthday']) ? '11' : '');
                             $finish->execute(['accepted', 'phone:'.$id, $key]);
-                            $stats['accepted']++;
+                            $stats['accepted']++; $scan['queued']++;
                         } catch (\Throwable $failure) {
                             if ($failure->getCode() === 429) {
                                 // SMS kredisi/aylık hak yetmedi: kalıcı "reddedildi" yazılmaz; kredi yüklenince bir sonraki çalışmada
                                 // (randevu saatine kadar) yeniden kuyruğa alınır.
                                 if ($prev) $this->db->prepare("UPDATE clinic_appointment_reminder SET status='rejected' WHERE dispatch_key=? AND status='sending'")->execute([$key]);
                                 else $this->db->prepare('DELETE FROM clinic_appointment_reminder WHERE dispatch_key=? AND status=\'sending\'')->execute([$key]);
+                                $scan['credit']++;
                                 continue;
                             }
                             // Kalıcı ret (ör. geçersiz numara) nedeniyle kaydedilir; bu kayıt yeniden denenmez.
-                            $finish->execute(['rejected', 'err:'.(int)$failure->getCode(), $key]); $stats['rejected']++;
+                            $finish->execute(['rejected', 'err:'.(int)$failure->getCode(), $key]); $stats['rejected']++; $scan['rejected']++;
                         }
                         continue;
                     }
@@ -346,12 +354,51 @@ final class AppointmentReminders
                     }
                     $finish->execute([$status,$reference,$key]);
                     $stats[$status]++;
+                    if ($status === 'accepted') $scan['queued']++; elseif ($status === 'rejected') $scan['rejected']++;
                 }
+                self::saveScan($this->db, (string)$partner, $now, $scan, '');
+              } catch (\Throwable $e) {
+                error_log('VetZimo hatırlatma taraması ('.$partner.'): '.get_class($e).': '.$e->getMessage());
+                self::saveScan($this->db, (string)$partner, $now, $scan, get_class($e));
+              }
             }
             return $stats;
         } finally {
             $this->db->query("SELECT RELEASE_LOCK(CONCAT('vetnet-reminders-', MD5(DATABASE())))");
         }
+    }
+
+    private static bool $scanTable = false;
+
+    /** Bayinin son otomatik hatırlatma taraması (Telefon Bağlantısı ekranında gösterilir). */
+    private static function saveScan(PDO $db, string $partner, int $now, array $scan, string $error): void
+    {
+        try {
+            if (!self::$scanTable) {
+                $db->exec('CREATE TABLE IF NOT EXISTS clinic_reminder_scan (partner_id VARCHAR(80) NOT NULL PRIMARY KEY, scanned_at INT UNSIGNED NOT NULL,
+                    due INT UNSIGNED NOT NULL DEFAULT 0, queued INT UNSIGNED NOT NULL DEFAULT 0, already INT UNSIGNED NOT NULL DEFAULT 0,
+                    credit INT UNSIGNED NOT NULL DEFAULT 0, rejected INT UNSIGNED NOT NULL DEFAULT 0, error VARCHAR(120) NOT NULL DEFAULT \'\',
+                    last_queued_at INT UNSIGNED NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+                self::$scanTable = true;
+            }
+            $db->prepare('INSERT INTO clinic_reminder_scan (partner_id,scanned_at,due,queued,already,credit,rejected,error,last_queued_at) VALUES (?,?,?,?,?,?,?,?,?)
+                ON DUPLICATE KEY UPDATE scanned_at=VALUES(scanned_at),due=VALUES(due),queued=VALUES(queued),already=VALUES(already),credit=VALUES(credit),
+                rejected=VALUES(rejected),error=VALUES(error),last_queued_at=IF(VALUES(queued)>0,VALUES(scanned_at),last_queued_at)')
+                ->execute([$partner, $now, $scan['due'], $scan['queued'], $scan['already'], $scan['credit'], $scan['rejected'], mb_substr($error, 0, 120), $scan['queued'] > 0 ? $now : 0]);
+        } catch (\PDOException) {}
+    }
+
+    /** @return array{at:int,due:int,queued:int,already:int,credit:int,rejected:int,error:string,lastQueued:int}|null */
+    public static function lastScan(PDO $db, string $partner): ?array
+    {
+        try {
+            $q = $db->prepare('SELECT scanned_at,due,queued,already,credit,rejected,error,last_queued_at FROM clinic_reminder_scan WHERE partner_id=?');
+            $q->execute([$partner]);
+            $r = $q->fetch(PDO::FETCH_ASSOC);
+        } catch (\PDOException) { return null; }
+        if (!$r) return null;
+        return ['at'=>(int)$r['scanned_at'], 'due'=>(int)$r['due'], 'queued'=>(int)$r['queued'], 'already'=>(int)$r['already'],
+            'credit'=>(int)$r['credit'], 'rejected'=>(int)$r['rejected'], 'error'=>$r['error'] !== '' ? 'error' : '', 'lastQueued'=>(int)$r['last_queued_at']];
     }
 
     public static function request(array $provider, array $job, string $key): ?array

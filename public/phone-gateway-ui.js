@@ -35,7 +35,18 @@ export function mountPhoneGateway(root,api){
     pill(wa.state==="ready"?"ok":"warn",tr("WhatsApp: otomatik")+" · "+tr({ready:"bilgisayar bağlı",qr:"QR bekleniyor",closed:"pencere kapalı",offline:"bilgisayar çevrimdışı",error:"hata","":"ajan bağlanmadı",off:"WhatsApp bağlanmadı"}[wa.state]??wa.state)),
    data.quietNow?pill("warn",tr("Gönderim saati dışında: hatırlatmalar sırada bekliyor")):null,
    ...["sms","whatsapp"].map(c=>{const k=data.counts[c];return k?pill("",(c==="sms"?"SMS":"WhatsApp")+" · "+tr("bugün")+" "+k.sentToday+" · "+tr("bekleyen")+" "+k.queued+(k.failedToday?" · "+tr("hatalı")+" "+k.failedToday:"")):null}),
-   autoPill(pill));
+   autoPill(pill),scanPill(pill));
+ }
+ // Otomatik hatırlatma taraması (randevu, aşı, doğum günü): son tarama ve sonucu. Telefon hattı ve VetZimo SMS yolunda aynı tarama çalışır.
+ function scanPill(pill){
+  const r=data.reminderScan;
+  if(!r||!r.at)return null;
+  const min=Math.max(0,Math.round((Date.now()/1000-r.at)/60)),ago=min<1?tr("az önce"):min+" "+tr("dk önce");
+  if(r.error)return pill("bad",tr("Hatırlatma taraması tamamlanamadı")+" · "+ago);
+  const parts=[tr("Hatırlatma taraması")+" · "+ago,tr("yaklaşan")+" "+r.due,tr("yeni kuyruğa")+" "+r.queued,tr("zaten sırada")+" "+r.already];
+  if(r.credit)parts.push(tr("kredi bekliyor")+" "+r.credit);
+  if(r.rejected)parts.push(tr("gönderilemez")+" "+r.rejected);
+  return pill(r.credit||min>20?"warn":"ok",parts.join(" · "));
  }
  // Otomatik gönderimin (hatırlatma, toplu mesaj, KVKK kampanyası) en son ne zaman çalıştığı: zamanlanmış görev ya da açık uygulama.
  function autoPill(pill){

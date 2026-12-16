@@ -2241,7 +2241,7 @@ try {
         try {
             if ($method==='GET') {
                 VetNet\Cpanel\SmsPump::schedule($db,(string)$actor['partner_id'],$config,$origin);
-                reply($gateway->status($actor,$now)+['server'=>$origin,'autoRun'=>VetNet\Cpanel\SmsPump::lastRun($db,(string)$actor['partner_id'])]);
+                reply($gateway->status($actor,$now)+['server'=>$origin,'autoRun'=>VetNet\Cpanel\SmsPump::lastRun($db,(string)$actor['partner_id']),'reminderScan'=>VetNet\Cpanel\AppointmentReminders::lastScan($db,(string)$actor['partner_id'])]);
             }
             if (!hash_equals($actor['membership_id'] ?? '',$_SERVER['HTTP_X_VETNET_SCOPE'] ?? '')) throw new RuntimeException('Çalışma alanı oturumu değişti.',409);
             $phoneBody=input(20000);
