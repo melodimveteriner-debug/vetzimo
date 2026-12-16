@@ -26,6 +26,7 @@ cold
 collections-permission
 concurrency
 consent
+consent-form
 core
 daily-note
 dealer-agreement

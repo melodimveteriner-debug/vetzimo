@@ -176,10 +176,11 @@ export function priceSummary(info) {
 /** Tahmini çıkış: başlangıç + kalış süresi (saat/gün). */
 export function exitTime(start, amount, unit) {
   const n = num(amount);
-  if (!n) return null;
+  if (!n || n > (unit === "saat" ? 87600 : 3650)) return null;
   const base = start ? new Date(start) : new Date();
   if (Number.isNaN(base.getTime())) return null;
-  return new Date(base.getTime() + n * (unit === "saat" ? 3600e3 : 86400e3));
+  const out = new Date(base.getTime() + n * (unit === "saat" ? 3600e3 : 86400e3));
+  return Number.isNaN(out.getTime()) ? null : out;
 }
 
 /** Formun başına eklenen bilgi bloğu (imzalanan metnin parçasıdır). */
@@ -238,7 +239,7 @@ export function mountConsents(root, api) {
   const {tr} = api;
   const ui = {filter: "pending", items: [], loading: true, draft: null, error: ""};
   const patientId = api.patientId || "";
-  const fmt = t => t ? new Intl.DateTimeFormat(document.documentElement.lang || "tr", {dateStyle: "medium", timeStyle: "short"}).format(new Date(t * 1000)) : "";
+  const fmt = t => { if (!t) return ""; const x = new Date(t * 1000); if (Number.isNaN(x.getTime())) return ""; try { return new Intl.DateTimeFormat(document.documentElement.lang || "tr", {dateStyle: "medium", timeStyle: "short"}).format(x); } catch { return x.toLocaleString("tr-TR"); } };
 
   async function request(url, body) {
     const response = await api.fetch(url, body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {});
@@ -378,7 +379,7 @@ export function mountConsents(root, api) {
     work.append(el("legend", tr("İşlem, kalış süresi ve ücret")));
     const stayWrap = el("div", "", {className: "consent-field"});
     const stayRow = el("div", "", {className: "consent-inline"});
-    const stayNum = el("input", "", {type: "number", min: 0, step: 1, value: info.stayAmount, inputMode: "numeric"});
+    const stayNum = el("input", "", {type: "number", min: 0, max: 3650, step: 1, value: info.stayAmount, inputMode: "numeric"});
     const stayUnit = el("select");
     for (const u of ["saat", "gün"]) stayUnit.append(el("option", tr(u), {value: u, selected: info.stayUnit === u}));
     stayNum.addEventListener("input", () => { info.stayAmount = stayNum.value; changed(); });
@@ -469,10 +470,10 @@ export function mountConsents(root, api) {
     const currentRecord = () => { const [type, id] = (record.value || ":").split(":"); return records.find(x => x.type === type && x.id === id); };
     const data = () => {
       const r = currentRecord();
-      const base = api.fillData(p || {}, r);
+      let base; try { base = api.fillData(p || {}, r); } catch { base = api.fillData(p || {}, undefined); }
       const start = r?.row?.start || r?.row?.date || "";
       const exit = exitTime(start && start.length > 10 ? start : start ? start + "T09:00" : "", info.stayAmount, info.stayUnit);
-      const fmtD = x => new Intl.DateTimeFormat("tr-TR", {dateStyle: "long", timeStyle: info.stayUnit === "saat" ? "short" : undefined}).format(x);
+      const fmtD = x => { try { return new Intl.DateTimeFormat("tr-TR", {dateStyle: "long", timeStyle: info.stayUnit === "saat" ? "short" : undefined}).format(x); } catch { return ""; } };
       const t = priceSummary(info);
       const items = info.items.filter(it => it.name).map(it => it.name);
       const species = info.stray ? (info.species || p?.species || "hayvan") : base.tur;
@@ -482,7 +483,7 @@ export function mountConsents(root, api) {
         sahip: info.name || base.sahip, telefon: info.phone || base.telefon,
         islem: items.length ? items.join(", ") : base.islem,
         sure: num(info.stayAmount) ? num(info.stayAmount) + " " + (info.stayUnit === "saat" ? "saat" : "gün") : "hekimin belirleyeceği süre",
-        cikis: exit ? fmtD(exit) : "hekimin bildireceği taburcu zamanı",
+        cikis: (exit && fmtD(exit)) || "hekimin bildireceği taburcu zamanı",
         aclik: info.fasting || "belirtilmedi",
         tutar: t.subtotal ? money(t.total) + (t.discount ? " (" + money(t.discount) + " indirim uygulanmış)" : "") : "hekimin bildirdiği tahmini tutar",
         odeme: [info.payment, info.paymentWhen].filter(Boolean).join(", ") || "taburculukta belirlenecek",
@@ -494,9 +495,11 @@ export function mountConsents(root, api) {
       if (t) { d.title = title.value = tr(t.title); d.body = body.value = fillTemplate(t.body, data()); d.bodyEdited = false; reapply.hidden = true; }
     };
     function changed() {
-      preview.textContent = infoBlock(info, data());
-      showTotals();
-      if (!d.bodyEdited && d.template) { d.body = body.value = fillTemplate(CONSENT_TEMPLATES.find(x => x.key === d.template)?.body || body.value, data()); }
+      try {
+        preview.textContent = infoBlock(info, data());
+        showTotals();
+        if (!d.bodyEdited && d.template) { d.body = body.value = fillTemplate(CONSENT_TEMPLATES.find(x => x.key === d.template)?.body || body.value, data()); }
+      } catch (e) { console.error("consent", e); try { showTotals(); } catch {} }
     }
     select.addEventListener("change", fill);
     record.addEventListener("change", () => {
@@ -560,8 +563,14 @@ export function mountConsents(root, api) {
       } catch (e) { error.textContent = e.message; return null; }
       finally { send.disabled = false; }
     };
+    // Enter yalnız bulunduğu satırı onaylar; formu (ve imza mesajını) yalnız gönder düğmesi gönderir.
+    form.addEventListener("keydown", e => {
+      const t = e.target;
+      if (e.key === "Enter" && !e.isComposing && t.tagName === "INPUT" && !/^(submit|button|checkbox|radio)$/.test(t.type)) { e.preventDefault(); if (t !== pickInput) t.blur?.(); }
+    });
     form.addEventListener("submit", async e => {
       e.preventDefault();
+      if (e.submitter && e.submitter !== send) return;
       if (methodSelect.value === "email" && !emailInput.value.trim()) { error.textContent = tr("E-posta adresini yazın."); emailInput.focus(); return; }
       const created = await create();
       if (!created) return;
