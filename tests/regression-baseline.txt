@@ -55,6 +55,7 @@ hr-notify
 icu
 inbox
 install
+invoice-read
 iys-consent
 lab-report
 layout-stability

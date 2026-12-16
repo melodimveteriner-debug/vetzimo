@@ -1,0 +1,2 @@
+pdf.js 6.5.438 (pdfjs-dist legacy build) — Mozilla Foundation, Apache License 2.0 (LICENSE.txt).
+Faturadan stok girişinde PDF metin katmanını okumak ve taranmış sayfaları görüntüye çevirmek için kullanılır.

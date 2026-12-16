@@ -1004,17 +1004,17 @@ async createVisitor(m){if(ue)throw Error(We("Önceki işlem sürüyor, lütfen b
 let st=Aa(U,"visitors",row,null,X());await Bt(st,{module:"Müşteriler",action:"Web mesajından ziyaretçi kaydı"});return id}finally{ue=!1}}})}).catch(x=>{root.isConnected&&(root.textContent=x.message)})}
 
 // Faturadan stok girişi (invoice-import.js): tedarikçi, yeni ürünler ve alışlar uygulama doğrulamasından (Aa) geçip tek kayıtta saklanır.
-function vzInvoice(root){if(!root)return;root.textContent=We("Yükleniyor…");import("./invoice-import.js?v=3").then(({mountInvoiceImport})=>{if(!root.isConnected)return;
-mountInvoiceImport(root,{tr:We,money:x=>ce(x),toast:m=>be(m),products:()=>Y("products").filter(p=>p.archived!=="Evet"),suppliers:()=>Y("suppliers"),
+function vzInvoice(root){if(!root)return;root.textContent=We("Yükleniyor…");import("./invoice-import.js?v=4").then(({mountInvoiceImport})=>{if(!root.isConnected)return;
+mountInvoiceImport(root,{tr:We,money:x=>ce(x),toast:m=>be(m),products:()=>Y("products").filter(p=>p.archived!=="Evet"),suppliers:()=>Y("suppliers"),purchases:()=>Y("purchases"),
 canWrite:Ne!=="readonly"&&!S.subscriptionRestricted&&ne(S,Fe("purchases"),!0)&&ne(S,Fe("products"),!0),
-async ocr(file,progress){let T=await vd();progress(We("Metin tanıma motoru hazırlanıyor…"));let w=await T.createWorker("tur",1,{workerPath:"/vendor/ocr-worker.js",corePath:"/vendor/tesseract-core-lstm.wasm.js",langPath:location.origin+"/vendor/lang",workerBlobURL:!1,cacheMethod:"none"});
-try{await w.setParameters({preserve_interword_spaces:"1",user_defined_dpi:"300"});let{enhanced:en,threshold:th}=await yd(file,0),out=[];
-for(let[i,[img,psm]]of[[file,"3"],[th,"6"],[en,"6"],[th,"4"]].entries()){progress(We("Fatura okunuyor…")+" "+(i+1)+"/4");await w.setParameters({tessedit_pageseg_mode:psm});out.push((await w.recognize(img)).data.text)}return out}finally{await w.terminate()}},
-async commit(job){if(ue)throw Error(We("Önceki işlem sürüyor, lütfen bekleyin."));ue=!0;try{let st=U,today=X(),sup=job.supplier.id,created=0;
+async ocrWorker(progress){let T=await vd();progress(We("Metin tanıma motoru hazırlanıyor…"));return T.createWorker("tur",1,{workerPath:"/vendor/ocr-worker.js",corePath:"/vendor/tesseract-core-lstm.wasm.js",langPath:location.origin+"/vendor/lang",workerBlobURL:!1,cacheMethod:"none"})},
+async commit(job){if(ue)throw Error(We("Önceki işlem sürüyor, lütfen bekleyin."));ue=!0;try{let st=U,today=X(),sup=job.supplier.id,created=0,priced=0,made=new Map(),r2=v=>(Math.round((Number(v)||0)*100)/100).toFixed(2);
 if(!sup){sup=crypto.randomUUID();st=Aa(st,"suppliers",{id:sup,branch:Ge,name:String(job.supplier.name).slice(0,160),notes:job.supplier.notes||""},null,today)}
-for(let l of job.lines){let pid=l.product;if(!pid){pid=crypto.randomUUID();created++;st=Aa(st,"products",{id:pid,branch:Ge,category:"Ürün",name:l.name,barcode:l.barcode||"",price:String(Math.max(0,Math.round(l.salePrice*100)/100)),vat:String(l.vat||0),taxMode:"KDV Dahil",unit:"Adet",track:"Evet",stock:"0",min:"0"},null,today)}
-st=Aa(st,"purchases",{id:crypto.randomUUID(),branch:Ge,date:job.date||today,supplier:sup,product:pid,quantity:String(l.quantity),amount:(Math.round(l.amount*100)/100).toFixed(2),invoice:String(job.invoice||"").slice(0,40),clinician:Pa(),notes:"Faturadan aktarıldı"},null,today)}
-await Bt(st,{module:"Ürünler",action:"Faturadan stok girişi"});return{lines:job.lines.length,created}}finally{ue=!1}}})}).catch(x=>{root.isConnected&&(root.textContent=x.message)})}
+for(let l of job.lines){let pid=l.product;if(!pid&&l.newKey&&made.has(l.newKey))pid=made.get(l.newKey);
+if(!pid){pid=crypto.randomUUID();created++;l.newKey&&made.set(l.newKey,pid);st=Aa(st,"products",{id:pid,branch:Ge,category:"Ürün",name:l.name,sku:l.code||"",barcode:l.barcode||"",price:r2(Math.max(0,l.salePrice||0)),buy:l.free?"":r2(l.unitGross),vat:String(l.vat||0),taxMode:"KDV Dahil",unit:l.unit||"Adet",track:"Evet",stock:"0",min:"0",batch:l.lot||"",expiry:l.expiry||""},null,today)}
+else if(!l.free||l.salePrice!=null){let prior=st.products.find(p=>p.id===pid&&p.branch===Ge);if(prior){let next={...prior};if(!l.free)next.buy=r2(prior.taxMode==="KDV Hariç"?l.unitNet:l.unitGross);if(l.salePrice!=null&&l.salePrice>=0){next.price=r2(prior.taxMode==="KDV Hariç"&&Number(prior.vat)>0?l.salePrice/(1+Number(prior.vat)/100):l.salePrice);priced++}st=Aa(st,"products",next,prior,today)}}
+st=Aa(st,"purchases",{id:crypto.randomUUID(),branch:Ge,date:job.date||today,supplier:sup,product:pid,quantity:String(l.quantity),amount:r2(Math.max(.01,l.amount)),invoice:String(job.invoice||"").slice(0,40),expiry:l.expiry||"",serial:String(l.lot||"").slice(0,60),clinician:Pa(),notes:["Faturadan aktarıldı",l.free?"bedelsiz":"",l.freeQty?"+"+l.freeQty+" bedelsiz":"",job.notes||""].filter(Boolean).join(" · ").slice(0,500)},null,today)}
+await Bt(st,{module:"Ürünler",action:"Faturadan stok girişi"});return{lines:job.lines.length,created,priced}}finally{ue=!1}}})}).catch(x=>{root.isConnected&&(root.textContent=x.message)})}
 
 // Bakanlık Köprüsü (bridge-ui.js): e-Reçete ve aşı belgesi kuyruğu; gönderimi klinik bilgisayarındaki ajan yapar.
 function vzBridge(root){if(!root)return;root.textContent=We("Yükleniyor…");import("./bridge-ui.js?v=3").then(({mountBridge})=>{if(!root.isConnected)return;
