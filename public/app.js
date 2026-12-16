@@ -1004,7 +1004,7 @@ async createVisitor(m){if(ue)throw Error(We("Önceki işlem sürüyor, lütfen b
 let st=Aa(U,"visitors",row,null,X());await Bt(st,{module:"Müşteriler",action:"Web mesajından ziyaretçi kaydı"});return id}finally{ue=!1}}})}).catch(x=>{root.isConnected&&(root.textContent=x.message)})}
 
 // Faturadan stok girişi (invoice-import.js): tedarikçi, yeni ürünler ve alışlar uygulama doğrulamasından (Aa) geçip tek kayıtta saklanır.
-function vzInvoice(root){if(!root)return;root.textContent=We("Yükleniyor…");import("./invoice-import.js?v=4").then(({mountInvoiceImport})=>{if(!root.isConnected)return;
+function vzInvoice(root){if(!root)return;root.textContent=We("Yükleniyor…");import("./invoice-import.js?v=5").then(({mountInvoiceImport})=>{if(!root.isConnected)return;
 mountInvoiceImport(root,{tr:We,money:x=>ce(x),toast:m=>be(m),products:()=>Y("products").filter(p=>p.archived!=="Evet"),suppliers:()=>Y("suppliers"),purchases:()=>Y("purchases"),
 canWrite:Ne!=="readonly"&&!S.subscriptionRestricted&&ne(S,Fe("purchases"),!0)&&ne(S,Fe("products"),!0),
 async ocrWorker(progress){let T=await vd();progress(We("Metin tanıma motoru hazırlanıyor…"));return T.createWorker("tur",1,{workerPath:"/vendor/ocr-worker.js",corePath:"/vendor/tesseract-core-lstm.wasm.js",langPath:location.origin+"/vendor/lang",workerBlobURL:!1,cacheMethod:"none"})},

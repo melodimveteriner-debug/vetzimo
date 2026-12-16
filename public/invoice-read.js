@@ -155,16 +155,25 @@ function solveRoles(cols, groups, header) {
           if (val(t, g) > 0 && near(val(t, g), bases[k] * val(d, g) / 100)) s++; else bad++; });
         // Az sayıda satırda iskonto olabilir; yeter ki oranı olan satırların çoğunda tutar uysun.
         if (s >= 1 && bad <= Math.floor(s * 0.34)) discCands.push({pct: d, amt: t, s}); } }
+    // Yalnız iskonto TUTARI (oran sütunu bozuk / okunamamış fotoğraf): tutar her satırda adet × fiyattan küçük olmalı;
+    // geçerliliğini aşağıdaki KDV tutarı denetimi belirler (iskonto düşülünce KDV oranı bilinen bir orana oturmalı).
+    if (!discCands.some(d => d && d.s >= 2)) for (const t of usable) { if ([q, p].includes(t) || /^vat/.test(t.label) || t.pctLike) continue;
+      let s = 0, bad = 0;
+      groups.forEach((g, k) => { const a = val(t, g); if (!Number.isFinite(a)) return; if (a > 0 && bases[k] > 0 && a < bases[k] * 0.7) s++; else bad++; });
+      if (s >= 1 && !bad) discCands.push({pct: null, amt: t, s: 0, amtOnly: true}); }
     let bestD = null;
     for (const disc of discCands) {
       const R = {...roles};
       let sc = score;
       const nets = groups.map((g, k) => {
         if (!disc) return bases[k];
-        const a = val(disc.amt, g), d = val(disc.pct, g);
+        const a = val(disc.amt, g);
+        if (disc.amtOnly) return bases[k] - (Number.isFinite(a) ? a : 0);
+        const d = val(disc.pct, g);
         return Number.isFinite(a) && near(a, bases[k] * (d || 0) / 100) ? bases[k] - a : bases[k] * (1 - (d || 0) / 100);
       });
-      if (disc) {
+      if (disc?.amtOnly) { R.discAmt = disc.amt; sc += /^disc/.test(disc.amt.label) ? 1 : 0; }
+      else if (disc) {
         R.discPct = disc.pct; R.discAmt = disc.amt;
         sc += disc.s * 2 + (disc.pct.label === "discPct" ? 2 : 0) - (/^vat/.test(disc.pct.label) ? 4 : 0) - (/^vat/.test(disc.amt.label) ? 4 : 0);
       }
@@ -179,6 +188,16 @@ function solveRoles(cols, groups, header) {
         s += amtS * 2;
         if (s > vatScore || (!vat && (v.label === "vatPct" || v.vatLike))) { vatScore = s; vat = {pct: v, amt: amtS ? amt : null}; } }
       if (vat) { R.vatPct = vat.pct; if (vat.amt) R.vatAmt = vat.amt; sc += vatScore + 0.5; }
+      else {
+        // Oran sütunu yok / okunamadı: KDV TUTARI sütunu, tutar ÷ (iskontolu) satır tutarı bilinen bir orana denk gelen sütundur.
+        let va = null, vs = 0;
+        for (const t of usable) { if (Object.values(R).includes(t) || t.pctLike) continue;
+          let m = 0, n = 0;
+          groups.forEach((g, k) => { const x = val(t, g); if (!(x > 0) || !(nets[k] > 0)) return; n++; const r = x / nets[k] * 100; if (VAT_RATES.some(v => v > 0 && Math.abs(v - r) < 0.25)) m++; });
+          if (m >= 2 && m >= n * 0.6 && m > vs) { vs = m; va = t; } }
+        if (va) { R.vatAmt = va; sc += vs * 2 + (va.label === "vatAmt" ? 1 : 0); }
+        else if (disc?.amtOnly) continue; // yalnız tutarlı iskonto, KDV ile doğrulanamadıysa aday değildir
+      }
       // Tutar sütunları: iskontosuz (adet × fiyat), net ya da KDV dahil.
       let totalBest = null, tScore = 0;
       for (const t of usable) { if (Object.values(R).includes(t)) continue;
@@ -292,6 +311,8 @@ export function cleanWords(words) {
   return drop.size ? out.filter(w => !drop.has(w)) : out;
 }
 
+const MONEY2 = /^-?\d{1,3}(?:[.\s]\d{3})*,\d{2}$|^-?\d{1,3}(?:,\d{3})*\.\d{2}$|^-?\d+[.,]\d{2}$/;
+const UNREAD_SKIP = /toplam|matrah|hesaplanan|yekun|odenecek|ara\s*tutar|genel|iskonto\s*tutari|kdv\s*(tutar|dahil|haric)|banka|iban|devir|bakiye/;
 export function parseWords(words, opts = {}) {
   const {lines, hMed} = toLines(cleanWords(words));
   if (!lines.length) throw new Error("Belgede okunabilir yazı bulunamadı.");
@@ -354,9 +375,20 @@ export function parseWords(words, opts = {}) {
   const pitch = groups.length > 1 ? median(groups.slice(1).map((g, i) => g.y - groups[i].y)) : hMed * 4;
   const rows = groups.map(g => ({g, words: [], lotText: []}));
   const firstY = groups[0].y, lastY = groups.at(-1).y;
+  // Okunamayan satırlar: hiçbir kaleme bağlanamamış, en az iki tutar ve ürün adı benzeri yazı taşıyan gövde satırları.
+  // Bunlar komşu kalemin adına karıştırılmaz; ayrıca listelenir.
+  const unread = [], unreadLines = new Set();
+  for (const L of body) {
+    const gap = Math.min(...groups.map(g => Math.abs(g.y - L.y)));
+    if (gap < hMed * 0.6 || UNREAD_SKIP.test(norm(L.text))) continue;
+    const moneyN = L.words.filter(w => !used.has(w) && MONEY2.test(w.t.replace(/^\(|\)$/g, "")) && !/%/.test(w.t)).length;
+    const letters = (L.text.match(/[A-Za-zÇĞİÖŞÜçğıöşü]/g) || []).length;
+    // Kalemin ikinci satırı (oran/KDV alt satırı) bir grubun hemen altında iki tutar taşıyabilir: o durumda en az üç tutar aranır.
+    if (letters >= 3 && (moneyN >= 3 || (moneyN >= 2 && gap > hMed * 1.6))) { unread.push({text: L.text.trim()}); unreadLines.add(L); }
+  }
   for (const L of body) {
     const free = L.words.filter(w => !used.has(w));
-    if (!free.length) continue;
+    if (!free.length || unreadLines.has(L)) continue;
     const isLot = LOT_LINE.test(L.text) && !free.some(w => roles.qty && w.x0 < roles.qty.xMax && w.x1 > roles.qty.x0 && numInfo(w.t));
     if (!isLot && DATE.test(L.text) && !groups.some(g => Math.abs(g.y - L.y) < hMed * 0.6)) continue; // belge tarihi / numarası satırı
     let target = null;
@@ -384,6 +416,27 @@ export function parseWords(words, opts = {}) {
     }
     let best = 0;
     for (const sg of segs) { const letters = sg.ws.reduce((k, w) => k + (w.t.match(/[A-Za-zÇĞİÖŞÜçğıöşü]/g) || []).length, 0); if (letters > best) { best = letters; nameRange = [sg.x0 - hMed * 0.3, sg.x1 + hMed * 0.3]; } }
+  }
+  // Çok satırlı ad hücresi: bir kalemin adı kendi sayı satırında başlıyorsa, o sayı satırının ÜSTÜNDEKİ ad parçaları
+  // bir önceki kalemin adının devamıdır (ör. "Kuzulu Çiğneme / Çubuğu" alt satırlarının sonraki kaleme kayması).
+  if (headCells || nameRange) {
+    const inName = w => { const k = headCells ? headCells.find(c => w.xc >= c.left && w.xc < c.right)?.kind === "name" : w.xc >= nameRange[0] && w.xc <= nameRange[1]; return k && /[A-Za-zÇĞİÖŞÜçğıöşü]{2}/.test(w.t) && !UNIT.test(w.t); };
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i], prev = rows[i - 1];
+      if (!r.words.some(w => inName(w) && Math.abs(w.yc - r.g.y) < hMed * 0.35)) continue;
+      // Ortalanmış iki satırlı hücrelerde (yarım satır yukarı/aşağı) dokunulmaz: yalnız tam bir satır ve daha yukarıdakiler.
+      if (r.words.some(w => inName(w) && w.yc < r.g.y - hMed * 0.35 && w.yc > r.g.y - hMed * 0.9)) continue;
+      const above = r.words.filter(w => w.yc <= r.g.y - hMed * 0.9 && w.yc > prev.g.y);
+      if (!above.length) continue;
+      // Parça önceki kalemin son ad satırına, bu kalemin sayı satırına olduğundan belirgin biçimde daha yakın olmalı;
+      // aksi hâlde ad bu kalemin üstünden başlıyordur (ör. "Hill's PDGI / BIOME Kedi") ve yerinde kalır.
+      const prevName = prev.words.filter(inName).map(w => w.yc);
+      if (!prevName.length) continue;
+      const top = Math.min(...above.map(w => w.yc)), bottom = Math.max(...above.map(w => w.yc));
+      if (!(top - Math.max(...prevName) < r.g.y - bottom - hMed * 0.3)) continue;
+      prev.words.push(...above);
+      r.words = r.words.filter(w => !above.includes(w));
+    }
   }
   const out = rows.map(({g, words, lotText}) => {
     const v = c => (c && g.vals.get(c)?.v);
@@ -427,7 +480,7 @@ export function parseWords(words, opts = {}) {
       lot: lot.lot || fromName.lot, expiry: lot.expiry || fromName.expiry});
   }).filter(l => l.name && (l.quantity > 0 || l.total > 0));
   fillVat(out, meta.totals);
-  return {...meta, lines: out, header: !!header, source: opts.source || "pdf"};
+  return {...meta, lines: out, unread, header: !!header, source: opts.source || "pdf"};
 }
 
 /** Okunamayan KDV oranı: belgedeki "Hesaplanan KDV / KDV matrahı" tek bir orana denk geliyorsa ya da okunan
@@ -444,17 +497,82 @@ export function fillVat(lines, totals = {}) {
   }
   if (rate == null && same) rate = known[0].vat;
   if (rate != null) for (const l of lines) if (l.vat == null) { l.vat = rate; l.vatGuess = true; }
+  solveOne(lines, totals);
   return lines;
 }
 
+/** Tek bir kalemin KDV / iskonto hücresi okunamadıysa (fotoğrafta silik, kayık) belgenin alt toplamlarından geri hesaplanır:
+ *  diğer kalemler kesin, ödenecek tutar ve hesaplanan KDV biliniyorsa o kalemin KDV oranı ve iskontosu tek çözümdür.
+ *  Yalnız KDV hariç fiyatlı belgelerde ve hem ödenecek tutar hem KDV toplamı tutuyorsa uygulanır. */
+function solveOne(lines, totals) {
+  const odd = lines.filter(l => l.vatGuess || l.vat == null);
+  if (odd.length !== 1 || totals.payable == null || totals.vat == null || lines.some(l => l.totalKind === "incl" || l.free)) return;
+  const x = odd[0], rest = lines.filter(l => l !== x);
+  if (!rest.every(l => l.confident) || !(x.quantity > 0) || !(x.price > 0)) return;
+  const restNet = rest.reduce((a, l) => a + l.net, 0), restVat = rest.reduce((a, l) => a + l.net * l.vat / 100, 0);
+  const base = x.quantity * x.price, gross = totals.payable - restNet - restVat, vatNeed = totals.vat - restVat;
+  const hits = [];
+  for (const v of VAT_RATES) {
+    const net = gross / (1 + v / 100), d = (1 - net / base) * 100;
+    if (!(d > -0.01 && d < 60) || Math.abs(d - Math.round(d * 2) / 2) > 0.02) continue;
+    if (!near(net * v / 100, vatNeed, 0.004, 0.06)) continue;
+    hits.push({v, d: Math.max(0, Math.round(d * 2) / 2), net});
+  }
+  if (hits.length !== 1) return;
+  const h = hits[0];
+  Object.assign(x, {vat: h.v, discPct: h.d, discAmt: round2(base * h.d / 100), net: round2(base * (1 - h.d / 100)), vatGuess: false, solved: true});
+}
+
 /** Satır hesabı: eksik değerleri tamamlar, net (iskonto sonrası, KDV hariç) tutarı ve tutarlılığı belirler. */
+const LEAD_UNIT = /^(adet|ad[eo0][tı1i]|adt|ad\.?|kutu|kt|paket|pk|pkt|şişe|sise|flakon|fl|ampul|amp|tüp|tup|koli|tablet|tb|blister|set|doz)$/i;
+/** Adın başına yapışmış miktarı ayırır: "3,00 ADET Ketopet …", "3 Kutu …", okunan adetle aynı çıplak sayı ("3 Ketopet" + adet 3).
+ *  Ölçü birimleri (kg/g/ml) ve ürün adındaki sayılara dokunmaz. */
+export function splitLeadQty(l) {
+  const name = String(l.name || "");
+  const m = name.match(/^(\d{1,4}(?:[.,]\d{1,3})?)\s*([A-Za-zÇĞİÖŞÜçğıöşü.]+)?\s+(?=\S)/);
+  if (!m) return l;
+  const n = Number(m[1].replace(",", ".")), rest = name.slice(m[0].length).trim();
+  if (!(n > 0) || !/[A-Za-zÇĞİÖŞÜçğıöşü]{2}/.test(rest + (m[2] || ""))) return l;
+  const unitWord = m[2] && LEAD_UNIT.test(m[2]) ? m[2] : "";
+  const q = Number.isFinite(l.quantity) && l.quantity > 0 ? l.quantity : null;
+  const ratio = Number.isFinite(l.total) && l.price > 0 ? l.total / l.price : null;
+  const fits = k => ratio != null && (l.totalKind === "incl" ? (Number.isFinite(l.vat) ? [l.vat] : VAT_RATES) : [0]).some(v => Math.abs(ratio / (1 + v / 100) - k) <= Math.max(0.02, k * 0.004)) || (ratio != null && l.discPct > 0 && Math.abs(ratio / (1 - l.discPct / 100) - k) < 0.02);
+  if (unitWord) {
+    const r = {...l, name: rest};
+    if (!l.unit || l.unit === "Adet") r.unit = UNIT_NAME[unitWord.toLocaleLowerCase("tr")] || (/^ad/i.test(unitWord) ? "Adet" : l.unit || "Adet");
+    if (q == null || (q !== n && (fits(n) || (q === 1 && ratio == null)))) r.quantity = n;
+    return r;
+  }
+  // Çıplak sayı: yalnız okunan adetle aynıysa ya da adet okunamamış ve tutar/fiyat bu sayıyı doğruluyorsa; "1,00" gibi ondalıklı yazım da miktar işaretidir.
+  const bare = name.replace(/^\d{1,4}(?:[.,]\d{1,3})?\s+/, "").trim();
+  if (bare === name || !/^[A-Za-zÇĞİÖŞÜçğıöşü]/.test(bare) || (m[2] && UNIT.test(m[2]))) return l;
+  return splitBare(l, n, bare, q, m[1], fits);
+}
+function splitBare(l, n, rest, q, raw, fits) {
+  if (q === n && (Number.isInteger(n) ? n > 1 || /[.,]/.test(raw) : true)) return {...l, name: rest};
+  if (q == null && fits(n)) return {...l, name: rest, quantity: n};
+  return l;
+}
+
+/** Ondalık ayırıcısı okunmamış adet ("1,00" → "100", "2,0" → "20"): satır tutarı adet × fiyatla uyuşmuyor ama
+ *  adet/100 ya da adet/10 ile uyuşuyorsa düzeltilir. Tutarla doğrulanmadan hiçbir adet değiştirilmez. */
+function fixLostDecimal(r) {
+  const q = r.quantity, p = r.price, t = r.total;
+  if (!(q >= 10) || !Number.isInteger(q) || !(p > 0) || !Number.isFinite(t) || !(t > 0)) return r;
+  const rates = r.totalKind === "incl" ? (VAT_RATES.includes(r.vat) ? [r.vat] : VAT_RATES) : [0];
+  const ok = k => rates.some(v => near(t, k * p * (1 - (r.discPct || 0) / 100) * (1 + v / 100)) || near(t, k * p * (1 + v / 100)));
+  if (ok(q)) return r;
+  for (const d of [100, 10]) if (q % d === 0 && ok(q / d)) return {...r, quantity: q / d, qtyFixed: true};
+  return r;
+}
+
 export function finishLine(l) {
-  const r = {...l};
+  const r = fixLostDecimal(splitLeadQty({...l}));
   r.quantity = Number.isFinite(r.quantity) && r.quantity > 0 ? r.quantity : (Number.isFinite(r.total) && Number.isFinite(r.price) && r.price > 0 ? Math.round(r.total / r.price) : 1);
   let vr = Number.isFinite(r.vat) && VAT_RATES.includes(Math.round(r.vat * 100) / 100) ? r.vat : null;
   if (vr == null && r.vatAmt > 0 && r.quantity > 0 && r.price > 0) {
     // KDV oranı okunamadıysa KDV tutarı / iskontolu tutar oranından (yalnız bilinen bir orana denk geliyorsa).
-    const base = r.quantity * r.price * (1 - (r.discPct || 0) / 100), x = r.vatAmt / base * 100;
+    const gross0 = r.quantity * r.price, base = gross0 - (r.discAmt > 0 && r.discAmt < gross0 ? r.discAmt : gross0 * (r.discPct || 0) / 100), x = r.vatAmt / base * 100;
     vr = VAT_RATES.find(v => v > 0 && Math.abs(v - x) < 0.3) ?? null;
   }
   r.vat = vr;
@@ -526,7 +644,7 @@ export function parseText(textIn) {
   const rows = String(textIn).split(/\r?\n/).map(r => r.replace(/[|]/g, " ").replace(/\s+/g, " ").trim()).filter(Boolean);
   const lines = rows.map((t, i) => ({p: 0, y: i * 20, yc: i * 20, h: 12, text: t, words: []}));
   const meta = readMeta(lines);
-  const out = [];
+  const out = [], unread = [];
   for (const r of rows) {
     if (LOT_LINE.test(r) && out.length) { const lot = readLot(r); const last = out.at(-1); last.lot ||= lot.lot; last.expiry ||= lot.expiry; continue; }
     if (STOP.test(r) || /iban|banka|vkn|tckn|tel\b|adres|sayfa|irsaliye/i.test(r)) continue;
@@ -546,22 +664,23 @@ export function parseText(textIn) {
     // KDV oranı ad ile sayılar arasında olabilir: "… TB %10 699,00 2.097,00"
     while (toks.length && /^%\d{1,2}$/.test(toks.at(-1))) { const n = Number(toks.pop().slice(1)); if (vat == null && VAT_RATES.includes(n)) vat = n; }
     const name = toks.join(" ").replace(/^\d+[.)]?\s+/, "").trim();
-    if (!/[A-Za-zÇĞİÖŞÜçğıöşü]{2}/.test(name) || name.length < 3 || (!tail.length)) continue;
+    const miss = () => { if (out.length && r.split(" ").filter(t => MONEY2.test(t)).length >= 2 && (r.match(/[A-Za-zÇĞİÖŞÜçğıöşü]/g) || []).length >= 3 && !UNREAD_SKIP.test(norm(r))) unread.push({text: r}); };
+    if (!/[A-Za-zÇĞİÖŞÜçğıöşü]{2}/.test(name) || name.length < 3 || (!tail.length)) { miss(); continue; }
     let price, total;
     if (quantity != null) { [price, total] = tail.length >= 2 ? tail.slice(-2) : [undefined, tail[0]]; }
     else if (tail.length >= 3) { for (let i = tail.length - 3; i >= 0; i--) { const [q, u, t] = tail.slice(i, i + 3); if (q > 0 && near(q * u, t)) { quantity = q; price = u; total = t; break; } } if (quantity == null) { quantity = tail[0]; total = tail.at(-1); } }
     else if (tail.length === 2) { quantity = Number.isInteger(tail[0]) && tail[0] < 1000 ? tail[0] : 1; total = tail[1]; }
-    else continue;
+    else { miss(); continue; }
     out.push(finishLine({name, code: "", barcode: (r.match(/\b\d{8,14}\b/) || [""])[0], unit: unit || "Adet", quantity, price, vat, total, totalKind: "net", discPct: 0}));
   }
-  return {...meta, lines: out.filter(l => l.name), source: "text"};
+  return {...meta, lines: out.filter(l => l.name), unread, source: "text"};
 }
 
 /** Okuma kalitesi: tutarlı satırlar, belge toplamı eşleşmesi ve adı okunmuş satırlar. */
 export function quality(inv) {
   if (!inv?.lines?.length) return 0;
   const rec = reconcile(inv);
-  return inv.lines.filter(l => l.confident).length * 10 + inv.lines.length * 2 + (rec.match ? 40 : 0) + inv.lines.filter(l => l.name.length >= 4 && /[a-zçğıöşü]{3}|[A-ZÇĞİÖŞÜ]{3}/.test(l.name)).length;
+  return inv.lines.filter(l => l.confident).length * 10 + inv.lines.length * 2 + (rec.match ? 40 : 0) + inv.lines.filter(l => l.name.length >= 4 && /[a-zçğıöşü]{3}|[A-ZÇĞİÖŞÜ]{3}/.test(l.name)).length - (inv.unread?.length || 0) * 6;
 }
 
 /** PDF metin katmanı → konumlu kelimeler. items: pdf.js getTextContent().items, pageH: sayfa yüksekliği (pt). */

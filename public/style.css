@@ -1464,6 +1464,13 @@ button.dr-tile{cursor:pointer}button.dr-tile[aria-pressed=true]{outline:2px soli
 .ii-totals{display:grid;grid-template-columns:auto auto;gap:4px 18px;justify-content:end;margin:0;font-variant-numeric:tabular-nums}
 .ii-totals dt{color:var(--muted);text-align:end}.ii-totals dd{margin:0;text-align:end;font-weight:600}.ii-totals dd.strong{font-size:1.1rem;font-weight:800}
 .ii-foot{display:flex;gap:8px;justify-content:flex-end;align-items:center;flex-wrap:wrap}.ii-foot span{margin-inline-end:auto;font-weight:700}
+.ii-unread{display:grid;gap:6px;padding:10px 12px;border-radius:12px;border:1px solid color-mix(in srgb,#dc2626 35%,var(--line));background:color-mix(in srgb,#dc2626 7%,var(--paper))}
+.ii-unread-title{margin:0;font-weight:800;color:color-mix(in srgb,#dc2626 75%,var(--ink))}.ii-unread>small{color:var(--muted);font-size:.8rem}
+.ii-unread ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.ii-unread li{display:flex;gap:6px 8px;align-items:center;flex-wrap:wrap;padding:6px 8px;border-radius:9px;background:var(--paper);border:1px solid var(--line)}
+.ii-unread code{flex:1 1 260px;min-width:0;overflow-wrap:anywhere;font-size:.8rem;color:var(--ink)}
+.ii-unread .button,.ii-addbar .button{padding:5px 11px;font-size:.8rem;min-height:0}.ii-unread .button.ghost{background:transparent;border-color:var(--line);color:var(--muted)}
+.ii-addbar{display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap}.ii-addbar small{color:var(--muted);font-size:.78rem}
 .ii-card pre{white-space:pre-wrap;word-break:break-word;font-size:.78rem;max-height:240px;overflow:auto;padding:10px;border-radius:10px;background:color-mix(in srgb,var(--ink) 5%,var(--paper))}
 @media (max-width:760px){
 .ii-table{border:0;overflow:visible}

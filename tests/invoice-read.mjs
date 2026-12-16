@@ -177,6 +177,50 @@ assert.equal(R.reconcile({lines: [{net: 100, quantity: 1, vat: null}], totals: {
 { const w = R.wordsFromPdfItems([{str: 'Birim Fiyat', transform: [10, 0, 0, 10, 100, 700], width: 55}], 800);
   assert.equal(w.length, 2); assert.equal(w[0].t, 'Birim'); assert.ok(w[0].y0 < w[0].y1 && w[1].x0 > w[0].x1); }
 
+// 4b) Fotoğraf düzenleri (CH2): yalnız tutar olarak basılmış iskonto/KDV sütunları, çok satırlı ad hücresi (alt satır bir
+// önceki kaleme ait), ad önüne yapışmış adet ve kaleme bağlanamayan (okunamayan) satırlar. Fikstür uydurma e-Faturanın OCR'ıdır.
+{
+  const foto = R.parseWords(JSON.parse(readFileSync(new URL('./fixtures/efatura-foto-ocr.json', import.meta.url), 'utf8')), {source: 'photo'});
+  const L = foto.lines;
+  assert.ok(L.length >= 4, 'foto: 4 kalem');
+  assert.equal(L[0].name, 'Örnek Kedi Maması Tavuklu Yetişkin 1,5KG'); assert.equal(L[0].quantity, 8);
+  assert.equal(L[1].name, 'Deneme Köpek Ödülü Kuzulu Çiğneme Çubuğu', 'alt satır ("Çubuğu") önceki kalemde kalmalı');
+  assert.equal(L[2].name, 'Test Kedi Kumu', 'sonraki kaleme ad parçası kaymamalı');
+  for (const [i, pct, amt] of [[0, 14, 1347.37], [1, 14, 745.42]]) { assert.equal(L[i].discPct, pct, 'iskonto oranı tutardan: ' + i); assert.equal(L[i].discAmt, amt); assert.equal(L[i].vat, 20, 'KDV oranı KDV tutarından: ' + i); }
+  assert.deepEqual(foto.unread, [], 'kalemin alt satırı okunamayan sayılmamalı');
+  assert.equal(L[3].vat, 10, 'tek eksik kalemin KDV oranı belge toplamından'); assert.equal(L[3].discPct, 5, 'tek eksik kalemin iskontosu belge toplamından');
+  assert.equal(R.reconcile(foto).match, true, 'foto: belge toplamı tutmalı');
+  // Ondalığı kaybolmuş adet ("1,00" → 100) yalnız satır tutarıyla doğrulanınca düzelir.
+  assert.equal(R.finishLine({name: 'Test Damla', quantity: 100, price: 1046, total: 1046, totalKind: 'net', discPct: 0}).quantity, 1);
+  assert.equal(R.finishLine({name: 'Test Damla', quantity: 100, price: 10, total: 1000, totalKind: 'net', discPct: 0}).quantity, 100);
+  assert.equal(R.finishLine({name: 'Test Damla', quantity: 100, price: 10, totalKind: 'net', discPct: 0}).quantity, 100);
+  // Ad önündeki adet
+  const f = x => R.finishLine({unit: 'Adet', discPct: 0, totalKind: 'net', ...x});
+  let l = f({name: '3,00 ADET Deneme Kedi Maması', quantity: 1, price: 100, total: 300}); assert.equal(l.name, 'Deneme Kedi Maması'); assert.equal(l.quantity, 3);
+  l = f({name: '3,00 ADET Deneme Kedi Maması', price: 100}); assert.equal(l.quantity, 3);
+  l = f({name: '2 Kutu Örnek Damla', quantity: 2, price: 50, total: 100}); assert.equal(l.name, 'Örnek Damla'); assert.equal(l.unit, 'Kutu');
+  l = f({name: '3 Örnek Tablet', quantity: 3, price: 10, total: 30}); assert.equal(l.name, 'Örnek Tablet');
+  l = f({name: '6 Örnek Mama', price: 10, total: 72, vat: 20, totalKind: 'incl'}); assert.equal(l.name, 'Örnek Mama'); assert.equal(l.quantity, 6);
+  for (const [name, q, p, t] of [['4 Way Test Ürünü', 1, 10, 10], ['1,5 KG Test Maması', 2, 10, 20], ['10 Deneme Şampuan', undefined, 5, 60]]) {
+    assert.equal(f({name, quantity: q, price: p, total: t}).name, name, 'ad içindeki sayı korunmalı: ' + name);
+  }
+  // parseText: ad önü adet + okunamayan satır
+  const tx = R.parseText('3,00 ADET Deneme Kedi Maması 100,00 300,00\nÖrnek Kum Torbası ### 45,50 91,00 %2O\nÖdenecek Tutar 391,00');
+  assert.equal(tx.lines[0].name, 'Deneme Kedi Maması'); assert.equal(tx.lines[0].quantity, 3);
+  // Okunamayan satır: kalem satırlarının arasında tutar taşıyan ama hiçbir sütun grubuna oturmayan satır uyarı listesine düşer.
+  const W = efaturaWords(FIX), ys = [...new Set(W.map(w => w.y1))].sort((a, b) => a - b);
+  const inv0 = R.parseWords(W), g = inv0.lines.length;
+  const W2 = W.map(w => ({...w}));
+  const yRow = W2.find(w => w.t === FIX[1].barcode).y1, yNext = W2.find(w => w.t === FIX[2].barcode).y1;
+  put(W2, 'Okunamayan Deneme Ürün 1.250,00 2,00 2.500,00', 40, Math.round((yRow + yNext) / 2), {});
+  const inv1 = R.parseWords(W2);
+  assert.equal(inv1.lines.length, g, 'araya giren satır kalem sayısını bozmamalı');
+  assert.ok(ys.length && inv1.unread.some(u => /Okunamayan Deneme/.test(u.text)), 'okunamayan satır listelenmeli');
+  assert.deepEqual(inv1.lines.map(x => x.name), inv0.lines.map(x => x.name), 'okunamayan satır komşu kalemin adına karışmamalı');
+  assert.deepEqual(inv0.unread, [], 'temiz faturada okunamayan satır olmamalı');
+  assert.equal(R.quality({...inv1, unread: [{text: 'x'}]}) < R.quality({...inv1, unread: []}), true, 'okunamayan satır kaliteyi düşürmeli');
+}
+
 // 5) Kaynak korumaları
 const pub = f => readFileSync(new URL('../public/' + f, import.meta.url), 'utf8');
 const imp = pub('invoice-import.js'), srcJs = pub('invoice-source.js'), app = pub('app.js'), css = pub('style.css');
@@ -187,7 +231,7 @@ assert.ok(srcJs.includes('/vendor/pdfjs/pdf.worker.min.mjs') && !/https?:\/\/(cd
 for (const f of ['pdf.min.mjs', 'pdf.worker.min.mjs', 'LICENSE.txt']) assert.ok(existsSync(new URL('../public/vendor/pdfjs/' + f, import.meta.url)), f + ' yok');
 assert.ok(/<!DOCTYPE|ENTITY/.test(imp) && /DOCTYPE/.test(imp.match(/function parseUbl[\s\S]{0,600}/)?.[0] || ''), 'XML DOCTYPE/ENTITY reddi olmalı');
 assert.ok(!/innerHTML\s*=\s*(?!['"])\S/.test(imp), 'invoice-import.js değişkenle innerHTML yazmamalı');
-for (const c of ['ii-drop-icon', 'ii-spin', 'ii-check-row', 'ii-totals', 'ii-pill', 'ii-loss', 'td[data-label]::before']) assert.ok(css.includes(c), 'CSS eksik: ' + c);
+for (const c of ['ii-drop-icon', 'ii-spin', 'ii-check-row', 'ii-totals', 'ii-pill', 'ii-loss', 'td[data-label]::before', 'ii-unread', 'ii-addbar']) assert.ok(css.includes(c), 'CSS eksik: ' + c);
 const keys = [...imp.matchAll(/\btr\("((?:[^"\\]|\\.)+)"\)/g)].map(m => m[1]).filter(k => /[A-Za-zÇĞİÖŞÜçğıöşü]/.test(k));
 for (const lang of ['de', 'en', 'es', 'fa', 'fr', 'id', 'it', 'ja', 'ko', 'nl', 'pt', 'ru', 'zh']) {
   const d = JSON.parse(readFileSync(new URL(`../public/ui-copy/${lang}.json`, import.meta.url), 'utf8'));
@@ -209,6 +253,7 @@ function worker(seed, n) {
     const lines = randomLines(r), ocr = r() < 0.5;
     const inv = R.parseWords(efaturaWords(lines, {ocr, seed: seed + i}));
     check(lines, inv, `rastgele ${seed}/${i}`);
+    assert.deepEqual(inv.unread, [], `rastgele ${seed}/${i} yanlış okunamayan satır`);
     const rec = R.reconcile(inv), t = fixTotals(lines);
     assert.equal(rec.match, true, `rastgele ${seed}/${i} toplam`); assert.ok(Math.abs(rec.sum.gross - t.payable) < 0.6);
   }

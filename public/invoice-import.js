@@ -2,7 +2,7 @@
 // e-Fatura XML. Kalemlerin adı, adedi, birim fiyatı, iskontosu, KDV oranı, lot ve SKT bilgisi okunur; belge toplamıyla
 // karşılaştırılır, fiyatların KDV dahil mi hariç mi olduğu toplamdan anlaşılır. Onaydan sonra tedarikçi, yeni ürünler,
 // alış kayıtları (lot / SKT ile) ve ürünlerin alış fiyatı tek kayıtta işlenir. Dosyalar sunucuya gönderilmez.
-import {norm, money, finishLine, mergeFree, lineCost, reconcile} from "./invoice-read.js?v=1";
+import {norm, money, finishLine, mergeFree, lineCost, reconcile, parseText} from "./invoice-read.js?v=2";
 export {norm, money};
 
 const round2 = n => Math.round((Number(n) || 0) * 100) / 100;
@@ -89,7 +89,7 @@ const saveMemory = m => { try { const e = Object.entries(m); localStorage.setIte
 export function mountInvoiceImport(root, api) {
   const {tr} = api;
   const fmt = v => api.money(v);
-  const state = {invoice: null, rows: [], supplierId: "new", vatIncluded: false, autoMode: "", mergeFree: true, markup: "30", busy: false, status: "", error: "", files: ""};
+  const state = {invoice: null, rows: [], supplierId: "new", vatIncluded: false, autoMode: "", mergeFree: true, markup: "30", busy: false, status: "", error: "", files: "", seq: 0};
   let worker = null;
 
   async function getWorker() {
@@ -110,6 +110,29 @@ export function mountInvoiceImport(root, api) {
       const m = matchProduct(line, products, memory, key);
       return {...line, key: i, include: true, target: m.product ? m.product.id : "new", score: m.score, how: m.how, salePrice: "", updatePrice: false, edited: false};
     });
+  }
+
+  // Elle ya da okunamayan satırdan kalem ekleme: hem belgeye hem tabloya eklenir (bedelsiz birleştirme yeniden kurarsa da kaybolmaz).
+  function addLine(line) {
+    // KDV okunamadıysa belgedeki en yaygın oran önerilir (kullanıcı değiştirebilir).
+    const rates = state.rows.map(r => Number(r.vat)).filter(v => Number.isFinite(v) && v > 0);
+    const common = rates.sort((a, b) => rates.filter(v => v === b).length - rates.filter(v => v === a).length)[0];
+    if (line.vat == null && common != null) line = {...line, vat: common, vatGuess: true};
+    const l = finishLine({unit: "Adet", discPct: 0, totalKind: "net", ...line});
+    l.confident = false; l.free = false; l.manual = true;
+    state.invoice.lines.push(l);
+    const m = matchProduct(l, api.products(), loadMemory(), supplierKey());
+    state.rows.push({...l, key: "m" + (++state.seq), include: true, target: m.product ? m.product.id : "new", score: m.score, how: m.how, salePrice: "", updatePrice: false, edited: true});
+    draw();
+    const rows = root.querySelectorAll(".ii-table tbody tr");
+    rows[rows.length - 1]?.querySelector(".ii-name input")?.focus();
+  }
+  function addUnread(u) {
+    let line = null;
+    try { line = parseText(u.text).lines[0] || null; } catch {}
+    const name = String(u.text).replace(/\s*-?\d[\d.,\s]*(?:TL|₺)?\s*$/i, "").replace(/(?:\s+-?\d[\d.,]*(?:TL|₺|%)?)+\s*$/i, "").trim().slice(0, 160);
+    state.invoice.unread = (state.invoice.unread || []).filter(x => x !== u);
+    addLine(line ? {...line} : {name: name || u.text.slice(0, 160), quantity: 1, price: 0});
   }
 
   function prepare(invoice) {
@@ -136,7 +159,7 @@ export function mountInvoiceImport(root, api) {
     const files = Array.from(fileList || []).filter(f => f && f.size);
     if (!files.length || state.busy) return;
     state.error = ""; state.status = ""; state.busy = true; state.files = files.map(f => f.name).join(", "); draw();
-    const {readPdf, readImage, mergeInvoices} = await import("./invoice-source.js?v=1");
+    const {readPdf, readImage, mergeInvoices} = await import("./invoice-source.js?v=2");
     const onStatus = m => { state.status = m; draw(); };
     try {
       const results = [];
@@ -312,6 +335,25 @@ export function mountInvoiceImport(root, api) {
     const dup = duplicateOf(inv.number);
     if (dup) card.append(el("p", "⚠ " + tr("Bu fatura numarasıyla daha önce alış kaydedilmiş. Aynı faturayı ikinci kez eklemediğinizden emin olun.") + " (" + (dup.date || "") + ")", {className: "ii-note warn"}));
     if (state.rows.some(r => !r.confident)) card.append(el("p", tr("Sarı satırlarda adet × fiyat ile satır tutarı uyuşmadı; değerleri faturayla karşılaştırın."), {className: "ii-note"}));
+    if (inv.unread?.length) {
+      // Okunamayan satırlar: kaleme bağlanamayan, tutar taşıyan satırlar kullanıcıya gösterilir; tek dokunuşla kalem olarak eklenir.
+      const box = el("div", "", {className: "ii-unread", role: "group"});
+      box.setAttribute("aria-label", tr("Okunamayan satırlar"));
+      box.append(el("p", "⚠ " + tr("Okunamayan satırlar — kontrol edin") + " (" + inv.unread.length + ")", {className: "ii-unread-title"}),
+        el("small", tr("Bu satırlarda tutar var ama kaleme dönüştürülemedi. Faturada bir kalemse ekleyip adet ve fiyatı düzeltin.")));
+      const ul = el("ul");
+      for (const u of inv.unread.slice(0, 30)) {
+        const li = el("li");
+        const add = el("button", "＋ " + tr("Kalem olarak ekle"), {type: "button", className: "button small", disabled: state.busy});
+        add.addEventListener("click", () => addUnread(u));
+        const ign = el("button", tr("Yok say"), {type: "button", className: "button small ghost", disabled: state.busy});
+        ign.addEventListener("click", () => { inv.unread = inv.unread.filter(x => x !== u); draw(); });
+        li.append(el("code", u.text), add, ign);
+        ul.append(li);
+      }
+      box.append(ul);
+      card.append(box);
+    }
 
     const wrap = el("div", "", {className: "ii-table"});
     const table = el("table");
@@ -416,7 +458,11 @@ export function mountInvoiceImport(root, api) {
     const go = el("button", tr("Stoğa işle") + " (" + chosen.length + ")", {type: "button", className: "button primary", disabled: state.busy || !chosen.length || !api.canWrite});
     go.addEventListener("click", apply);
     foot.append(cancel, go);
-    card.append(wrap, totals, foot);
+    const addBar = el("div", "", {className: "ii-addbar"});
+    const addBtn = el("button", "＋ " + tr("Kalem ekle"), {type: "button", className: "button", disabled: state.busy});
+    addBtn.addEventListener("click", () => addLine({name: "", quantity: 1, price: 0}));
+    addBar.append(addBtn, el("small", tr("Faturada olup okunmayan bir kalemi elle ekleyin.")));
+    card.append(wrap, addBar, totals, foot);
     if (!api.canWrite) card.append(el("p", tr("Stok ve alış kaydı yetkiniz olmadığı için yalnız önizleme yapabilirsiniz."), {className: "ii-note"}));
     if (inv.raw) { const raw = el("details"); raw.append(el("summary", tr("Okunan metni göster")), el("pre", inv.raw)); card.append(raw); }
     return card;
