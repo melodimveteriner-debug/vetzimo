@@ -69,8 +69,14 @@ final class IdentityApi
         if ($id!==$actor['membership_id']) {
             // Uygulama cihazı yeni çalışma alanına taşınır; bildirimler hesap bazında gelmeye devam eder.
             try {
+                $sessionDevice=base64_encode(hash('sha256',$cookies[SessionRepository::DEVICE_COOKIE],true));
                 $this->db->prepare('UPDATE app_device SET membership_id=? WHERE session_device=? AND account_id=?')
-                    ->execute([$id,base64_encode(hash('sha256',$cookies[SessionRepository::DEVICE_COOKIE],true)),$actor['account_id']]);
+                    ->execute([$id,$sessionDevice,$actor['account_id']]);
+                if (class_exists(AppHub::class)) {
+                    $devices=$this->db->prepare('SELECT id FROM app_device WHERE session_device=? AND account_id=? AND revoked_at IS NULL');
+                    $devices->execute([$sessionDevice,$actor['account_id']]);
+                    foreach ($devices->fetchAll(\PDO::FETCH_COLUMN) as $device) AppHub::rememberMembership($this->db,$device,$id,$now);
+                }
             } catch (\PDOException) {}
         }
     }

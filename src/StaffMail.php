@@ -82,12 +82,15 @@ final class StaffMail
         $name = trim($name);
         if ($name === '' || $name === '@team') return 0;
         $this->ensure();
-        $q = $this->db->prepare("SELECT m.id,c.email FROM identity_membership m JOIN identity_member_contact c ON c.membership_id=m.id
+        $q = $this->db->prepare("SELECT m.id,m.role,c.email FROM identity_membership m JOIN identity_member_contact c ON c.membership_id=m.id
             WHERE m.partner_id=? AND m.status='active' AND m.role IN ('dealer','branch','staff') AND m.name=? AND c.notify=1 AND c.email<>''");
         $q->execute([$partner, $name]);
         $done = []; $count = 0;
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
             if (isset($done[$r['email']])) continue;
+            // Bayi yöneticisi E-posta ayarlarında "Size atanan görev ve adınıza randevu" türünü kapattıysa e-posta gitmez
+            // (uygulama bildirimi ve zil sürer).
+            if ($r['role'] === 'dealer' && class_exists(ClinicMailPrefs::class) && (new ClinicMailPrefs($this->db))->decide($partner, 'personal', $now)[0] === 'off') continue;
             $done[$r['email']] = true;
             $ins = $this->db->prepare("INSERT IGNORE INTO staff_mail_queue(dedupe,partner_id,membership_id,email,subject,body,created_at) VALUES (?,?,?,?,?,?,?)");
             $ins->execute([sha1($dedupe.'|'.$r['email']), $partner, $r['id'], $r['email'], mb_substr($subject, 0, 200, 'UTF-8'), $body, $now]);

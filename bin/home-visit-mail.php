@@ -6,7 +6,7 @@ use VetNet\Cpanel\DeliveryNotice;
 use VetNet\Cpanel\Notifications;
 if (PHP_SAPI!=='cli') {http_response_code(404);exit(1);}
 $root=dirname(__DIR__);
-foreach (['Database','Totp','Notifications','WorkspaceRepository','WebBuilder','HomeVisit','DeliveryNotice'] as $class) require $root.'/src/'.$class.'.php';
+foreach (['Database','Totp','Notifications','WorkspaceRepository','WebBuilder','HomeVisit','DeliveryNotice'] as $class) require_once $root.'/src/'.$class.'.php';
 try {
     $config=require (getenv('VETNET_CPANEL_CONFIG')?:$root.'/config.php');
     $db=Database::connect($config['dsn'],$config['username'],$config['password']);
@@ -18,8 +18,27 @@ try {
     $jobs=$visits->web->query("SELECT m.*,e.status,e.action,r.id,r.partner_id,r.customer_id,r.snapshot,r.token_expires,r.token_hash
         FROM clinic_visit_mail m JOIN clinic_visit_event e ON e.id=m.event_id JOIN clinic_visit_request r ON r.id=e.visit_id
         WHERE m.sent_at IS NULL AND m.retry_at<=? AND m.attempts<10 ORDER BY m.event_id LIMIT 35",[$now])->fetchAll();
+    $mailPrefs=new VetNet\Cpanel\ClinicMailPrefs($db);
     foreach ($jobs as $job) {
         $sent=null;$failure='';
+        if ($job['audience']==='clinic') {
+            // Bayi yöneticisinin e-posta ayarı (Evde hizmet talepleri): kapalı → gönderilmez, özet → günlük özete eklenir,
+            // gönderim saatleri dışında → saat başlayınca gider. Hasta sahibine giden e-posta bu ayardan etkilenmez.
+            $decision=$mailPrefs->decide($job['partner_id'],'homeVisits',$now);
+            if ($decision[0]==='hold') {
+                $visits->web->query("UPDATE clinic_visit_mail SET retry_at=? WHERE event_id=? AND audience='clinic' AND sent_at IS NULL",[$decision[1],$job['event_id']]);
+                continue;
+            }
+            if ($decision[0]!=='send') {
+                if ($decision[0]==='digest') {
+                    $state=$job['action']==='verify'?'Ödeme tahsil edildi':(HomeVisit::STATUS[$job['status']]??$job['status']);
+                    $mailPrefs->addDigest($job['partner_id'],'homeVisits','Evde Hizmet · '.$job['id'].' · '.$state,
+                        '/clinic#evde-hizmet/'.$job['id'],'visit:'.$job['event_id'],$now);
+                }
+                $visits->web->query("UPDATE clinic_visit_mail SET sent_at=?,failure='',secret=NULL WHERE event_id=? AND audience='clinic' AND sent_at IS NULL",[$now,$job['event_id']]);
+                continue;
+            }
+        }
         try {
             $visit=$visits->decode($job['snapshot']);
             $state=$job['action']==='verify'?'Ödeme tahsil edildi':HomeVisit::STATUS[$job['status']];

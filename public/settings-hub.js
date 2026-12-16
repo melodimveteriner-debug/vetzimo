@@ -1,7 +1,7 @@
 // Ayarlar merkezi: dağınık ayar sayfaları tek yerde, kategorilere ayrılmış sekmelerde. Her kart yalnız kullanıcının
 // yetkili olduğu sayfayı gösterir; alt sayfalarda üstte "Ayarlar › kategori" şeridi ve kardeş sekmeler çıkar.
 // Uygulama bildirim tercihleri (kategori sessize alma, ses, sessiz saatler), cihazlar ve hesap silme burada çalışır.
-const STYLE = "/settings-hub.css?v=3";
+const STYLE = "/settings-hub.css?v=4";
 export const GROUPS = [
   ["klinik", "Klinik", [
     ["settings", "Genel ayarlar", "Klinik adı, logo, iletişim, çalışma saatleri ve varsayılanlar"],
@@ -29,7 +29,7 @@ export const GROUPS = [
   ["iletisim", "Bildirimler", [
     ["bildirimler", "Uygulama bildirimleri", "Telefon, tablet ve bilgisayar bildirimleri, sesler, sessiz saatler"],
     ["bildirim-merkezi", "Hasta sahibine e-posta bildirimleri", "Hasta sahibine giden e-posta bildirimleri"],
-    ["bildirim-epostasi", "Bildirim e-postası", "Kliniğe gelen sistem e-postaları"],
+    ["bildirim-epostasi", "E-posta ayarları", "Hangi e-postalar gelsin: anında, günlük özet, kapalı"],
   ]],
   ["entegrasyon", "Entegrasyonlar", [
     ["cihaz-entegrasyonu", "Cihaz entegrasyonu", "Hemogram, biyokimya, kan gazı, idrar, röntgen, ultrason, MR ve tomografi"],
@@ -217,6 +217,112 @@ export async function notificationPrefs(root, ctx) {
     } catch (er) { status.hidden = false; status.textContent = er.message; }
   });
   root.replaceChildren(form);
+  if (["dealer", "branch", "staff"].includes(s.role)) root.append(selfTest(ctx, tr));
+  if (["dealer", "branch"].includes(s.role)) root.append(teamPush(ctx, tr));
+}
+
+const PUSH_STATE = {sent: ["ok", "İletildi"], queued: ["wait", "Sırada"], retry: ["wait", "Yeniden denenecek"], muted: ["warn", "Sessize alınmış"], quiet: ["warn", "Sessiz saat"], invalid: ["bad", "Anahtar geçersiz"], failed: ["bad", "İletilemedi"]};
+const ago = (ts, tr) => {
+  if (!ts) return "—";
+  const m = Math.round((Date.now() / 1000 - ts) / 60);
+  return m < 1 ? tr("az önce") : m < 60 ? m + " " + tr("dk önce") : m < 1440 ? Math.round(m / 60) + " " + tr("sa önce") : Math.round(m / 1440) + " " + tr("gün önce");
+};
+const testResult = (d, tr) => {
+  const box = h("div", "sh-test-result", null, {role: "status"});
+  if (!d.devices.length) { box.className += " bad"; box.append(h("strong", "", tr("Kayıtlı telefon bulunamadı")), h("span", "", tr("Kişi VetZimo uygulamasını açıp kendi hesabıyla giriş yapmalı ve bildirim iznini onaylamalı."))); return box; }
+  box.className += d.delivered ? " ok" : " bad";
+  box.append(h("strong", "", d.delivered ? tr("Deneme bildirimi telefona iletildi") : tr("Deneme bildirimi iletilemedi")));
+  const ul = h("ul", "");
+  d.devices.forEach(x => { const li = h("li", PUSH_STATE[x.status]?.[0] || ""); li.append(h("b", "", (PLATFORM[x.platform] || x.platform) + (x.model ? " · " + x.model : "")), h("span", "", tr(x.reason))); ul.append(li); });
+  box.append(ul);
+  if (d.delivered) box.append(h("small", "", tr("Telefonda ses gelmediyse: telefonun sessiz/odak modu ve VetZimo bildirim kanalının sesi kapalı olabilir.")));
+  return box;
+};
+
+/** Herkes: kendi telefonlarına sesli deneme bildirimi; sonuç cihaz cihaz görünür. */
+function selfTest(ctx, tr) {
+  const wrap = h("section", "sh-push-test");
+  const b = h("button", "sh-btn", tr("Bana deneme bildirimi gönder"), {type: "button"});
+  const out = h("div", "");
+  b.addEventListener("click", async () => {
+    b.disabled = true; out.replaceChildren(h("p", "sh-muted", tr("Gönderiliyor…")));
+    try { out.replaceChildren(testResult(await json(ctx, "/api/app/device", {action: "test"}), tr)); }
+    catch (e) { out.replaceChildren(h("p", "sh-error", e.message)); }
+    b.disabled = false;
+  });
+  wrap.append(h("h4", "", tr("Bildirim denemesi")), h("p", "sh-muted", tr("Telefonunuza sesli bir deneme bildirimi gönderir ve ulaşıp ulaşmadığını gösterir.")), b, out);
+  return wrap;
+}
+
+/** Bayi ve şube yöneticisi: ekipte kimin telefonuna bildirim gidiyor, gitmiyorsa neden ve deneme bildirimi. */
+function teamPush(ctx, tr) {
+  const wrap = h("section", "sh-team-push");
+  const head = h("div", "sh-team-head");
+  const refresh = h("button", "sh-btn", tr("Yenile"), {type: "button"});
+  const search = h("input", "", null, {type: "search", placeholder: tr("Kişi ara"), ariaLabel: tr("Kişi ara")});
+  const filter = h("select", "", null, {ariaLabel: tr("Durum")});
+  [["", "Tümü"], ["problem", "Sorunlu"], ["none", "Telefonu kayıtlı değil"], ["ready", "Hazır"]].forEach(([v, t]) => filter.append(new Option(tr(t), v)));
+  head.append(h("h4", "", tr("Ekip bildirim durumu")), search, filter, refresh);
+  const intro = h("p", "sh-muted", tr("Ekibinizde kimin telefonuna sesli bildirim gittiğini, gitmiyorsa nedenini burada görürsünüz. Her kişiye deneme bildirimi gönderebilirsiniz."));
+  const stats = h("div", "sh-team-stats"), server = h("p", "sh-team-server"), list = h("div", "sh-team-list");
+  let data = null;
+  const draw = () => {
+    if (!data) return;
+    const q = search.value.trim().toLocaleLowerCase("tr");
+    const rows = data.members.filter(m => (!filter.value || m.state === filter.value) && (!q || (m.name + " " + m.branch + " " + m.roleLabel).toLocaleLowerCase("tr").includes(q)));
+    list.replaceChildren(...(rows.length ? rows.map(card) : [h("p", "sh-empty", tr("Eşleşen kişi yok."))]));
+  };
+  const card = m => {
+    const c = h("article", "sh-team-card " + m.state);
+    const top = h("div", "sh-team-top");
+    const badge = h("span", "sh-team-badge " + m.state, tr(m.state === "ready" ? "Hazır" : m.state === "none" ? "Telefon yok" : "Sorun var"));
+    const who = h("div", "sh-team-who"); who.append(h("strong", "", m.name + (m.self ? " (" + tr("siz") + ")" : "")), h("span", "", tr(m.roleLabel) + " · " + tr(m.branch)));
+    top.append(who, badge); c.append(top);
+    const devs = h("ul", "sh-team-devs");
+    m.devices.forEach(d => {
+      const st = PUSH_STATE[d.lastStatus] || ["", ""];
+      const li = h("li", d.active ? st[0] : "off");
+      li.append(h("b", "", (PLATFORM[d.platform] || d.platform) + (d.model ? " · " + d.model : "")),
+        h("span", "", (d.app ? "v" + d.app + " · " : "") + tr("Son görülme") + ": " + ago(d.seen, tr) + " · " + tr("7 günde iletilen") + ": " + d.sent7),
+        h("small", "", tr(d.reason) + (d.lastAt ? " · " + ago(d.lastAt, tr) : "")));
+      devs.append(li);
+    });
+    if (m.devices.length) c.append(devs);
+    const meta = h("p", "sh-team-meta", tr("Son 7 günde oluşan bildirim") + ": " + m.produced7);
+    c.append(meta);
+    if (m.advice.length) {
+      const ul = h("ul", "sh-team-advice");
+      m.advice.forEach(a => { const li = h("li", ""); li.append(h("span", "", tr(a.t))); if (a.items) li.append(h("b", "", " " + a.items.map(tr).join(", "))); if (a.after) li.append(h("span", "", " " + tr(a.after))); ul.append(li); });
+      c.append(ul);
+    }
+    const out = h("div", "");
+    const t = h("button", "sh-btn primary", tr("Deneme bildirimi gönder"), {type: "button"});
+    t.addEventListener("click", async () => {
+      t.disabled = true; out.replaceChildren(h("p", "sh-muted", tr("Gönderiliyor…")));
+      try { out.replaceChildren(testResult(await json(ctx, "/api/app/team", {membership: m.id}), tr)); load(false); }
+      catch (e) { out.replaceChildren(h("p", "sh-error", e.message)); }
+      t.disabled = false;
+    });
+    c.append(t, out);
+    return c;
+  };
+  const load = async (spin = true) => {
+    if (spin) list.replaceChildren(h("p", "sh-muted", tr("Yükleniyor…")));
+    try {
+      const fresh = await json(ctx, "/api/app/team");
+      const keep = data && list.querySelector(".sh-test-result");
+      data = fresh;
+      const sm = data.summary;
+      stats.replaceChildren(...[["Ekip", sm.members, ""], ["Hazır", sm.ready, "ok"], ["Telefon yok", sm.noDevice, "warn"], ["Sorun var", sm.problem, "bad"]].map(([l, v, k]) => { const x = h("div", "sh-team-stat " + k); x.append(h("b", "", String(v)), h("span", "", tr(l))); return x; }));
+      server.replaceChildren(h("span", data.server.android ? "ok" : "bad", "Android: " + tr(data.server.android ? "hazır" : "sunucu ayarı eksik")), h("span", data.server.ios ? "ok" : "bad", "iPhone: " + tr(data.server.ios ? "hazır" : "sunucu ayarı eksik")));
+      if (!keep) draw();
+    } catch (e) { list.replaceChildren(h("p", "sh-error", e.message)); }
+  };
+  refresh.addEventListener("click", () => load());
+  search.addEventListener("input", draw); filter.addEventListener("change", draw);
+  wrap.append(head, intro, stats, server, list);
+  load();
+  return wrap;
 }
 
 const PLATFORM = {android: "Android", ios: "iPhone / iPad", web: "Tarayıcı", windows: "Windows", macos: "macOS", linux: "Linux"};
@@ -246,7 +352,7 @@ export async function accountPanel(root, ctx) {
     catch (er) { msg.textContent = er.message; save.disabled = false; }
   });
   const links = h("div", "sh-account-links");
-  for (const [href, label, d] of [["#iki-adimli-dogrulama", "İki adımlı doğrulama", "Girişte telefon uygulamasından kod"], ["#bildirim-epostasi", "Bildirim e-postası", "Uyarıların gideceği adres"],
+  for (const [href, label, d] of [["#iki-adimli-dogrulama", "İki adımlı doğrulama", "Girişte telefon uygulamasından kod"], ["#bildirim-epostasi", "E-posta ayarları", "Adres ve e-posta türü izinleri"],
     ["#ayarlar?sekme=hesap&bolum=cihazlarim", "Cihazlarım", "Bildirim alan cihazlar ve hesap silme"], ["#abonelik", "Abonelik", "Paket ve bitiş tarihi"]]) {
     if (!href.startsWith("#ayarlar") && ctx.allowed && !ctx.allowed(href.slice(1))) continue;
     const a = h("a", "sh-card", null, {href}); a.append(h("strong", "", tr(label)), h("span", "", tr(d)));

@@ -42,3 +42,26 @@
 :root[data-clinic-palette=nebula] .sh-perm-list li.on small{color:#4ade80}:root[data-clinic-palette=nebula] .sh-perm-list li.off small{color:#fbbf24}
 .sh-app-perm>.sh-btn{align-self:flex-start}
 .sh-perm-list li i{font-style:normal}.sh-perm-list li b{font-weight:600}
+.sh-push-test,.sh-team-push{margin-top:22px;padding:16px;border:1px solid var(--line,#e5e7eb);border-radius:16px;background:var(--paper,#fff);display:grid;gap:10px;min-width:0}
+.sh-push-test h4,.sh-team-push h4{margin:0}.sh-team-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.sh-team-head h4{flex:1 1 200px}
+.sh-team-head input,.sh-team-head select{min-width:0;flex:1 1 140px;max-width:220px;padding:8px 10px;border-radius:10px;border:1px solid var(--line,#e5e7eb);background:var(--paper,#fff);color:inherit}
+.sh-team-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}.sh-team-stat{padding:10px 12px;border-radius:12px;border:1px solid var(--line,#e5e7eb);display:grid;gap:2px}
+.sh-team-stat b{font-size:1.4rem;line-height:1}.sh-team-stat span{color:var(--muted,#6b7280);font-size:.84rem}
+.sh-team-stat.ok b,.sh-team-server .ok,.sh-team-devs li.ok small,.sh-test-result li.ok span{color:#15803d}.sh-team-stat.warn b,.sh-team-devs li.warn small{color:#b45309}.sh-team-stat.bad b,.sh-team-server .bad,.sh-team-devs li.bad small,.sh-test-result li.bad span{color:#b91c1c}
+.sh-team-server{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0;font-size:.88rem;font-weight:600}
+.sh-team-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:10px}
+.sh-team-card{border:1px solid var(--line,#e5e7eb);border-left:4px solid #9ca3af;border-radius:14px;padding:12px;display:grid;gap:8px;align-content:start;min-width:0}
+.sh-team-card.ready{border-left-color:#16a34a}.sh-team-card.none{border-left-color:#d97706}.sh-team-card.problem{border-left-color:#dc2626}
+.sh-team-top{display:flex;gap:8px;justify-content:space-between;align-items:flex-start}.sh-team-who{display:grid;min-width:0}.sh-team-who strong{overflow-wrap:anywhere}.sh-team-who span{color:var(--muted,#6b7280);font-size:.84rem}
+.sh-team-badge{flex:none;font-size:.76rem;font-weight:700;padding:3px 9px;border-radius:999px;background:rgba(156,163,175,.18)}
+.sh-team-badge.ready{background:rgba(22,163,74,.14);color:#15803d}.sh-team-badge.none{background:rgba(217,119,6,.14);color:#b45309}.sh-team-badge.problem{background:rgba(220,38,38,.13);color:#b91c1c}
+.sh-team-devs,.sh-team-advice,.sh-test-result ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.sh-team-devs li,.sh-test-result li{display:grid;gap:2px;padding:8px 10px;border-radius:10px;border:1px solid var(--line,#e5e7eb);min-width:0}
+.sh-team-devs li span,.sh-team-devs li small{color:var(--muted,#6b7280);font-size:.8rem;overflow-wrap:anywhere}.sh-team-devs li.off{opacity:.6}
+.sh-team-meta{margin:0;font-size:.84rem;color:var(--muted,#6b7280)}
+.sh-team-advice li{font-size:.85rem;padding:7px 10px;border-radius:10px;background:rgba(217,119,6,.09);overflow-wrap:anywhere}
+.sh-test-result{display:grid;gap:6px;padding:10px 12px;border-radius:12px;border:1px solid var(--line,#e5e7eb)}.sh-test-result.ok{border-color:rgba(22,163,74,.5)}.sh-test-result.bad{border-color:rgba(220,38,38,.5)}
+.sh-test-result small,.sh-test-result>span{color:var(--muted,#6b7280);font-size:.84rem}
+:root[data-clinic-palette=nebula] .sh-team-stat.ok b,:root[data-clinic-palette=nebula] .sh-team-server .ok,:root[data-clinic-palette=nebula] .sh-team-devs li.ok small,:root[data-clinic-palette=nebula] .sh-team-badge.ready,:root[data-clinic-palette=nebula] .sh-test-result li.ok span{color:#4ade80}
+:root[data-clinic-palette=nebula] .sh-team-stat.warn b,:root[data-clinic-palette=nebula] .sh-team-devs li.warn small,:root[data-clinic-palette=nebula] .sh-team-badge.none{color:#fbbf24}
+:root[data-clinic-palette=nebula] .sh-team-stat.bad b,:root[data-clinic-palette=nebula] .sh-team-server .bad,:root[data-clinic-palette=nebula] .sh-team-devs li.bad small,:root[data-clinic-palette=nebula] .sh-team-badge.problem,:root[data-clinic-palette=nebula] .sh-test-result li.bad span{color:#f87171}

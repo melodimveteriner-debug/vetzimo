@@ -12,7 +12,7 @@ use VetNet\Cpanel\SessionRepository;
 
 require_once dirname(__DIR__).'/src/StaffPlan.php';
 
-foreach (['CenterSlots','AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','PartnerHub','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','CenterDashboard','FamilyPhotos','StaffProfiles','PetListings','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','SmsProvider','PhoneGateway','ClientPermit','SignDevice','PermitCampaign','PrintTemplates','Support','VetDrugCatalog','Livestock','LivestockHerd','LivestockFarm','LivestockFeed','LivestockRecords','LivestockForms','DemoSeed','Commerce','Appearance','MarketSeo','MarketI18n','OpenApi','WaitQueue','VaccinePacks','CashBoxes','ExpenseBook','StaffHr','BossBoard','IysConsent','SmsPump','ServerTick'] as $class) {
+foreach (['CenterSlots','AddonPackages','ClinicGuide','ClinicLegal','PartnerLifecycle','PartnerHub','SiteContact','MarketFooter','MarketContactPage','AppHub','AppDownloads','DemoAuto','MarketVerification','ServerErrors','CenterContact','SubscriptionReminders','OwnerPayment','ClinicRecords','ClinicChanges','ColdStorage','OutboundLimit','CronGuard','SystemHealth','BusinessReport','AppPush','DeviceHub','VisitTracker','ReviewLink','UiLocale','Totp','AppointmentReminders','Center','CenterManagement','MarketText','SaasPayment','DealerAgreement','CenterAnalytics','CenterDashboard','FamilyPhotos','StaffProfiles','PetListings','PasswordResets','VaccineContinuation','SaleDiscounts','ClinicAlerts','Notifications','ClinicContact','Weather','ExternalImport','ClinicTransfer','BulkClinicMessages','ClinicAccess','WebBuilder','WebBuilderAdmin','WebThemeDemo','Pregnancy','DailyNote','WebBuilderPublic','WebBooking','WebBuilderRoutes','HomeCare','HomeVisit','HomeVisitPages','PartnerIntake','DeliveryNotice','WorkspaceRepository','Database','DealerLogin','SessionRepository','DealerWorkspace','WorkspaceStream','WorkspaceSnapshot','Finance','PatientIdentity','DrugSafety','ClinicalRecord','CareTeam','CarePlan','FinanceOps','EmergencyCard','QualityNetwork','ClinicApi','StaffMail','IdentityApi','ClinicConsent','TeamTotp','WebInbox','MinistryBridge','SiteLegal','OmniInbox','SmsProvider','PhoneGateway','ClientPermit','SignDevice','PermitCampaign','PrintTemplates','Support','VetDrugCatalog','Livestock','LivestockHerd','LivestockFarm','LivestockFeed','LivestockRecords','LivestockForms','DemoSeed','Commerce','Appearance','MarketSeo','MarketI18n','OpenApi','WaitQueue','VaccinePacks','CashBoxes','ExpenseBook','StaffHr','BossBoard','IysConsent','SmsPump','ServerTick','ClinicMailPrefs'] as $class) {
     require_once dirname(__DIR__) . '/src/' . $class . '.php';
 }
 
@@ -563,7 +563,15 @@ try {
             if (($body->action??'')==='revoke') { $hub->revokeDevice($actor,(string)($body->id??'')); reply($hub->settings($actor)); }
             // Uygulama izinlerinde bildirim kapatıldı: yalnız bu oturum cihazının kayıtları devre dışı kalır.
             if (($body->action??'')==='mute') { $hub->forgetSession($sessionDevice); reply(['ok'=>true]); }
+            // Ayarlar › Bildirimler › "Bana deneme bildirimi gönder": kişinin kendi telefonlarına sesli deneme bildirimi.
+            if (($body->action??'')==='test') reply($hub->teamTest($actor,'',new VetNet\Cpanel\AppPush($db,$config),$now));
             reply($hub->register($actor,$sessionDevice,$body,$now));
+        }
+        // Ekip bildirim durumu: kimin telefonu kayıtlı, son bildirim ulaştı mı, gelmiyorsa neden (bayi ve şube yöneticisi).
+        if ($path==='/api/app/team' && $method==='GET') reply($hub->team($actor,(new VetNet\Cpanel\AppPush($db,$config))->status(),$now));
+        if ($path==='/api/app/team' && $method==='POST') {
+            $body=input(2048);
+            reply($hub->teamTest($actor,(string)($body->membership??''),new VetNet\Cpanel\AppPush($db,$config),$now));
         }
         if ($path==='/api/app/preferences' && $method==='POST') reply($hub->preferences($actor,$sessionDevice,input(4096)));
         if ($path==='/api/app/notifications' && $method==='GET')
@@ -1128,6 +1136,18 @@ try {
         reply(['pages'=>$pages,'items'=>array_map(static fn($row)=>['title'=>$row['title'],'body'=>$row['text'],
             'version'=>'VetZimo','kind'=>'update','updated_at'=>str_replace(' ','T',$row['updated']).'Z'],
             array_slice($rows,($page-1)*20,20))]);
+    }
+    if ($path==='/api/ops/mail-prefs') {
+        // Ayarlar › Bildirimler › E-posta ayarları: yalnız bayi yöneticisi; her bayi yalnız kendi satırını okur/yazar.
+        $actor=$workspaces->actor($_COOKIE,$now);
+        if ($actor['role']!=='dealer') throw new RuntimeException('Bayi yöneticisi yetkisi gerekli.',403);
+        $prefs=new VetNet\Cpanel\ClinicMailPrefs($db);
+        if ($method==='GET') reply($prefs->view($actor['partner_id']));
+        if ($method==='POST') {
+            if (!hash_equals($actor['membership_id'],$_SERVER['HTTP_X_VETNET_SCOPE'] ?? '')) throw new RuntimeException('Çalışma alanı oturumu değişti.',409);
+            reply($prefs->save($actor['partner_id'],input(8192),$now));
+        }
+        throw new RuntimeException('İşlem yöntemi desteklenmiyor.',405);
     }
     if (in_array($path,['/api/ops/contact','/api/ops/contact/verify','/api/clinic/activity'],true)) {
         $actor=$workspaces->actor($_COOKIE,$now);

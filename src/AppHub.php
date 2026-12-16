@@ -40,6 +40,41 @@ final class AppHub
 
     public function __construct(private readonly PDO $db, private readonly array $config = []) {}
 
+    private static bool $extras = false;
+
+    /**
+     * Cihaz yardımcı tabloları: bir cihazın kullanıldığı tüm üyelikler (aynı hesabın personel + ek şube + hasta sahibi
+     * üyelikleri) ve iOS'ta cihazın doğrulanmış APNs ortamı (geliştirme/yayın). Yoksa ilk kullanımda oluşturulur.
+     */
+    public static function ensureDeviceExtras(PDO $db): void
+    {
+        if (self::$extras) return;
+        $db->exec("CREATE TABLE IF NOT EXISTS app_device_membership (
+            device_id CHAR(32) NOT NULL,
+            membership_id VARCHAR(80) NOT NULL,
+            seen_at BIGINT NOT NULL,
+            PRIMARY KEY (device_id, membership_id),
+            KEY app_device_membership_m (membership_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin");
+        $db->exec("CREATE TABLE IF NOT EXISTS app_device_meta (
+            device_id CHAR(32) NOT NULL PRIMARY KEY,
+            apns_env VARCHAR(12) NOT NULL DEFAULT '',
+            updated_at BIGINT NOT NULL DEFAULT 0
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin");
+        self::$extras = true;
+    }
+
+    /** Cihazın bu üyelikle kullanıldığını kaydeder (ekip bildirimleri hangi üyelikte açık olursa olsun cihaza ulaşır). */
+    public static function rememberMembership(PDO $db, string $device, string $membership, int $now): void
+    {
+        if ($device === '' || $membership === '') return;
+        try {
+            self::ensureDeviceExtras($db);
+            $db->prepare('INSERT INTO app_device_membership(device_id,membership_id,seen_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE seen_at=VALUES(seen_at)')
+                ->execute([$device, $membership, $now]);
+        } catch (\PDOException) {}
+    }
+
     private function q(string $sql, array $args = []): \PDOStatement
     {
         $q = $this->db->prepare($sql);
@@ -172,7 +207,8 @@ final class AppHub
         $enc = Totp::encrypt($token, (string)($this->config['encryptionKey'] ?? ''));
         $id = bin2hex(random_bytes(16));
         $this->q('INSERT INTO app_device(id,account_id,membership_id,session_device,platform,provider,token_hash,token,app_version,os_version,model,locale,sound,created_at,seen_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE account_id=VALUES(account_id),membership_id=VALUES(membership_id),session_device=VALUES(session_device),
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE membership_id=IF(CHAR_LENGTH(VALUES(membership_id))=0 AND account_id=VALUES(account_id),membership_id,VALUES(membership_id)),
+            account_id=VALUES(account_id),session_device=VALUES(session_device),
             platform=VALUES(platform),token=VALUES(token),app_version=VALUES(app_version),os_version=VALUES(os_version),model=VALUES(model),locale=VALUES(locale),seen_at=VALUES(seen_at),revoked_at=NULL',
             [$id, $actor['account_id'], (string)($actor['membership_id'] ?? ''), $sessionDevice, $platform, $provider, $hash, $enc,
                 self::text($body->appVersion ?? '', 32), self::text($body->osVersion ?? '', 40), self::text($body->model ?? '', 60),
@@ -180,7 +216,142 @@ final class AppHub
         // Aynı oturum cihazında eski anahtarlar (yenilenen FCM anahtarı) devre dışı kalır.
         $this->q('UPDATE app_device SET revoked_at=? WHERE session_device=? AND token_hash<>? AND provider=? AND revoked_at IS NULL', [$now, $sessionDevice, $hash, $provider]);
         $row = $this->q('SELECT id,sound,muted FROM app_device WHERE token_hash=?', [$hash])->fetch();
+        // Cihaz başka bir kişiye geçtiyse (aynı telefon, farklı hesap) önceki kişinin üyelik kayıtları silinir; ardından bu üyelik eklenir.
+        try {
+            self::ensureDeviceExtras($this->db);
+            $this->q('DELETE x FROM app_device_membership x LEFT JOIN identity_membership m ON m.id=x.membership_id AND m.account_id=?
+                WHERE x.device_id=? AND m.id IS NULL', [$actor['account_id'], $row['id']]);
+        } catch (\PDOException) {}
+        self::rememberMembership($this->db, $row['id'], (string)($actor['membership_id'] ?? ''), $now);
         return ['device' => $row['id'], 'sound' => $row['sound'], 'muted' => json_decode((string)$row['muted'], true) ?: [], 'badge' => $this->unread($actor)];
+    }
+
+    /** Ekip bildirim durumu ekranında modül izinlerinin denetlendiği kategoriler: kategori => [modül, etiket]. */
+    private const TEAM_MODULES = ['appointments' => ['appointments', 'Randevular'], 'vaccines' => ['followups', 'Aşı ve kontroller'],
+        'labs' => ['labs', 'Tetkik sonuçları'], 'stock' => ['products', 'Stok uyarıları'], 'patients' => ['patients', 'Hasta işlemleri']];
+
+    /** Gönderim sonucunun kullanıcıya açıklaması. */
+    private static function pushReason(string $status, ?string $error): string
+    {
+        $e = (string)$error;
+        return match (true) {
+            $status === 'sent' => 'Telefona iletildi',
+            $status === 'queued' || $status === 'retry' => 'Gönderim sırasında',
+            $status === 'muted' => 'Kişi bu bildirim türünü kendi ayarlarından sessize almış',
+            $status === 'quiet' => 'Kişinin sessiz saatlerine denk geldi',
+            $status === 'invalid' => 'Telefonun bildirim anahtarı geçersiz (uygulama silinmiş/yeniden kurulmuş). Kişi uygulamayı bir kez açınca yenilenir',
+            str_contains($e, 'Firebase') => 'Sunucuda Android bildirim (Firebase) ayarı eksik',
+            str_contains($e, 'APNs ayarlanmadı') => 'Sunucuda iPhone bildirim (APNs) ayarı eksik',
+            str_contains($e, 'Okundu') => 'Bildirim telefona gitmeden uygulamada okunmuş',
+            $status === 'failed' => 'İletilemedi'.($e !== '' ? ' · '.mb_substr($e, 0, 90) : ''),
+            default => $status,
+        };
+    }
+
+    /**
+     * Ayarlar › Bildirimler › Ekip bildirim durumu: bayi yöneticisi tüm ekibi, şube yöneticisi kendi şubesini görür.
+     * Her kişi için kayıtlı telefonlar, son gönderimin sonucu, son 7 günde oluşan bildirim sayısı ve gelmeme nedeni.
+     */
+    public function team(array $actor, array $pushStatus, int $now): array
+    {
+        $role = (string)($actor['role'] ?? '');
+        if (!in_array($role, ['dealer', 'branch'], true) || ($actor['kind'] ?? '') === 'center') throw new RuntimeException('Bayi veya şube yöneticisi yetkisi gerekli.', 403);
+        $partner = (string)$actor['partner_id'];
+        $rows = $this->q("SELECT m.* FROM identity_membership m
+            JOIN identity_account a ON a.id=m.account_id AND a.blocked=0
+            WHERE m.partner_id=? AND m.status='active' AND m.role IN ('dealer','branch','staff')".($role === 'branch' ? ' AND m.branch_id=?' : '')."
+            ORDER BY FIELD(m.role,'dealer','branch','staff'),m.name LIMIT 500", $role === 'branch' ? [$partner, (string)$actor['branch_id']] : [$partner])->fetchAll();
+        $branches = [];
+        try {
+            $state = class_exists(ClinicRecords::class) ? (new ClinicRecords($this->db))->collections('partner:'.$partner, ['branches']) : null;
+            foreach ($state->branches ?? [] as $b) $branches[(string)$b->id] = (string)($b->name ?? $b->id);
+        } catch (\Throwable) {}
+        $policies = $this->policies();
+        $commerce = new Commerce($this->db);
+        try { self::ensureDeviceExtras($this->db); } catch (\PDOException) {}
+        $out = [];
+        $summary = ['members' => 0, 'ready' => 0, 'noDevice' => 0, 'problem' => 0];
+        foreach ($rows as $m) {
+            $summary['members']++;
+            $devices = $this->q("SELECT d.id,d.platform,d.provider,d.model,d.os_version,d.app_version,d.seen_at,d.revoked_at,d.membership_id,
+                (SELECT x.status FROM app_push x WHERE x.device_id=d.id ORDER BY x.created_at DESC,x.notification_id DESC LIMIT 1) AS last_status,
+                (SELECT x.error FROM app_push x WHERE x.device_id=d.id ORDER BY x.created_at DESC,x.notification_id DESC LIMIT 1) AS last_error,
+                (SELECT x.created_at FROM app_push x WHERE x.device_id=d.id ORDER BY x.created_at DESC,x.notification_id DESC LIMIT 1) AS last_at,
+                (SELECT COUNT(*) FROM app_push x WHERE x.device_id=d.id AND x.status='sent' AND x.created_at>?) AS sent7
+                FROM app_device d WHERE d.account_id=? AND (d.revoked_at IS NULL OR d.revoked_at>?) AND d.provider<>'desktop'
+                ORDER BY d.revoked_at IS NULL DESC,d.seen_at DESC LIMIT 6", [$now - 7 * 86400, $m['account_id'], $now - 30 * 86400])->fetchAll();
+            $list = [];
+            $active = 0; $phones = 0; $bad = [];
+            foreach ($devices as $d) {
+                $isPhone = in_array($d['provider'], ['fcm', 'apns'], true);
+                $live = $d['revoked_at'] === null;
+                if ($live) { $active++; if ($isPhone) $phones++; }
+                $reason = $d['last_status'] !== null ? self::pushReason((string)$d['last_status'], $d['last_error']) : 'Henüz bildirim gönderilmedi';
+                if (!$live) $reason = 'Bu cihaz kapatıldı (oturum kapatıldı, bildirim izni kaldırıldı veya anahtar geçersiz)';
+                if ($live && $isPhone && $d['provider'] === 'fcm' && !$pushStatus['fcm']) $bad[] = 'Sunucuda Android bildirim (Firebase) ayarı eksik';
+                if ($live && $isPhone && $d['provider'] === 'apns' && !$pushStatus['apns']) $bad[] = 'Sunucuda iPhone bildirim (APNs) ayarı eksik';
+                if ($live && in_array($d['last_status'], ['failed', 'invalid'], true)) $bad[] = $reason;
+                $list[] = ['id' => $d['id'], 'platform' => $d['platform'], 'provider' => $d['provider'], 'model' => $d['model'], 'os' => $d['os_version'],
+                    'app' => $d['app_version'], 'seen' => (int)$d['seen_at'], 'active' => $live, 'lastStatus' => $d['last_status'], 'lastAt' => $d['last_at'] !== null ? (int)$d['last_at'] : null,
+                    'sent7' => (int)$d['sent7'], 'reason' => $reason, 'ok' => $live && in_array($d['last_status'], ['sent', null, 'queued', 'retry', 'muted', 'quiet'], true)];
+            }
+            $produced = (int)$this->q('SELECT COUNT(*) FROM app_notification WHERE membership_id=? AND created_at>?', [$m['id'], $now - 7 * 86400])->fetchColumn();
+            $off = [];
+            foreach (self::CATEGORIES as $cat => [$label, $critical]) if (!$critical && in_array($m['role'], self::CATEGORIES[$cat][3], true) && !($policies[$cat][$m['role']] ?? false)) $off[] = $label;
+            $blocked = [];
+            if ($m['role'] !== 'dealer') {
+                try { $pa = $commerce->packageActor($m); foreach (self::TEAM_MODULES as [$module, $label]) if (!ClinicAccess::allowed($pa, $module)) $blocked[] = $label; } catch (\Throwable) {}
+            }
+            $advice = [];
+            if (!$phones) $advice[] = ['t' => $active ? 'Yalnız tarayıcı bildirimi kayıtlı. Telefona sesli bildirim için kişi VetZimo uygulamasını kurup kendi hesabıyla giriş yapmalı.'
+                : 'Bu kişinin telefonu kayıtlı değil. Kişi VetZimo uygulamasını açıp kendi hesabıyla giriş yapmalı ve bildirim iznini onaylamalı (Ayarlar › Bildirimler › Bildirimleri aç).'];
+            // Ekranda dile çevrilebilsin diye cümle ile liste ayrı gönderilir: {t: cümle, items: [etiketler], after: ek cümle}.
+            foreach (array_unique($bad) as $b) $advice[] = ['t' => $b];
+            if ($off) $advice[] = ['t' => 'Merkez bildirim politikasında bu rol için kapalı:', 'items' => $off];
+            if ($blocked) $advice[] = ['t' => 'Yetkisi olmadığı için bu bildirimler gelmez:', 'items' => $blocked, 'after' => 'Ekip yetkilerinden açabilirsiniz.'];
+            if ($phones && !$produced) $advice[] = ['t' => 'Son 7 günde bu kişi için bildirim oluşmadı (kendi şubesinde yeni randevu, aşı veya görev olmamış olabilir). "Deneme bildirimi gönder" ile hemen kontrol edin.'];
+            $state = !$phones ? 'none' : (array_unique($bad) ? 'problem' : 'ready');
+            $summary[$state === 'none' ? 'noDevice' : $state]++;
+            $out[] = ['id' => $m['id'], 'name' => $m['name'] ?: 'İsimsiz üye', 'role' => $m['role'], 'roleLabel' => self::ROLES[$m['role']] ?? $m['role'],
+                'branch' => $m['branch_id'] === '' ? 'Tüm şubeler' : ($branches[$m['branch_id']] ?? $m['branch_id']), 'self' => $m['id'] === ($actor['membership_id'] ?? ''),
+                'devices' => $list, 'produced7' => $produced, 'policyOff' => $off, 'moduleOff' => $blocked, 'state' => $state, 'advice' => $advice];
+        }
+        return ['members' => $out, 'summary' => $summary, 'server' => ['android' => (bool)$pushStatus['fcm'], 'ios' => (bool)$pushStatus['apns'],
+            'iosEnv' => $pushStatus['apnsSandbox'] ? 'sandbox' : 'production']];
+    }
+
+    /** Seçilen ekip üyesine (veya kişinin kendisine) "Deneme bildirimi": sesli, ekranda görünen sistem bildirimi; sonucu cihaz cihaz döner. */
+    public function teamTest(array $actor, string $membership, AppPush $push, int $now): array
+    {
+        $role = (string)($actor['role'] ?? '');
+        if (($actor['kind'] ?? '') === 'center' || !in_array($role, ['dealer', 'branch', 'staff'], true)) throw new RuntimeException('Yetki gerekli.', 403);
+        if ($membership === '') $membership = (string)$actor['membership_id'];
+        $m = $this->q("SELECT m.id,m.account_id,m.role,m.branch_id FROM identity_membership m JOIN identity_account a ON a.id=m.account_id AND a.blocked=0
+            WHERE m.id=? AND m.partner_id=? AND m.status='active' AND m.role IN ('dealer','branch','staff')", [$membership, $actor['partner_id']])->fetch();
+        $allowed = $m && ($m['id'] === $actor['membership_id'] || $role === 'dealer' || ($role === 'branch' && $m['role'] === 'staff' && $m['branch_id'] === $actor['branch_id']));
+        if (!$allowed) throw new RuntimeException('Bu kişiye deneme bildirimi gönderemezsiniz.', 403);
+        $from = (string)$this->q('SELECT name FROM identity_membership WHERE id=?', [$actor['membership_id']])->fetchColumn();
+        // 30 saniyelik dilimde kişi başına tek deneme: benzersiz anahtar sayesinde aynı anda basılan iki düğme de tek bildirim üretir.
+        $key = 'team-test:'.intdiv($now, 30);
+        $made = $this->notify($m['account_id'], $m['id'], $m['role'], 'system', 'Deneme bildirimi',
+            ($m['id'] === $actor['membership_id'] ? 'Bildirimler bu telefona ulaşıyor.' : ($from !== '' ? $from : 'Yöneticiniz').' bildirimlerin telefonunuza ulaştığını kontrol ediyor.').' Sesli ve ekranda göründüyse her şey yolunda.',
+            '/clinic', $key, $now);
+        if (!$made) throw new RuntimeException('Az önce deneme bildirimi gönderildi. 30 saniye sonra yeniden deneyin.', 429);
+        $id = (int)$this->q('SELECT id FROM app_notification WHERE dedupe=? AND membership_id=?', [hash('sha256', $m['id'].'|'.$key, true), $m['id']])->fetchColumn();
+        $push->work($now);
+        // Aynı anda çalışan başka bir kuyruk işçisi bu bildirimi almış olabilir: sonucu en fazla 5 sn beklenir (yeniden gönderilmez).
+        $sql = "SELECT x.status,x.error,d.platform,d.provider,d.model FROM app_push x JOIN app_device d ON d.id=x.device_id WHERE x.notification_id=?";
+        for ($wait = 0; ; $wait++) {
+            $rows = $this->q($sql, [$id])->fetchAll();
+            $busy = in_array('queued', array_column($rows, 'status'), true)
+                || (!$rows && (int)$this->q('SELECT pushed FROM app_notification WHERE id=?', [$id])->fetchColumn() === 0);
+            if (!$busy || $wait >= 20) break;
+            usleep(250000);
+            if ($wait === 8) $push->work($now);
+        }
+        $out = [];
+        foreach ($rows as $r) $out[] = ['platform' => $r['platform'], 'provider' => $r['provider'], 'model' => $r['model'], 'status' => $r['status'], 'reason' => self::pushReason((string)$r['status'], $r['error'])];
+        return ['devices' => $out, 'delivered' => count(array_filter($out, fn($r) => $r['status'] === 'sent'))];
     }
 
     /** Oturum kapatılınca bu cihaza artık bildirim gitmez. */

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace VetNet\Cpanel;
 require_once __DIR__ . '/OutboundLimit.php';
+require_once __DIR__ . '/ClinicMailPrefs.php';
 
 use PDO;
 use PDOException;
@@ -132,8 +133,24 @@ final class DeliveryNotice
             WHERE m.partner_id=? AND m.status='active' AND (m.role='dealer' OR (m.role='branch' AND m.branch_id=?)) AND c.email<>''
             ORDER BY (m.role='dealer') DESC,m.id LIMIT 1");
         $update=$this->db->prepare('UPDATE clinic_delivery_notice SET sent_at=?,next_at=?,attempts=attempts+1 WHERE id=?');
+        $prefs=new ClinicMailPrefs($this->db);
         foreach ($q->fetchAll() as $row) {
             $sent=null;
+            if ($row['kind']==='clinic') {
+                // Bayi yöneticisinin e-posta ayarı: kapalı tür gönderilmez, özet türü günlük özete eklenir, gönderim saatleri
+                // dışındaki e-posta saat başlayınca gider. Uygulama bildirimi bu kayıttan ayrı imleçle üretildiği için etkilenmez.
+                $category=ClinicMailPrefs::category($row['kind'],(string)$row['title'],(string)$row['target']);
+                $decision=$prefs->decide($row['partner_id'],$category,$now);
+                if ($decision[0]==='hold') {
+                    $this->db->prepare('UPDATE clinic_delivery_notice SET next_at=? WHERE id=? AND sent_at IS NULL')->execute([$decision[1],$row['id']]);
+                    continue;
+                }
+                if ($decision[0]==='digest') $prefs->addDigest($row['partner_id'],$category,(string)$row['title'],(string)$row['target'],'notice:'.$row['id'],$now);
+                if ($decision[0]!=='send') {
+                    $this->db->prepare('UPDATE clinic_delivery_notice SET sent_at=?,next_at=? WHERE id=? AND sent_at IS NULL')->execute([$now,$now,$row['id']]);
+                    continue;
+                }
+            }
             try {
                 $dealer=$smtp->dealer($row['partner_id']);
                 $settings=$dealer->settings();
@@ -156,6 +173,29 @@ final class DeliveryNotice
             }
             $update->execute([$sent,$now+min(43200,180*2**min(8,(int)$row['attempts'])),$row['id']]);
         }
+        $prefs->sendDigests(fn(string $partner)=>$this->clinicRecipient($smtp,$partner,''),$origin,$now);
+    }
+
+    /**
+     * Bayi yöneticisine giden klinik e-postasının göndericisi ve alıcısı: [Notifications, e-posta, klinik adı].
+     * Bildirim adresi (ayarlar) yoksa bayi yöneticisinin, o da yoksa şube yöneticisinin doğrulanmış iletişim adresi.
+     */
+    public function clinicRecipient(Notifications $smtp,string $partner,string $branch): array
+    {
+        $dealer=$smtp->dealer($partner);
+        $settings=$dealer->settings();
+        $email=$settings['admin'];
+        if (!$email) {
+            $q=$this->db->prepare("SELECT c.email FROM clinic_contact c JOIN identity_membership m ON m.id=c.membership_id
+                JOIN identity_account a ON a.id=m.account_id AND a.blocked=0
+                WHERE m.partner_id=? AND m.status='active' AND (m.role='dealer' OR (m.role='branch' AND m.branch_id=?)) AND c.email<>''
+                ORDER BY (m.role='dealer') DESC,m.id LIMIT 1");
+            $q->execute([$partner,$branch]);
+            $email=(string)$q->fetchColumn();
+        }
+        $name=$this->db->prepare('SELECT name FROM partner_account WHERE id=?');
+        $name->execute([$partner]);
+        return [$settings['smtpEnabled']?$dealer:$smtp,$email,(string)$name->fetchColumn()];
     }
 
     public function owner(array $actor,object $state,?string $read): array

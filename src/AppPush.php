@@ -220,11 +220,23 @@ final class AppPush
                 $jwt = self::jwt(['alg' => 'ES256', 'kid' => $s['apnsKeyId']], ['iss' => $s['apnsTeamId'], 'iat' => intdiv($now, 1800) * 1800], $s['apnsKey'], 'ES256');
                 $aps = ['alert' => ['title' => $msg['title'], 'body' => $msg['body']], 'badge' => $msg['badge'], 'thread-id' => $msg['category'], 'category' => 'VZ_'.strtoupper($msg['category']),
                     'mutable-content' => 1] + ($sound === 'silent' ? [] : ['sound' => $sound === 'default' ? 'default' : $sound.'.wav']) + ($msg['critical'] ? ['interruption-level' => 'time-sensitive'] : []);
-                $host = $s['apnsSandbox'] ? 'https://api.sandbox.push.apple.com' : 'https://api.push.apple.com';
-                [$code, $res] = $this->http($host.'/3/device/'.rawurlencode($token), ['authorization: bearer '.$jwt, 'apns-topic: '.$s['apnsTopic'], 'apns-push-type: alert',
-                    'apns-priority: 10', 'apns-collapse-id: vz'.$msg['id'], 'apns-expiration: '.($now + 86400), 'content-type: application/json'],
-                    json_encode(['aps' => $aps, 'id' => $msg['id'], 'href' => $msg['href'], 'membership' => $msg['membership'], 'category' => $msg['category']], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), true);
-                if ($code === 200) return ['sent', ''];
+                // iOS: TestFlight/App Store kurulumu yayın (production), Xcode'dan kurulum geliştirme (sandbox) ortamında anahtar alır.
+                // Ayar bir ortamı gösterse de cihazın anahtarı diğerine aitse BadDeviceToken döner: diğer ortam bir kez denenir,
+                // tutarsa cihaz için kaydedilir (cihaz kalıcı olarak kapatılmaz). İkisi de reddederse anahtar gerçekten geçersizdir.
+                $deviceId = (string)($device['device_id'] ?? $device['id'] ?? '');
+                $env = $deviceId !== '' ? $this->apnsEnv($deviceId) : '';
+                $sandbox = $env !== '' ? $env === 'sandbox' : (bool)$s['apnsSandbox'];
+                $headers = ['authorization: bearer '.$jwt, 'apns-topic: '.$s['apnsTopic'], 'apns-push-type: alert',
+                    'apns-priority: 10', 'apns-collapse-id: vz'.$msg['id'], 'apns-expiration: '.($now + 86400), 'content-type: application/json'];
+                $payload = json_encode(['aps' => $aps, 'id' => $msg['id'], 'href' => $msg['href'], 'membership' => $msg['membership'], 'category' => $msg['category']], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                $host = fn(bool $sb) => $sb ? 'https://api.sandbox.push.apple.com' : 'https://api.push.apple.com';
+                [$code, $res] = $this->http($host($sandbox).'/3/device/'.rawurlencode($token), $headers, $payload, true);
+                if ($code === 400 && str_contains($res, 'BadDeviceToken')) {
+                    [$code2, $res2] = $this->http($host(!$sandbox).'/3/device/'.rawurlencode($token), $headers, $payload, true);
+                    if ($code2 === 200) { $this->rememberApnsEnv($deviceId, $sandbox ? 'production' : 'sandbox', $now); return ['sent', '']; }
+                    if (!str_contains($res2, 'BadDeviceToken') && $code2 !== 410) { $code = $code2; $res = $res2; }
+                }
+                if ($code === 200) { if ($env === '' && $deviceId !== '') $this->rememberApnsEnv($deviceId, $sandbox ? 'sandbox' : 'production', $now); return ['sent', '']; }
                 if ($code === 410 || str_contains($res, 'BadDeviceToken') || str_contains($res, 'Unregistered')) return ['invalid', 'Anahtar geçersiz'];
                 return [$code === 429 || $code >= 500 || $code === 0 ? 'retry' : 'failed', 'APNs '.$code.' '.mb_substr($res, 0, 160)];
             case 'webpush':
@@ -256,6 +268,23 @@ final class AppPush
      * Yeni bildirimleri cihazlara dağıtır ve bekleyen yeniden denemeleri gönderir.
      * @return array{sent:int,failed:int,invalid:int,skipped:int,retry:int}
      */
+    private function apnsEnv(string $device): string
+    {
+        try {
+            AppHub::ensureDeviceExtras($this->db);
+            return (string)$this->q('SELECT apns_env FROM app_device_meta WHERE device_id=?', [$device])->fetchColumn();
+        } catch (\PDOException) { return ''; }
+    }
+
+    private function rememberApnsEnv(string $device, string $env, int $now): void
+    {
+        if ($device === '') return;
+        try {
+            AppHub::ensureDeviceExtras($this->db);
+            $this->q('INSERT INTO app_device_meta(device_id,apns_env,updated_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE apns_env=VALUES(apns_env),updated_at=VALUES(updated_at)', [$device, $env, $now]);
+        } catch (\PDOException) {}
+    }
+
     public function work(int $now, int $limit = 300): array
     {
         $stat = ['sent' => 0, 'failed' => 0, 'invalid' => 0, 'skipped' => 0, 'retry' => 0, 'muted' => 0];
@@ -263,11 +292,15 @@ final class AppPush
         $templates = $hub->templates();
         // 1) Henüz dağıtılmamış bildirimler: her cihaz için gönderim satırı açılır.
         $new = $this->q('SELECT id,account_id,membership_id,category,created_at FROM app_notification WHERE pushed=0 AND created_at>? ORDER BY id LIMIT '.(int)$limit, [$now - 86400])->fetchAll();
+        try { AppHub::ensureDeviceExtras($this->db); } catch (\PDOException) {}
         foreach ($new as $n) {
+            // Cihaz, hesabın bu cihazda kullandığı herhangi bir üyeliğin bildirimini alır (personel, ek şube; cihaz o an hasta
+            // sahibi panelinde ya da boş üyelikle kaydedilmiş olsa bile). Yalnız hasta sahibi olarak kullanılan cihaza ekip bildirimi gitmez.
             $devices = $this->q("SELECT d.id,d.provider,d.muted,p.quiet FROM app_device d LEFT JOIN app_preference p ON p.account_id=d.account_id
                 WHERE d.account_id=? AND d.revoked_at IS NULL AND d.provider<>'desktop'
-                AND (?='' OR d.membership_id=? OR (d.membership_id<>'' AND NOT EXISTS (SELECT 1 FROM identity_membership dm WHERE dm.id=d.membership_id AND dm.role='customer')
-                    AND NOT EXISTS (SELECT 1 FROM identity_membership nm WHERE nm.id=? AND nm.role='customer')))", [$n['account_id'], $mid = (string)$n['membership_id'], $mid, $mid])->fetchAll();
+                AND (?='' OR d.membership_id=? OR EXISTS (SELECT 1 FROM app_device_membership dx WHERE dx.device_id=d.id AND dx.membership_id=?)
+                    OR (d.membership_id<>'' AND NOT EXISTS (SELECT 1 FROM identity_membership dm WHERE dm.id=d.membership_id AND dm.role='customer')
+                    AND NOT EXISTS (SELECT 1 FROM identity_membership nm WHERE nm.id=? AND nm.role='customer')))", [$n['account_id'], $mid = (string)$n['membership_id'], $mid, $mid, $mid])->fetchAll();
             foreach ($devices as $d) {
                 $muted = in_array($n['category'], json_decode((string)$d['muted'], true) ?: [], true) && !AppHub::CATEGORIES[$n['category']][1];
                 $quiet = !AppHub::CATEGORIES[$n['category']][1] && self::inQuiet(json_decode((string)$d['quiet'], true), $now);

@@ -141,7 +141,7 @@ export async function mountClinicSuite(root,page,{id,ref,branch,preview,scope}) 
         }
       }
       const contact=await opsFetch("/api/ops/contact");
-      heading("Bildirim e-postası","Destek yanıtı e-postalarını almak için adresinizi doğrulayın.");
+      heading("E-posta ayarları","Bildirim adresinizi doğrulayın; hangi e-postaların anında, günlük özet olarak veya hiç gelmeyeceğini seçin.");
       view.append(reauth(preview));
       if(contact.smtpEnabled===false)view.append(el("p","Doğrulama bağlantısı için merkez yönetiminde SMTP bağlantısını etkinleştirin.",{className:"suite-muted"}));
       if (contact.email) view.append(el("p","Doğrulanmış adres · "+contact.email));
@@ -150,6 +150,16 @@ export async function mountClinicSuite(root,page,{id,ref,branch,preview,scope}) 
         const result=await opsFetch("/api/ops/contact",input,scope);
         status.textContent=result.status==="accepted"?"Doğrulama bağlantısı e-postaya gönderildi.":"E-posta gönderilemedi. Sağlayıcı ayarını kontrol edin.";
       }));
+      // E-posta ayarları: hangi klinik e-postalarının anında / günlük özet / hiç gelmeyeceği (yalnız bayi yöneticisi).
+      const prefsTarget=el("section","",{className:"suite-mail-prefs"});
+      prefsTarget.style.marginTop="22px";
+      view.append(prefsTarget);
+      try {
+        const {mountMailPrefs}=await import("./mail-prefs-ui.js?v=1");
+        await mountMailPrefs(prefsTarget,opsFetch,scope);
+      } catch(error) {
+        prefsTarget.append(el("p",error.message,{className:"suite-muted"}));
+      }
     } else if (page==="kurum-sec") {
       // Birden çok klinikte hesabı olan: tüm klinikler listelenir; her klinikte o kliniğin verdiği yetkilerle çalışılır.
       const session=await api("session");
