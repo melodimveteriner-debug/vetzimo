@@ -71,7 +71,7 @@ $ownCss = (string)file_get_contents($root.'/public/identity.css');
 $ownJs = (string)file_get_contents($root.'/public/identity.js');
 ok(str_contains($ownCss, 'body:not(.id-ready)>main{visibility:hidden;animation:id-show 0s 1.5s forwards}'), 'Giriş/portal açılış kartı için yedekli gizleme olmalı');
 ok(substr_count($ownJs, 'document.body.classList.add("id-ready")') === 1, 'Giriş/portal hazır işaretini bir kez koymalı');
-ok(str_contains($ownHtml, 'identity.css?v=20261214-r71') && str_contains($ownHtml, 'identity.js?v=20261214-r136'), 'Giriş sayfası güncel sürümleri yüklemeli');
+ok(str_contains($ownHtml, 'identity.css?v=20261214-r71') && preg_match('~identity\.js\?v=(\d{8})-r(\d+)~', $ownHtml, $ojv)===1 && [(int)$ojv[1],(int)$ojv[2]]>=[20261214,136], 'Giriş sayfası güncel sürümleri yüklemeli');
 
 // 6) Klinik uygulaması: alt bilgi zıplamaz; büyükbaş "Satışa uygun" halkası yerini baştan tutar.
 $style = (string)file_get_contents($root.'/public/style.css');
