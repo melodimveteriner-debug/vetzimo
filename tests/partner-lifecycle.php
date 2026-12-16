@@ -53,6 +53,14 @@ $db->prepare("INSERT INTO clinic_subscription(partner_id,plan_id,plan_name,kind,
 $db->exec("DELETE FROM clinic_subscription WHERE partner_id='$A'");
 $db->prepare("INSERT INTO clinic_subscription(partner_id,plan_id,plan_name,kind,starts_on,ends_on) VALUES (?,?,?,?,?,?)")->execute([$A,'pro','Demo','trial',date('Y-m-d',strtotime('-3 days')),date('Y-m-d',strtotime('+11 days'))]);
 ok($life->renewal($A)['state']==='trial','Demo uyarısı yok');
+// Demo sürerken aynı bitiş tarihiyle ücretli paket atanırsa "Demo" şeridi kalkar (uzun süre: şerit yok); paket kaldırılınca geri gelir.
+$ins=$db->prepare("INSERT INTO clinic_subscription(partner_id,plan_id,plan_name,kind,starts_on,ends_on) VALUES (?,?,?,?,?,?)");
+$ins->execute([$A,'pet-buyukbas','Pet + Büyükbaş','assigned',date('Y-m-d',strtotime('-1 days')),date('Y-m-d',strtotime('+400 days'))]);
+$db->exec("UPDATE clinic_subscription SET ends_on='".date('Y-m-d',strtotime('+400 days'))."' WHERE partner_id='$A' AND kind='trial'");
+for($i=0;$i<3;$i++) ok($life->renewal($A)===null,'Atanmış ücretli paket demo görünüyor: '.json_encode($life->renewal($A)));
+$db->exec("DELETE FROM clinic_subscription WHERE partner_id='$A' AND kind='assigned'");
+$db->exec("UPDATE clinic_subscription SET ends_on='".date('Y-m-d',strtotime('+11 days'))."' WHERE partner_id='$A' AND kind='trial'");
+ok($life->renewal($A)['state']==='trial','Paket kaldırılınca demo uyarısı dönmedi');
 // ── süresi dolan: giriş hemen kapanır, veriler 30 gün saklanır, yenilenirse yeniden açılır, 30 gün sonra otomatik silinir
 $db->exec("UPDATE clinic_subscription SET starts_on='".date('Y-m-d',strtotime('-80 days'))."',ends_on='".date('Y-m-d',strtotime('-20 days'))."' WHERE partner_id='$A'");
 $r=$life->sweep($now);

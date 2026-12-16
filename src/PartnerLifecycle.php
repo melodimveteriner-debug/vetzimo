@@ -29,7 +29,7 @@ final class PartnerLifecycle
     /** Geçerli ve planlanmış dönemlerin bittiği son gün; hiç dönem yoksa null. */
     private function terms(string $partner): array
     {
-        $q = $this->db->prepare('SELECT plan_id,plan_name,kind,starts_on,ends_on FROM clinic_subscription WHERE partner_id=? ORDER BY ends_on DESC');
+        $q = $this->db->prepare('SELECT plan_id,plan_name,kind,starts_on,ends_on FROM clinic_subscription WHERE partner_id=? ORDER BY ends_on DESC,starts_on DESC,id DESC');
         $q->execute([$partner]);
         return $q->fetchAll(PDO::FETCH_ASSOC);
     }
@@ -61,7 +61,9 @@ final class PartnerLifecycle
         if ($live) {
             $end = max(array_column($live, 'ends_on'));
             $current = null;
-            foreach ($live as $t) if ($t['starts_on'] <= $day) { $current = $t; break; }
+            // Geçerli dönem, paket seçimiyle (Commerce::packageActor) aynı kurala göre: bugün geçerli olanlardan en son başlayan.
+            // Aynı bitiş tarihli eski deneme kaydı, sonradan atanan ücretli paketi "Demo" gibi göstermez.
+            foreach ($live as $t) if ($t['starts_on'] <= $day && (!$current || $t['starts_on'] > $current['starts_on'])) $current = $t;
             $current ??= $live[0];
             $days = (int)$today->diff(new \DateTimeImmutable($end, new \DateTimeZone('Europe/Istanbul')))->days;
             $trial = $current['kind'] === 'trial';

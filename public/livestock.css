@@ -153,16 +153,6 @@ a.lv-row:hover{background:var(--lv-soft)}
 .vz-seg{display:inline-flex;padding:3px;border-radius:999px;border:1px solid var(--line);background:var(--paper);gap:2px}
 .vz-seg button{border:0;background:none;padding:6px 12px;border-radius:999px;font:inherit;font-size:.82rem;font-weight:700;color:var(--muted);cursor:pointer;min-height:34px;white-space:nowrap}
 .vz-seg button[aria-pressed=true]{background:var(--accent);color:#fff}
-.vz-chooser{position:fixed;inset:0;z-index:2000;display:grid;place-items:center;padding:16px;background:rgba(10,16,24,.55)}
-.vz-chooser>div{width:min(640px,100%);background:var(--paper);color:var(--ink);border-radius:20px;padding:22px;display:grid;gap:14px;box-shadow:0 30px 80px rgba(0,0,0,.35)}
-.vz-chooser h2{margin:0;font-size:1.2rem}
-.vz-chooser .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
-.vz-chooser .opts button{display:grid;gap:6px;text-align:left;padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--paper);color:var(--ink);font:inherit;cursor:pointer}
-.vz-chooser .opts button:hover,.vz-chooser .opts button:focus-visible{border-color:var(--accent);outline:2px solid color-mix(in srgb,var(--accent) 35%,transparent)}
-.vz-chooser .opts b{font-size:1.05rem}
-.vz-chooser .opts span{color:var(--muted);font-size:.85rem}
-.vz-chooser .opts i{font-style:normal;line-height:0}
-.vz-chooser .opts i img{width:64px;height:64px;object-fit:contain}
 @media (max-width:640px){
   .lv-grid{grid-template-columns:1fr}
   .lv-row{grid-template-columns:1fr auto}

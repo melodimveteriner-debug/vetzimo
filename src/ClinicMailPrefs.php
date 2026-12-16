@@ -15,6 +15,8 @@ use RuntimeException;
  *   saat sınırına takılmaz, her zaman anında gider.
  * - Varsayılan: her tür "Anında" ve saat sınırı yok — ayarı hiç açmayan bayide davranış öncekiyle aynıdır.
  * - Uygulama (telefon) bildirimleri bu ayardan etkilenmez; yalnız e-posta kanalını yönetir.
+ * - Günlük patron raporu (BossMail): o günün Patron Ekranı verisi şube şube, belirlenen saatte (varsayılan 20:00) tek
+ *   e-posta. Aç/kapa ve saat burada tutulur; zamanlanmış görev sorgusu için boss_on/boss_at sütunlarına da yazılır.
  */
 final class ClinicMailPrefs
 {
@@ -43,6 +45,7 @@ final class ClinicMailPrefs
     ];
     public const MODES = ['instant', 'digest', 'off'];
     private const DEFAULT_DIGEST = '08:30';
+    public const DEFAULT_BOSS = '20:00';
 
     private static bool $ready = false;
     private array $cache = [];
@@ -56,8 +59,19 @@ final class ClinicMailPrefs
             partner_id VARCHAR(80) NOT NULL PRIMARY KEY,
             prefs TEXT NOT NULL,
             last_digest CHAR(10) NOT NULL DEFAULT '',
-            updated_at INT UNSIGNED NOT NULL DEFAULT 0
+            updated_at INT UNSIGNED NOT NULL DEFAULT 0,
+            boss_on TINYINT(1) NOT NULL DEFAULT 1,
+            boss_at CHAR(5) NOT NULL DEFAULT '20:00',
+            last_boss VARCHAR(16) NOT NULL DEFAULT ''
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin");
+        // Önceki sürümde oluşturulmuş tabloya patron raporu sütunları eklenir (bir kez; varsa dokunulmaz).
+        $has = $this->db->query("SHOW COLUMNS FROM clinic_mail_pref LIKE 'last_boss'")->fetch();
+        if (!$has) {
+            try {
+                $this->db->exec("ALTER TABLE clinic_mail_pref ADD COLUMN boss_on TINYINT(1) NOT NULL DEFAULT 1, ADD COLUMN boss_at CHAR(5) NOT NULL DEFAULT '20:00',
+                    ADD COLUMN last_boss VARCHAR(16) NOT NULL DEFAULT ''");
+            } catch (\PDOException $e) { if ((int)($e->errorInfo[1] ?? 0) !== 1060) throw $e; } // aynı anda başka süreç ekledi
+        }
         $this->db->exec("CREATE TABLE IF NOT EXISTS clinic_mail_digest (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
             partner_id VARCHAR(80) NOT NULL,
@@ -76,7 +90,7 @@ final class ClinicMailPrefs
     public static function defaults(): array
     {
         return ['cats' => array_fill_keys(array_keys(self::CATEGORIES), 'instant'), 'digestAt' => self::DEFAULT_DIGEST,
-            'window' => ['on' => false, 'from' => '08:00', 'to' => '20:00']];
+            'window' => ['on' => false, 'from' => '08:00', 'to' => '20:00'], 'boss' => ['on' => true, 'at' => self::DEFAULT_BOSS]];
     }
 
     public function load(string $partner): array
@@ -112,6 +126,11 @@ final class ClinicMailPrefs
         if ($strict && !empty($w['on']) && (self::time($w['from'] ?? null, '') === '' || self::time($w['to'] ?? null, '') === '' || $w['from'] === $w['to']))
             throw new RuntimeException('Gönderim saatleri geçersiz.', 422);
         $base['window'] = ['on' => !empty($w['on']), 'from' => self::time($w['from'] ?? null, $base['window']['from']), 'to' => self::time($w['to'] ?? null, $base['window']['to'])];
+        if (isset($in['boss'])) {
+            $b = (array)$in['boss'];
+            if ($strict && isset($b['at']) && self::time($b['at'], '') === '') throw new RuntimeException('Patron raporu saati geçersiz.', 422);
+            $base['boss'] = ['on' => array_key_exists('on', $b) ? !empty($b['on']) : $base['boss']['on'], 'at' => self::time($b['at'] ?? null, $base['boss']['at'])];
+        }
         return $base;
     }
 
@@ -119,8 +138,9 @@ final class ClinicMailPrefs
     {
         $prefs = self::normalize(json_decode(json_encode($body, JSON_THROW_ON_ERROR), true) ?: [], self::defaults(), true);
         $this->ensure();
-        $this->db->prepare('INSERT INTO clinic_mail_pref(partner_id,prefs,updated_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE prefs=VALUES(prefs),updated_at=VALUES(updated_at)')
-            ->execute([$partner, json_encode($prefs, JSON_THROW_ON_ERROR), $now]);
+        $this->db->prepare('INSERT INTO clinic_mail_pref(partner_id,prefs,updated_at,boss_on,boss_at) VALUES (?,?,?,?,?)
+            ON DUPLICATE KEY UPDATE prefs=VALUES(prefs),updated_at=VALUES(updated_at),boss_on=VALUES(boss_on),boss_at=VALUES(boss_at)')
+            ->execute([$partner, json_encode($prefs, JSON_THROW_ON_ERROR), $now, $prefs['boss']['on'] ? 1 : 0, $prefs['boss']['at']]);
         unset($this->cache[$partner]);
         return $this->view($partner);
     }
@@ -137,7 +157,7 @@ final class ClinicMailPrefs
         $cats = [];
         foreach (self::CATEGORIES as $k => [$label, $text, $digest]) $cats[] = ['key' => $k, 'label' => $label, 'text' => $text, 'digest' => $digest, 'mode' => $prefs['cats'][$k]];
         return ['categories' => $cats, 'important' => array_map(static fn($r) => ['label' => $r[0], 'text' => $r[1]], self::IMPORTANT),
-            'digestAt' => $prefs['digestAt'], 'window' => $prefs['window'], 'pendingDigest' => $pending];
+            'digestAt' => $prefs['digestAt'], 'window' => $prefs['window'], 'pendingDigest' => $pending, 'boss' => $prefs['boss']];
     }
 
     /** Klinik bildirim kaydının e-posta türü; 'important' kapatılamaz. */
@@ -237,7 +257,8 @@ final class ClinicMailPrefs
             $rows = $rows->fetchAll(PDO::FETCH_ASSOC);
             if (!$rows) continue;
             // Aynı anda çalışan iki zamanlanmış görev aynı özeti iki kez göndermesin: günü önce atomik olarak sahiplen.
-            $this->db->prepare('INSERT IGNORE INTO clinic_mail_pref(partner_id,prefs,updated_at) VALUES (?,?,?)')->execute([$partner, json_encode($prefs), $now]);
+            $this->db->prepare('INSERT IGNORE INTO clinic_mail_pref(partner_id,prefs,updated_at,boss_on,boss_at) VALUES (?,?,?,?,?)')
+                ->execute([$partner, json_encode($prefs), $now, $prefs['boss']['on'] ? 1 : 0, $prefs['boss']['at']]);
             $claim = $this->db->prepare('UPDATE clinic_mail_pref SET last_digest=? WHERE partner_id=? AND last_digest<>?');
             $claim->execute([$today, $partner, $today]);
             if ($claim->rowCount() !== 1) continue;

@@ -100,6 +100,28 @@ final class StaffMail
         return $count;
     }
 
+    /**
+     * Ada göre kişisel uygulama bildirimi (telefon + zil): randevu kime atandıysa yalnız o kişinin üyeliğine.
+     * E-posta adresi olmasa da gider; politika (Uygulama Yönetimi) ve kişisel sessize alma AppHub::notify'da uygulanır.
+     */
+    public function pushForName(string $partner, string $name, string $category, string $title, string $body, string $href, string $key, int $now, string $branch = ''): int
+    {
+        $name = trim($name);
+        if ($name === '' || $name === '@team' || !class_exists(AppHub::class)) return 0;
+        $q = $this->db->prepare("SELECT m.id,m.account_id,m.role,m.branch_id FROM identity_membership m JOIN identity_account a ON a.id=m.account_id AND a.blocked=0
+            WHERE m.partner_id=? AND m.status='active' AND m.role IN ('dealer','branch','staff') AND m.name=?");
+        $q->execute([$partner, $name]);
+        $hub = new AppHub($this->db);
+        $count = 0;
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            // Bayi yöneticisi ve o şubenin yöneticisi şubedeki tüm randevuları zaten genel bildirimle alır: aynı randevu iki kez çalmaz.
+            if ($r['role'] === 'dealer' || ($r['role'] === 'branch' && ($branch === '' || $r['branch_id'] === $branch))) continue;
+            try { $count += (int)$hub->notify((string)$r['account_id'], (string)$r['id'], (string)$r['role'], $category, $title, $body, $href, $key, $now); }
+            catch (\PDOException $e) { if ($e->getCode() !== '42S02') throw $e; } // bildirim tablosu henüz yok (uygulama hiç kurulmamış)
+        }
+        return $count;
+    }
+
     /** Yanıt istemciye gönderildikten sonra kuyruğu boşalt (kullanıcı beklemez). */
     public function flushAfterResponse(?string $encryptionKey = null): void
     {
@@ -184,6 +206,10 @@ final class StaffMail
                 ."\nTakvimi açın: {$origin}/clinic#appointments\n\n{$clinicName}\nBu e-posta VetZimo kişisel bildirimidir.";
             $queued += $this->queueForName($partner, $who, "{$clinicName} · ".($prior ? 'Randevu güncellendi' : 'Yeni randevu').": {$when}", $body,
                 'appt:'.($a->id ?? '').':'.$who.':'.($a->date ?? '').' '.($a->time ?? ''), $now);
+            // Aynı anda telefona/zile: yalnız randevunun atandığı kişiye (diğer personele başkasının randevusu gitmez).
+            $this->pushForName($partner, $who, 'appointments', ($prior ? 'Randevunuz güncellendi' : 'Size yeni randevu').': '.$when,
+                $what.($pet ? ' · '.($pet->name ?? '') : ''), '/clinic#record/appointments/'.rawurlencode((string)($a->id ?? '')),
+                'appt-own:'.($a->id ?? '').':'.$who.':'.($a->date ?? '').' '.($a->time ?? ''), $now, (string)($a->branch ?? ''));
         }
     }
 }

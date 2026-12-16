@@ -155,7 +155,7 @@ export async function mountClinicSuite(root,page,{id,ref,branch,preview,scope}) 
       prefsTarget.style.marginTop="22px";
       view.append(prefsTarget);
       try {
-        const {mountMailPrefs}=await import("./mail-prefs-ui.js?v=1");
+        const {mountMailPrefs}=await import("./mail-prefs-ui.js?v=2");
         await mountMailPrefs(prefsTarget,opsFetch,scope);
       } catch(error) {
         prefsTarget.append(el("p",error.message,{className:"suite-muted"}));

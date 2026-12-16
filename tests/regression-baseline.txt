@@ -4,6 +4,7 @@ app-hub
 app-usage
 asset-versions
 boss-board
+boss-mail
 branch-shared-split
 bridge
 bulk-price
@@ -31,6 +32,7 @@ core
 daily-note
 dealer-agreement
 dealer-agreement-renewal
+dealer-agreement-scale
 debt-message
 demo-lifecycle
 demo-link
@@ -77,6 +79,7 @@ merge
 multi-clinic
 new-dealer-sms
 no-collisions
+notify-roles
 open-api
 owner-duplicates
 package-features
@@ -99,6 +102,7 @@ pregnancy-db
 reminder-scan
 reminder-templates
 roles
+route-classes
 saas-payment
 sale-correction
 sale-discounts

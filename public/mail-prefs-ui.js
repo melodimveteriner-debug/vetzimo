@@ -63,7 +63,8 @@ export async function mountMailPrefs(target, opsFetch, scope) {
     page.append(el("p", error.message, {className: "suite-status"}));
     return;
   }
-  const state = {cats: Object.fromEntries(data.categories.map(c => [c.key, c.mode])), digestAt: data.digestAt, window: {...data.window}};
+  const state = {cats: Object.fromEntries(data.categories.map(c => [c.key, c.mode])), digestAt: data.digestAt, window: {...data.window},
+    boss: {...(data.boss || {on: true, at: "20:00"})}};
   let saved = JSON.stringify(state);
   let justSaved = false;
   const byKey = Object.fromEntries(data.categories.map(c => [c.key, c]));
@@ -135,6 +136,25 @@ export async function mountMailPrefs(target, opsFetch, scope) {
   const windowNote = el("p", "", {className: "mp-note"});
   timing.append(timeRow, windowNote);
 
+  // Günlük patron raporu: o günün Patron Ekranı verisi şube şube, seçilen saatte tek e-posta.
+  const boss = el("div", "", {className: "mp-card"});
+  boss.append(el("h2", "Günlük patron raporu"),
+    el("p", "Her gün seçtiğiniz saatte o günün Patron Ekranı özeti e-postayla gelir: ciro ve tahsilat, ödeme yöntemleri, randevular, kasalar, ekip, sıramatik, aşı paketleri ve uyarılar. Önce tüm klinik toplamı, ardından her şube ayrı ayrı yazılır."));
+  const bossRow = el("div", "", {className: "mp-time"});
+  const bossSw = el("label", "", {className: "mp-switch"});
+  const bossOn = el("input", "", {type: "checkbox", name: "bossOn"});
+  bossOn.addEventListener("change", () => { state.boss.on = bossOn.checked; render(); });
+  bossSw.append(bossOn, el("i"), el("span", "Günlük patron raporunu gönder"));
+  const bossLabel = el("label", "Gönderim saati");
+  const bossSel = el("select", "", {name: "bossAt"});
+  bossSel.append(...HOURS.map(h => el("option", h, {value: h})));
+  if (!HOURS.includes(state.boss.at)) bossSel.prepend(el("option", state.boss.at, {value: state.boss.at}));
+  bossSel.addEventListener("change", () => { state.boss.at = bossSel.value; render(); });
+  bossLabel.append(bossSel);
+  bossRow.append(bossSw, bossLabel);
+  const bossNote = el("p", "", {className: "mp-note"});
+  boss.append(bossRow, bossNote);
+
   // Önemliler (kilitli)
   const important = el("div", "", {className: "mp-card"});
   important.append(el("h2", "Önemli e-postalar"), el("p", "Bunlar kapatılamaz, saat sınırına takılmaz ve her zaman anında gelir."));
@@ -167,6 +187,8 @@ export async function mountMailPrefs(target, opsFetch, scope) {
       data.pendingDigest = result.pendingDigest;
       state.cats = Object.fromEntries(result.categories.map(c => [c.key, c.mode]));
       state.digestAt = result.digestAt; state.window = {...result.window};
+      if (result.boss) state.boss = {...result.boss};
+      if ("bossAvailable" in result) data.bossAvailable = result.bossAvailable;
       saved = JSON.stringify(state);
       justSaved = true;
       render();
@@ -177,7 +199,7 @@ export async function mountMailPrefs(target, opsFetch, scope) {
     }
   });
 
-  page.append(summary, ...cards, timing, important, bar);
+  page.append(summary, ...cards, timing, boss, important, bar);
 
   function render() {
     for (const c of data.categories) {
@@ -187,6 +209,12 @@ export async function mountMailPrefs(target, opsFetch, scope) {
     swInput.checked = !!state.window.on;
     from.value = state.window.from; to.value = state.window.to;
     from.disabled = to.disabled = !state.window.on;
+    bossOn.checked = !!state.boss.on;
+    bossSel.value = state.boss.at;
+    bossSel.disabled = !state.boss.on;
+    if (data.bossAvailable === false) bossNote.replaceChildren(el("span", "Patron Ekranı paketinizde kapalı olduğu için rapor gönderilmez."));
+    else if (state.boss.on) bossNote.replaceChildren(el("span", "Rapor her gün şu saatte bayi yöneticisinin bildirim e-posta adresine gönderilir:"), el("b", " " + state.boss.at));
+    else bossNote.replaceChildren(el("span", "Günlük patron raporu kapalı."));
     const count = mode => Object.values(state.cats).filter(m => m === mode).length;
     const digestOn = count("digest") > 0;
     digestSel.disabled = !digestOn;

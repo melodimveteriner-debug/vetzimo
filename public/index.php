@@ -1142,10 +1142,12 @@ try {
         $actor=$workspaces->actor($_COOKIE,$now);
         if ($actor['role']!=='dealer') throw new RuntimeException('Bayi yöneticisi yetkisi gerekli.',403);
         $prefs=new VetNet\Cpanel\ClinicMailPrefs($db);
-        if ($method==='GET') reply($prefs->view($actor['partner_id']));
+        // Günlük patron raporu satırı yalnız Patron Ekranı paketinde açık bayide etkin gösterilir.
+        $bossOk=['bossAvailable'=>VetNet\Cpanel\ClinicAccess::feature((new VetNet\Cpanel\Commerce($db))->packageActor($actor),'bossBoard')];
+        if ($method==='GET') reply($prefs->view($actor['partner_id'])+$bossOk);
         if ($method==='POST') {
             if (!hash_equals($actor['membership_id'],$_SERVER['HTTP_X_VETNET_SCOPE'] ?? '')) throw new RuntimeException('Çalışma alanı oturumu değişti.',409);
-            reply($prefs->save($actor['partner_id'],input(8192),$now));
+            reply($prefs->save($actor['partner_id'],input(8192),$now)+$bossOk);
         }
         throw new RuntimeException('İşlem yöntemi desteklenmiyor.',405);
     }

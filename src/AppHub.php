@@ -557,6 +557,8 @@ final class AppHub
                 $digest = self::DIGEST[$n['title']] ?? null;
                 if ($digest && (int)$n['next_at'] < $now - 6 * 3600) continue;
                 foreach ($this->clinicMembers($n['partner_id'], $n['branch_id'], $module, $cache) as $m) {
+                    // Personel şubenin tüm randevularını almaz: kendisine atanan randevu bildirimi StaffMail::pushForName ile gelir.
+                    if ($category === 'appointments' && $m['role'] === 'staff') continue;
                     $href = str_starts_with($n['target'], '/clinic') || str_starts_with($n['target'], '/evde-hizmet') ? $n['target'] : '/clinic';
                     if ($digest) { $groups[$m['id'].'|'.$n['title']][] = [$m, $category, $href, $key, $n['partner_id']]; continue; }
                     $added += (int)$this->notify($m['account_id'], $m['id'], $m['role'], $category, $n['title'], $clinicName[$n['partner_id']], $href, $key, $now, $policies);
