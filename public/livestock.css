@@ -741,5 +741,5 @@ i.inc,.cf-col i.inc{background:var(--lv-ok)}i.exp,.cf-col i.exp{background:var(-
 .hz-groups.cf-g6{grid-template-columns:repeat(3,minmax(0,1fr))}
 .hz-groups.cf-g6 .hz-grp .hz-menu{left:0;right:auto}
 .hz-groups.cf-g6 .hz-grp:nth-child(3n) .hz-menu{left:auto;right:0}
-@media (max-width:1100px){.hz-groups.cf-g6 .hz-grp .hz-menu{left:0;right:0}}
+@media (max-width:1100px){.hz-groups.cf-g6 .hz-grp .hz-menu,.hz-groups.cf-g6 .hz-grp:nth-child(3n) .hz-menu{left:0;right:0}}
 @media (max-width:560px){.hz-groups.cf-g6{grid-template-columns:1fr 1fr}.hz-groups.cf-g6 .hz-grp:last-child{grid-column:auto}}
