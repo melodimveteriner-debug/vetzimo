@@ -141,7 +141,7 @@ $js=(string)file_get_contents($root.'/public/livestock-forms.js'); $css=(string)
 $lvjs=(string)file_get_contents($root.'/public/livestock.js'); $app=(string)file_get_contents($root.'/public/app.js');
 ok(!preg_match('/Object\.assign\([^;]*dataset\s*:/',$js),'Object.assign ile dataset atanamaz (tarayıcıda salt okunur): sekme açılmaz');
 ok(str_contains($lvjs,'["formlar", "Formlar ve çıktılar"]') && str_contains($lvjs,'formlar: formsView') && str_contains($lvjs,'import("./livestock-forms.js?v=1")'),'Formlar sekmesi büyükbaş modülüne bağlı değil');
-ok(str_contains($app,'import("./livestock.js?v=20")'),'app.js büyükbaş sürüm eki güncellenmedi');
+ok(str_contains($app,'import("./livestock.js?v=21")'),'app.js büyükbaş sürüm eki güncellenmedi');
 foreach ($ALL as $f) ok(substr_count($js,'"'.$f.'"')+substr_count($js,"'".$f."'")+substr_count($js,$f.':')>=2,"Ön yüzde form tanımı / çizimi eksik: $f");
 ok(str_contains($js,'window.print') && str_contains($js,'@page') && str_contains($js,'text/csv'),'Yazdırma / PDF / CSV eksik');
 ok(str_contains($css,'@media print') && str_contains($css,'lvf-print'),'Yazdırma stili eksik');

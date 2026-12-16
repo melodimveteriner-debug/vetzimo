@@ -906,15 +906,61 @@ async function sor(h) {
 function pastureSvg(h, ps, sel) {
   const all = ps.flatMap(p => p.points || []);
   if (!all.length) return "";
-  const lat0 = all.reduce((a, p) => a + p[0], 0) / all.length, k = Math.cos(lat0 * Math.PI / 180);
-  const xs = all.map(p => p[1] * k), ys = all.map(p => -p[0]);
-  const minX = Math.min(...xs), minY = Math.min(...ys), w = Math.max(1e-6, Math.max(...xs) - minX), hh = Math.max(1e-6, Math.max(...ys) - minY), sc = 560 / Math.max(w, hh);
-  const P = p => `${(20 + (p[1] * k - minX) * sc).toFixed(1)},${(20 + (-p[0] - minY) * sc).toFixed(1)}`;
-  return `<figure class="cf-map-svg"><svg viewBox="0 0 ${(40 + w * sc).toFixed(0)} ${(40 + hh * sc).toFixed(0)}" role="img" aria-label="${h.T("Mera haritası")}">${ps.filter(p => (p.points || []).length >= 3).map(p => {
-    const c = p.points.reduce((a, q) => [a[0] + q[0] / p.points.length, a[1] + q[1] / p.points.length], [0, 0]);
-    const [cx, cy] = P(c).split(",");
-    return `<g class="cf-pa ${p.active ? (p.active.over ? "over" : "busy") : p.ready ? "ready" : "rest"} ${p.id === sel ? "sel" : ""}" data-pa="${esc0(p.id)}"><polygon points="${p.points.map(P).join(" ")}"/><text x="${cx}" y="${cy}" text-anchor="middle">${esc0(p.name)}</text><text x="${cx}" y="${+cy + 16}" text-anchor="middle" class="sub">${fmt(p.area_ha, 1)} ha</text></g>`;
-  }).join("")}</svg><figcaption><span><i class="ready"></i>${h.T("Hazır")}</span><span><i class="busy"></i>${h.T("Otlatılıyor")}</span><span><i class="over"></i>${h.T("Süre aşıldı")}</span><span><i class="rest"></i>${h.T("Dinlenmede")}</span></figcaption></figure>`;
+  // Yerel düzlem (metre): tek nokta veya çok küçük alan da okunur boyutta çizilir (en az ~300 m çerçeve).
+  const lat0 = all.reduce((a, p) => a + p[0], 0) / all.length, k = Math.cos(lat0 * Math.PI / 180), M = 111320;
+  const xy = p => [p[1] * k * M, -p[0] * M];
+  const xs = all.map(p => xy(p)[0]), ys = all.map(p => xy(p)[1]);
+  let minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const span = Math.max(300, (maxX - minX) * 1.15, (maxY - minY) * 1.15), cx0 = (minX + maxX) / 2, cy0 = (minY + maxY) / 2;
+  const sc = 520 / span, W = 600, H = Math.max(260, Math.min(600, 40 + Math.max(maxY - minY, span * .45) * sc));
+  const P = p => { const [x, y] = xy(p); return [(W / 2 + (x - cx0) * sc).toFixed(1), (H / 2 + (y - cy0) * sc).toFixed(1)]; };
+  const cls = p => `cf-pa ${p.active ? (p.active.over ? "over" : "busy") : p.ready ? "ready" : "rest"} ${p.id === sel ? "sel" : ""}`;
+  const label = (x, y, p) => { x = Math.min(W - 70, Math.max(70, +x)).toFixed(1); y = Math.min(H - 40, Math.max(18, +y)).toFixed(1); return `<text x="${x}" y="${y}" text-anchor="middle">${esc0(p.name)}</text><text x="${x}" y="${+y + 16}" text-anchor="middle" class="sub">${fmt(p.area_ha, 1)} ha</text>`; };
+  const shapes = ps.filter(p => (p.points || []).length).map(p => {
+    const pts = p.points;
+    if (pts.length >= 3) {
+      const c = pts.reduce((a, q) => [a[0] + q[0] / pts.length, a[1] + q[1] / pts.length], [0, 0]); const [x, y] = P(c);
+      return `<g class="${cls(p)}" data-pa="${esc0(p.id)}" tabindex="0"><polygon points="${pts.map(q => P(q).join(",")).join(" ")}"/>${pts.map(q => { const [qx, qy] = P(q); return `<circle class="v" cx="${qx}" cy="${qy}" r="3"/>`; }).join("")}${label(x, y, p)}</g>`;
+    }
+    if (pts.length === 2) { const [x1, y1] = P(pts[0]), [x2, y2] = P(pts[1]);
+      return `<g class="${cls(p)} part" data-pa="${esc0(p.id)}" tabindex="0"><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/><circle cx="${x1}" cy="${y1}" r="6"/><circle cx="${x2}" cy="${y2}" r="6"/>${label((+x1 + +x2) / 2, Math.min(+y1, +y2) - 22, p)}</g>`; }
+    const [x, y] = P(pts[0]), hr = Math.min(120, Math.max(18, Math.sqrt(Math.max(0, +p.area_ha || 0) * 1e4 / Math.PI) * sc));
+    return `<g class="${cls(p)} part" data-pa="${esc0(p.id)}" tabindex="0"><circle class="halo" cx="${x}" cy="${y}" r="${hr.toFixed(1)}"/><path class="pin" d="M${x} ${y}c-9-12-14-19-14-26a14 14 0 1 1 28 0c0 7-5 14-14 26z"/><circle class="dot" cx="${x}" cy="${+y - 26}" r="5"/>${label(x, +y + hr + 16, p)}</g>`;
+  }).join("");
+  // Ölçek çubuğu: 50/100/200/500/1000/2000 m arasından genişliği ~120 px olan
+  const sm = [50, 100, 200, 500, 1000, 2000, 5000].find(m => m * sc >= 90) || 5000, sw = sm * sc;
+  const bar = `<g class="cf-scale"><line x1="20" y1="${H - 18}" x2="${(20 + sw).toFixed(1)}" y2="${H - 18}"/><line x1="20" y1="${H - 23}" x2="20" y2="${H - 13}"/><line x1="${(20 + sw).toFixed(1)}" y1="${H - 23}" x2="${(20 + sw).toFixed(1)}" y2="${H - 13}"/><text x="${(20 + sw / 2).toFixed(1)}" y="${H - 26}" text-anchor="middle">${sm >= 1000 ? sm / 1000 + " km" : sm + " m"}</text></g><g class="cf-north"><path d="M${W - 26} ${H - 14}l8-24 8 24-8-6z"/><text x="${W - 18}" y="${H - 42}" text-anchor="middle">K</text></g>`;
+  const part = ps.filter(p => (p.points || []).length && p.points.length < 3);
+  const note = part.length ? `<p class="cf-map-note">ℹ️ ${part.map(p => `<b>${esc0(p.name)}</b> (${p.points.length} ${h.T("nokta")})`).join(", ")}: ${h.T("Sınırın haritada alan olarak çizilmesi için en az 3 köşe noktası gerekir. Şimdilik konum işareti ve girdiğiniz hektar gösteriliyor. Düzenle › 'Sınırı yürüyerek kaydet' ile tarlanın çevresini dolaşın ya da her köşede 'Konumumu ekle'ye dokunun.")}</p>` : "";
+  return `<figure class="cf-map-svg"><svg viewBox="0 0 ${W} ${H.toFixed(0)}" role="img" aria-label="${h.T("Mera haritası")}"><defs><pattern id="cfGrid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none"/></pattern></defs><rect class="cf-grid" width="${W}" height="${H.toFixed(0)}" fill="url(#cfGrid)"/>${shapes}${bar}</svg>${note}<figcaption><span><i class="ready"></i>${h.T("Hazır")}</span><span><i class="busy"></i>${h.T("Otlatılıyor")}</span><span><i class="over"></i>${h.T("Süre aşıldı")}</span><span><i class="rest"></i>${h.T("Dinlenmede")}</span></figcaption></figure>`;
+}
+const mapLink = p => { const pts = p.points || []; if (!pts.length) return ""; const c = pts.reduce((a, q) => [a[0] + q[0] / pts.length, a[1] + q[1] / pts.length], [0, 0]); return `https://www.google.com/maps/search/?api=1&query=${c[0].toFixed(6)},${c[1].toFixed(6)}`; };
+// Konum araçları: tek nokta ekleme ve sınırı yürüyerek kaydetme (her ~10 m'de bir nokta, zayıf GPS okumaları atlanır).
+function geoTools(f, T, toast) {
+  const t = f.querySelector("[name=points]"), st = f.querySelector("[data-geo-st]"), walkB = f.querySelector("[data-walk]");
+  if (!t || !st) return;
+  const pts = () => t.value.split(/\n+/).map(l => l.split(/[,;\s]+/).map(Number).filter(Number.isFinite)).filter(x => x.length === 2);
+  const dist = (a, b) => { const R = 6371000, r = Math.PI / 180, dl = (b[0] - a[0]) * r, dg = (b[1] - a[1]) * r; const x = Math.sin(dl / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dg / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
+  const info = (extra = "") => { const n = pts().length; st.textContent = `${n} ${T("nokta")}${n && n < 3 ? " · " + T("alan için en az 3 nokta gerekir") : n >= 3 ? " · " + T("alan otomatik hesaplanacak") : ""}${extra ? " · " + extra : ""}`; };
+  const push = (pos, force) => { const q = [+pos.coords.latitude.toFixed(6), +pos.coords.longitude.toFixed(6)], all = pts(), last = all[all.length - 1];
+    if (!force && last && dist(last, q) < 10) return false;
+    if (all.length >= 200) { stop(); toast(T("En çok 200 köşe noktası."), true); return false; }
+    t.value += (t.value && !t.value.endsWith("\n") ? "\n" : "") + q[0] + ", " + q[1]; t.dispatchEvent(new Event("input", {bubbles: true})); return true; };
+  const acc = pos => "±" + Math.round(pos.coords.accuracy || 0) + " m";
+  const fail = e => toast(e?.code === 1 ? T("Konum izni verilmedi. Tarayıcı ayarlarından bu siteye konum izni verin.") : T("Konum alınamadı. Açık alanda tekrar deneyin."), true);
+  f.querySelector("[data-geo]")?.addEventListener("click", e => { const b = e.currentTarget; b.disabled = true; st.textContent = T("Konum alınıyor…");
+    navigator.geolocation.getCurrentPosition(pos => { b.disabled = false; push(pos, true); info(acc(pos)); if ((pos.coords.accuracy || 0) > 30) toast(T("Konum hassasiyeti düşük") + " (" + acc(pos) + "). " + T("Açık alanda birkaç saniye bekleyip tekrar deneyin."), true); },
+      e2 => { b.disabled = false; info(); fail(e2); }, {enableHighAccuracy: true, timeout: 20000, maximumAge: 0}); });
+  let watch = null, timer = null;
+  const stop = () => { if (watch != null) navigator.geolocation.clearWatch(watch); watch = null; clearInterval(timer); if (walkB) { walkB.classList.remove("on"); walkB.textContent = "🚶 " + T("Sınırı yürüyerek kaydet"); } info(); };
+  walkB?.addEventListener("click", () => {
+    if (watch != null) { stop(); toast(T("Sınır kaydı durduruldu.")); return; }
+    walkB.classList.add("on"); walkB.textContent = "⏹ " + T("Kaydı durdur"); st.textContent = T("Konum bekleniyor… Tarlanın çevresinde yürüyün.");
+    watch = navigator.geolocation.watchPosition(pos => { if ((pos.coords.accuracy || 99) > 25) { info(T("zayıf GPS") + " " + acc(pos)); return; } push(pos, !pts().length); info(acc(pos)); }, e => { if (e?.code === 1) { stop(); fail(e); } else info(T("GPS sinyali bekleniyor…")); }, {enableHighAccuracy: true, maximumAge: 0, timeout: 30000});
+    timer = setInterval(() => { if (!t.isConnected || !f.closest("dialog")?.open) stop(); }, 1000);
+  });
+  t.addEventListener("input", () => info());
+  info();
 }
 async function mera(h) {
   const {T, esc, box, get, post, ask, toast, farm, canWrite} = h;
@@ -925,17 +971,17 @@ async function mera(h) {
     ${pastureSvg(h, d.pastures, ss("vz-cf-pa"))}
     <div class="lv-card"><header><h2>${T("Meralar")}</h2></header>${table(h, [["Mera", p => `<b>${esc(p.name)}</b>${p.grass ? `<small class="lv-muted">${esc(p.grass)}</small>` : ""}`], ["Alan", p => fmt(p.area_ha, 2) + " ha"], ["Kapasite", p => +p.capacity ? fmt(p.capacity) + " " + T("baş·gün/ha") : "—"], ["Dinlenme", p => p.rest_days + " " + T("gün")],
       ["Durum", p => h.chip(...st(p)) + (p.active ? `<small class="lv-muted">${esc(p.active.grp || T("Tüm hayvanlar"))} · ${p.active.head} ${T("baş")} · ${p.active.days}${p.active.maxDays != null ? "/" + p.active.maxDays : ""} ${T("gün")}${p.active.planned_end ? " · " + T("plan") + " " + esc(h.fmtD(p.active.planned_end)) : ""}</small>` : p.rested != null ? `<small class="lv-muted">${p.rested} ${T("gündür boş")}</small>` : "")],
-      ["", p => canWrite ? `<div class="lv-actions">${p.active ? `<button type="button" class="button" data-end="${esc(p.active.id)}">${T("Otlatmayı bitir")}</button>` : `<button type="button" class="button primary" data-start="${esc(p.id)}">${T("Otlatma başlat")}</button>`}<button type="button" class="button" data-edit="${esc(p.id)}">${T("Düzenle")}</button></div>` : ""]], d.pastures, "Henüz mera yok.")}</div>`;
+      ["", p => canWrite ? `<div class="lv-actions">${p.active ? `<button type="button" class="button" data-end="${esc(p.active.id)}">${T("Otlatmayı bitir")}</button>` : `<button type="button" class="button primary" data-start="${esc(p.id)}">${T("Otlatma başlat")}</button>`}<button type="button" class="button" data-edit="${esc(p.id)}">${T("Düzenle")}</button>${mapLink(p) ? `<a class="button" href="${esc(mapLink(p))}" target="_blank" rel="noopener">${T("Haritada aç")}</a>` : ""}</div>` : (mapLink(p) ? `<a class="button" href="${esc(mapLink(p))}" target="_blank" rel="noopener">${T("Haritada aç")}</a>` : "")]], d.pastures, "Henüz mera yok.")}</div>`;
   const groups = [["", T("Tüm hayvanlar")], ...Object.entries(d.groups).filter(([g]) => g).map(([g, n]) => [g, `${g} (${n})`])];
   const form = (p = {}) => ask(p.id ? T("Merayı düzenle") : T("Mera / parsel ekle"), [
     ["name", "Mera / parsel adı", "text", {value: p.name || "", required: true, wide: true}], ["area", "Alan (hektar) — köşe noktası yoksa", "number", {value: p.area_ha || "", step: "0.01", min: 0}],
     ["points", "Köşe noktaları (her satır: enlem, boylam)", "textarea", {value: (p.points || []).map(q => q.join(", ")).join("\n"), rows: 5, hint: T("Sahada köşelerde 'Konumumu ekle'ye dokunun ya da haritadan kopyaladığınız noktaları yapıştırın. En az 3 nokta ile alan otomatik hesaplanır.")}],
-    ["html", "", "html", {html: navigator.geolocation ? `<button type="button" class="button" data-geo>${T("Konumumu ekle")}</button>` : ""}],
+    ["html", "", "html", {html: navigator.geolocation ? `<div class="cf-geo"><button type="button" class="button" data-geo>📍 ${T("Konumumu ekle")}</button><button type="button" class="button" data-walk>🚶 ${T("Sınırı yürüyerek kaydet")}</button><span class="lv-muted" data-geo-st aria-live="polite"></span></div>` : ""}],
     ["capacity", "Taşıma kapasitesi (baş·gün / ha)", "number", {value: p.capacity || "", step: "1", min: 0, hint: T("Planlanan otlatma süresi = kapasite × alan ÷ baş sayısı.")}], ["restDays", "En az dinlenme (gün)", "number", {value: p.rest_days || 30, min: 7, max: 180}],
     ["grass", "Bitki örtüsü", "text", {value: p.grass || ""}], ["water", "Su kaynağı var", "check", {value: p.water == 1}], ["notes", "Not", "textarea", {value: p.notes || "", rows: 2}], ...(p.id ? [["archived", "Arşivle", "check", {value: false}]] : [])],
     v => post({op: "ext.rec.pasture.save", farm, id: p.id || "", name: v.name, area: num(v.area), capacity: num(v.capacity), restDays: num(v.restDays), grass: v.grass, water: v.water, notes: v.notes, archived: v.archived,
       points: v.points.split(/\n+/).map(l => l.split(/[,;\s]+/).map(Number).filter(Number.isFinite)).filter(x => x.length === 2)}),
-    {after: f => f.querySelector("[data-geo]")?.addEventListener("click", () => navigator.geolocation.getCurrentPosition(pos => { const t = f.querySelector("[name=points]"); t.value += (t.value && !t.value.endsWith("\n") ? "\n" : "") + pos.coords.latitude.toFixed(6) + ", " + pos.coords.longitude.toFixed(6); }, () => toast(T("Konum alınamadı."), true), {enableHighAccuracy: true, timeout: 15000}))});
+    {after: f => geoTools(f, T, toast)});
   box.querySelector("[data-new]")?.addEventListener("click", () => form());
   box.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => form(d.pastures.find(p => p.id === b.dataset.edit)));
   box.querySelectorAll("[data-start]").forEach(b => b.onclick = () => ask(T("Otlatma başlat"), [["group", "Grup", "select", {items: groups}], ["head", "Baş sayısı (boşsa gruptaki hayvan sayısı)", "number", {min: 0, step: 1}], ["start", "Başlangıç", "date", {value: h.today()}], ["note", "Not", "text", {wide: true}]],

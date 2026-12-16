@@ -84,6 +84,7 @@ partner-hub
 partner-intake
 partner-lifecycle
 password-reset
+pasture-map
 patient-identity
 payments-packages
 permissions

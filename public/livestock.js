@@ -1128,7 +1128,7 @@ export function mountLivestock(root, ctx) {
   };
   /* Çiftlik yönetimi: ekip, bildirim, rasyon, hesap, belge, sayım, risk, mera — ayrı modül, yalnız açıldığında yüklenir. */
   const farmView = async () => {
-    const m = await import("./livestock-farm.js?v=2");
+    const m = await import("./livestock-farm.js?v=3");
     await m.farmView({ctx, get, post, body, T, esc, ask, modal, card, chip, empty, fmtD, fmtDT, go, toast, icon, countUp, render, canWrite, farms, eventForm, when, nowLocal, today, opKey, id, root, form, dlg, KINDS, SPECIES, EXIT_REASONS, qs, branch});
   };
   /* Formlar ve çıktılar: resmî belgeler, sürü çizelgeleri, klinik formları — ayrı modül, yalnız açıldığında yüklenir. */
