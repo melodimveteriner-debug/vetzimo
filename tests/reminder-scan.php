@@ -104,7 +104,12 @@ $mk=function(string $id,bool $broken) use ($db,$repo,$insert,$tomorrow,$now): vo
         'preferences'=>(object)['clinic'=>"Klinik $id",'customerReminder_followups_mode'=>'auto','customerReminder_followups_sms'=>'Evet','customerReminder_followups_schedule'=>'48'],
         'clients'=>[(object)['id'=>'c1','branch'=>'merkez','name'=>'Ayşe Örnek','phone'=>'05427770011','sms'=>'Var']],
         'patients'=>[(object)['id'=>'p1','branch'=>'merkez','name'=>'Minnoş','owner'=>'c1','species'=>'Kedi']],
-        'followups'=>[(object)$f],'appointments'=>[],'templates'=>[]]);
+        // Parazit ve kontrol (ultrason/röntgen) takipleri: kendi ayarı yokken aşı hatırlatıcısının ayarıyla gider, "aşısı" yazmaz.
+        'followups'=>$broken?[(object)$f]:[(object)$f,
+            (object)['id'=>'f2','branch'=>'merkez','patient'=>'p1','title'=>'Ultrason kontrolü','kind'=>'Kontrol','date'=>$tomorrow,'status'=>'Planlandı'],
+            (object)['id'=>'f3','branch'=>'merkez','patient'=>'p1','title'=>'','kind'=>'Parazit','date'=>$tomorrow,'status'=>'Planlandı'],
+            (object)['id'=>'f4','branch'=>'merkez','patient'=>'p1','title'=>'Röntgen kontrolü','kind'=>'Kontrol','date'=>$tomorrow,'status'=>'Tamamlandı']],
+        'appointments'=>[],'templates'=>[]]);
     $db->prepare('INSERT INTO phone_gateway (partner_id,settings,updated_at) VALUES (?,?,?)')->execute([$id,json_encode(['sms'=>true,'smsVia'=>'phone','smsViaSet'=>true,'sendStart'=>'00:00','sendHours'=>16]),$now]);
     $db->prepare('INSERT INTO phone_device (id,partner_id,name,token_hash,created_at) VALUES (?,?,?,?,?)')->execute([md5('dev'.$id),$id,'Telefon',hash('sha256','t'.$id),$now]);
 };
@@ -112,13 +117,35 @@ $mk=function(string $id,bool $broken) use ($db,$repo,$insert,$tomorrow,$now): vo
 $bad=md5('rem-bad'); $good=md5('rem-good'); $mk($bad,true); $mk($good,false);
 (new AppointmentReminders($db))->run([],$now);
 $q=$db->prepare("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=? AND source='reminder' AND status='queued'");
-$q->execute([$good]); ok((int)$q->fetchColumn()===1,'Bozuk kayıtlı bayi yüzünden diğer bayinin aşı hatırlatması kuyruğa girmedi');
+$q->execute([$good]); ok((int)$q->fetchColumn()===3,'Bozuk kayıtlı bayi yüzünden diğer bayinin aşı/kontrol/parazit hatırlatması kuyruğa girmedi');
+$bodies=$db->prepare("SELECT body FROM phone_outbox WHERE partner_id=? AND source='reminder' ORDER BY id"); $bodies->execute([$good]); $bodies=$bodies->fetchAll(PDO::FETCH_COLUMN);
+ok(count(array_filter($bodies,fn($t)=>str_contains($t,'Kuduz aşısı')))===1,'Aşı metni yanlış: '.json_encode($bodies,JSON_UNESCAPED_UNICODE));
+ok(count(array_filter($bodies,fn($t)=>str_contains($t,'Ultrason kontrolü planlandı') && !str_contains($t,'aşısı')))===1,'Kontrol hatırlatması yanlış: '.json_encode($bodies,JSON_UNESCAPED_UNICODE));
+ok(count(array_filter($bodies,fn($t)=>str_contains($t,'parazit uygulaması planlandı')))===1,'Adsız parazit takibi okunur adla gitmedi: '.json_encode($bodies,JSON_UNESCAPED_UNICODE));
+ok(!array_filter($bodies,fn($t)=>str_contains($t,'Röntgen')),'Tamamlanmış kontrol için hatırlatma gitti');
 $g=AppointmentReminders::lastScan($db,$good); $b=AppointmentReminders::lastScan($db,$bad);
-ok($g && $g['queued']===1 && $g['due']===1 && $g['error']==='' && $g['lastQueued']>0,'İyi bayinin tarama sonucu yanlış: '.json_encode($g));
+ok($g && $g['queued']===3 && $g['due']===3 && $g['error']==='' && $g['lastQueued']>0,'İyi bayinin tarama sonucu yanlış: '.json_encode($g));
 ok($b && $b['error']==='error','Bozuk bayinin tarama hatası kaydedilmedi: '.json_encode($b));
 // İkinci çalışma (tek bayi pompası): aynı hatırlatma ikinci kez kuyruğa girmez, "zaten kuyrukta" sayılır
 (new AppointmentReminders($db))->run([],$now+5,null,$good);
-$q->execute([$good]); ok((int)$q->fetchColumn()===1,'Aynı hatırlatma ikinci kez kuyruğa girdi');
+$q->execute([$good]); ok((int)$q->fetchColumn()===3,'Aynı hatırlatma ikinci kez kuyruğa girdi');
 $g=AppointmentReminders::lastScan($db,$good);
-ok($g['queued']===0 && $g['already']===1 && $g['lastQueued']>0,'İkinci tarama sonucu yanlış: '.json_encode($g));
-echo "Hatırlatma taraması: eşdeğer ($total hatırlatma, 9 gün), 64 MB'de tamam (hafif {$mb} MB / tam {$fullMb} MB), 6 eşzamanlı süreç, bayi yalıtımı ve tekillik tamam\n";
+ok($g['queued']===0 && $g['already']===3 && $g['waiting']===3 && $g['sent']===0 && $g['lastQueued']>0,'İkinci tarama sonucu yanlış: '.json_encode($g));
+// Takılı kayıt onarımı: kuyruğa alınırken süreç kesilmiş ("sending", kuyrukta kaydı yok) hatırlatma 15 dk sonra yeniden kuyruğa girer
+$ultra=$db->prepare("SELECT id,source_ref FROM phone_outbox WHERE partner_id=? AND source='reminder' AND body LIKE '%Ultrason%'"); $ultra->execute([$good]); [$uid,$ukey]=$ultra->fetch(PDO::FETCH_NUM);
+$db->prepare('DELETE FROM phone_outbox WHERE id=?')->execute([$uid]);
+$db->prepare("UPDATE clinic_appointment_reminder SET status='sending',provider_reference='',created_at=NOW()-INTERVAL 1 HOUR WHERE dispatch_key=?")->execute([$ukey]);
+// Süresi dolan (gönderim penceresi kaçmış) aşı hatırlatması, aşı saati gelmediyse yeniden denenir
+$kuduz=$db->prepare("SELECT id FROM phone_outbox WHERE partner_id=? AND source='reminder' AND body LIKE '%Kuduz%'"); $kuduz->execute([$good]); $kid=(int)$kuduz->fetchColumn();
+$db->prepare("UPDATE phone_outbox SET status='expired',done_at=? WHERE id=?")->execute([$now,$kid]);
+$db->prepare("UPDATE clinic_appointment_reminder SET status='rejected' WHERE provider_reference=?")->execute(['phone:'.$kid]);
+(new AppointmentReminders($db))->run([],$now+10,null,$good);
+$live=$db->prepare("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=? AND source='reminder' AND status='queued' AND body LIKE ?");
+$live->execute([$good,'%Ultrason%']); ok((int)$live->fetchColumn()===1,'Takılı kalan hatırlatma onarılmadı');
+$live->execute([$good,'%Kuduz%']); ok((int)$live->fetchColumn()===1,'Süresi dolan hatırlatma yeniden denenmedi');
+$g=AppointmentReminders::lastScan($db,$good);
+ok($g['queued']===2 && $g['healed']===1 && $g['waiting']===1,'Onarım sonrası tarama sonucu yanlış: '.json_encode($g));
+// Aynı onarım ikinci çalışmada tekrar kuyruğa almaz
+(new AppointmentReminders($db))->run([],$now+15,null,$good);
+$q->execute([$good]); ok((int)$q->fetchColumn()===3,'Onarılan hatırlatma iki kez kuyruğa girdi');
+echo "Hatırlatma taraması: eşdeğer ($total hatırlatma, 9 gün), 64 MB'de tamam (hafif {$mb} MB / tam {$fullMb} MB), 6 eşzamanlı süreç, bayi yalıtımı, parazit/kontrol hatırlatmaları, takılı kayıt onarımı ve tekillik tamam\n";

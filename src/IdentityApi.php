@@ -288,7 +288,7 @@ final class IdentityApi
         $q->execute([hash('sha256',$token),$now]); $row=$q->fetch();
         if(!$row) throw new RuntimeException('Bağlantı geçersiz veya süresi dolmuş.',422);
         $agreement=new DealerAgreement($this->db);
-        $required=$row['role']==='dealer' && !$agreement->signed($row['partner_id']);
+        $required=$row['role']==='dealer' && !$agreement->signedCurrent($row['partner_id']);
         return ['role'=>$row['role'],'clinic'=>$row['name'],'agreementRequired'=>$required,'agreement'=>$required?$agreement->current():null];
     }
     /**
@@ -361,7 +361,7 @@ final class IdentityApi
             }
             // Bayi (deneme dahil) hesabı, VetZimo Kullanım Sözleşmesi imzalanmadan açılmaz.
             $agreement=new DealerAgreement($this->db);
-            if ($row['member_role']==='dealer' && !$agreement->signed($row['partner_id'])) {
+            if ($row['member_role']==='dealer' && !$agreement->signedCurrent($row['partner_id'])) {
                 $agreement->sign($row['partner_id'],$row['account_id'],$input->agreement ?? null,(string)($_SERVER['REMOTE_ADDR'] ?? ''),(string)($_SERVER['HTTP_USER_AGENT'] ?? ''),$now);
             }
             $this->db->prepare("UPDATE identity_membership SET status='active' WHERE id=?")->execute([$row['membership_id']]);

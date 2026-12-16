@@ -1,6 +1,6 @@
 // VetZimo Kullanım Sözleşmesi onay ve imza paneli (aktivasyon sayfası ve mevcut bayilerin ilk girişi).
 // Sözleşme okunur, ad soyad yazılır, imza atılır ve onay kutusu işaretlenir; "Kabul etmiyorum" seçilirse hesap açılmaz.
-const css = "/agreement-ui.css?v=3";
+const css = "/agreement-ui.css?v=4";
 const h = (tag, props = {}, ...kids) => {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
@@ -99,6 +99,7 @@ export function agreementGate({fetch: api, scope, tr = s => s, canSign, onSigned
       } catch (e) { msg.textContent = e.message; accept.disabled = false; }
     }});
     panel.node.querySelector(".ag-actions").prepend(accept);
+    if (data.renewal) card.append(h("p", {class: "ag-renewal", role: "note", text: tr("VetZimo Kullanım Sözleşmesi güncellendi. Çalışma alanınızı kullanmaya devam etmek için güncel sürümü okuyup yeniden imzalayın.")}));
     card.append(panel.node, msg);
   }).catch(e => { card.replaceChildren(h("p", {text: e.message}), out); });
 }

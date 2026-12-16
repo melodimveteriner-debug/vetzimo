@@ -30,6 +30,7 @@ consent-form
 core
 daily-note
 dealer-agreement
+dealer-agreement-renewal
 debt-message
 demo-lifecycle
 demo-link

@@ -12,6 +12,8 @@ use RuntimeException;
 final class DealerAgreement
 {
     public const SLUG = 'kullanim-sozlesmesi';
+    /** Bu sürümden eski imzası olan bayi yöneticisi bir sonraki girişinde sözleşmeyi yeniden imzalar (personel kilitlenmez). */
+    public const RESIGN_FROM = 4;
 
     public function __construct(private readonly PDO $db) {}
 
@@ -32,6 +34,23 @@ final class DealerAgreement
             $q->execute([$partner]);
             return (bool)$q->fetchColumn();
         } catch (\PDOException) { return true; } // tablo kurulmamışsa mevcut kurulumları kilitleme
+    }
+
+    /** Bayi yöneticisinin geçerli (4. sürüm ve üstü) bir imzası var mı? Yönetim metni sonradan düzeltse de yeniden imza istenmez. */
+    public function signedCurrent(string $partner): bool
+    {
+        try {
+            $required = min(self::RESIGN_FROM, max(1, (int)((new SiteLegal($this->db))->doc(self::SLUG)['version'] ?? 1)));
+            $q = $this->db->prepare('SELECT 1 FROM dealer_agreement WHERE partner_id=? AND version>=? LIMIT 1');
+            $q->execute([$partner, $required]);
+            return (bool)$q->fetchColumn();
+        } catch (\PDOException) { return true; }
+    }
+
+    /** Eski sürümü imzalamış, güncel sürümü henüz imzalamamış bayi (yenileme notu için). */
+    public function renewalDue(string $partner): bool
+    {
+        return $this->signed($partner) && !$this->signedCurrent($partner);
     }
 
     public function sign(string $partner, string $account, mixed $input, string $ip, string $agent, int $now): array

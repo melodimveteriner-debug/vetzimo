@@ -32,26 +32,31 @@ final class AppointmentReminders
         $defaults = [
             'appointments'=>'{hasta} için randevunuz {tarih}. {klinik}',
             'followups'=>'{hasta} için {tarih} tarihinde {islem} aşısı planlandı. {klinik}',
+            'followupsOther'=>'{hasta} için {tarih} tarihinde {islem} planlandı. {klinik}',
             'patientBirthday'=>'{hasta} için mutlu yıllar dileriz. {klinik}',
             'customerBirthday'=>'Sayın {musteri}, doğum gününüz kutlu olsun. {klinik}',
         ];
-        foreach (['appointments'=>'appointments','followups'=>'followups','patientBirthday'=>'patients','customerBirthday'=>'clients'] as $kind=>$collection) {
+        foreach (['appointments'=>'appointments','followups'=>'followups','followupsOther'=>'followups','patientBirthday'=>'patients','customerBirthday'=>'clients'] as $kind=>$collection) {
             $setting = 'customerReminder_'.$kind.'_';
             $legacy = $kind==='appointments' && !isset($prefs->{$setting.'mode'});
-            if (($prefs->{$setting.'mode'} ?? ($legacy && ($prefs->reminder_appointments ?? '')==='Evet' ? 'auto' : 'off'))!=='auto') continue;
+            // Parazit / kontrol (ultrason, röntgen vb.) / diğer takipler: kendi ayarı kaydedilene kadar aşı hatırlatıcısının
+            // gönderim modu, süresi ve kanalları geçerlidir (metin ve şablon kendine özgüdür, "aşısı" yazmaz).
+            $own = static fn(string $k) => $prefs->{$setting.$k} ?? ($kind==='followupsOther' && !isset($prefs->{$setting.'mode'}) ? ($prefs->{'customerReminder_followups_'.$k} ?? null) : null);
+            if (($own('mode') ?? ($legacy && ($prefs->reminder_appointments ?? '')==='Evet' ? 'auto' : 'off'))!=='auto') continue;
             $birthday = str_ends_with($kind,'Birthday');
             foreach ($state->$collection ?? [] as $row) {
                 if ($kind==='appointments' && !in_array($row->status ?? '', ['Planlandı','Onaylandı','Bekliyor'],true)) continue;
                 if ($kind==='followups' && (($row->kind ?? '')!=='Aşı' || ($row->status ?? '')!=='Planlandı' || !empty($row->done))) continue;
+                if ($kind==='followupsOther' && (($row->kind ?? '')==='Aşı' || ($row->kind ?? '')==='' || ($row->status ?? '')!=='Planlandı' || !empty($row->done))) continue;
                 $branch = $branches[$row->branch] ?? null;
                 if (!$branch || ($branch->status ?? '')==='Pasif') continue;
                 if ($birthday && (substr($row->birth ?? '',5)!==substr($today,5) || ($row->birth ?? '') >= $today)) continue;
                 $due = $birthday ? $today.' '.($prefs->{$setting.'schedule'} ?? '10:00') :
-                    ($row->date ?? '').' '.($kind==='followups' ? '09:00' : ($row->time ?? ''));
+                    ($row->date ?? '').' '.($kind==='followups' || $kind==='followupsOther' ? '09:00' : ($row->time ?? ''));
                 $date = DateTimeImmutable::createFromFormat('!Y-m-d H:i',$due,$zone);
                 if (!$date || $date->format('Y-m-d H:i')!==$due) continue;
                 $at = $date->getTimestamp();
-                $hours = max(1,min(168,(int)($prefs->{$setting.'schedule'} ?? 24)));
+                $hours = max(1,min(168,(int)($own('schedule') ?? 24)));
                 if ($birthday ? $at>$now : ($at<=$now || $at>$now+$hours*3600)) continue;
                 $patient = $kind==='patientBirthday' ? $row : ($patients[$row->patient ?? ''] ?? null);
                 if (!empty($row->patient) && (!$patient || $patient->branch!==$row->branch)) continue;
@@ -71,7 +76,7 @@ final class AppointmentReminders
                 if (in_array('',$parameters,true)) continue;
                 $vars = [
                     '{musteri}'=>$client->name,'{hasta}'=>$parameters[0],'{tarih}'=>$parameters[1],'{saat}'=>$time,
-                    '{islem}'=>$row->title ?? $row->service ?? '', '{klinik}'=>$parameters[2],'{sube}'=>(string)($branch->name ?? ''),
+                    '{islem}'=>($row->title ?? $row->service ?? '') ?: ($kind==='followupsOther' ? self::followupLabel((string)($row->kind ?? '')) : ''), '{klinik}'=>$parameters[2],'{sube}'=>(string)($branch->name ?? ''),
                     // Mesaj Şablonları sayfasının alanları
                     '{sahip}'=>$client->name,'{asi}'=>$row->title ?? $row->service ?? '','{asi_tarihi}'=>$date->format('d.m.Y'),
                     '{klinik_telefon}'=>trim((string)(($branch->phone ?? '') ?: ($prefs->phone ?? ''))),'{bakiye}'=>'','{tutar}'=>'',
@@ -82,7 +87,7 @@ final class AppointmentReminders
                     if (($client->$permission ?? '')!=='Var') continue;
                     // Doğum günü kutlaması ticari iletidir: SMS/WhatsApp yalnız ticari ileti onayı (İYS) olan kişiye gider.
                     if ($birthday && $channel!=='email' && ($client->marketingConsent ?? '')!=='Var') continue;
-                    if (($prefs->{$setting.$channel} ?? ($legacy ? ($prefs->{'reminder_'.$channel} ?? '') : ''))!=='Evet') continue;
+                    if (($own($channel) ?? ($legacy ? ($prefs->{'reminder_'.$channel} ?? '') : ''))!=='Evet') continue;
                     if ($channel==='email' ? !filter_var($client->email ?? '',FILTER_VALIDATE_EMAIL) : !$phone) continue;
                     $chosen = self::pickTemplate($templates,$kind,$channel,(string)($prefs->{$setting.($channel==='whatsapp' ? 'tplWhatsapp' : 'tplSms')} ?? ''),(string)$row->branch);
                     $text = $chosen ? trim(preg_replace('/[ \t]+/u',' ',strtr((string)$chosen->message,$vars)) ?? '') : $message;
@@ -135,7 +140,7 @@ final class AppointmentReminders
 
     /** Hatırlatma türüne göre Mesaj Şablonları'ndaki şablonu anahtar kelimeyle tanır. */
     private const TEMPLATE_WORDS = [
-        'appointments'=>['randevu'], 'followups'=>['aşı','asi'], 'patientBirthday'=>['doğum gün','dogum gun'],
+        'appointments'=>['randevu'], 'followups'=>['aşı','asi'], 'followupsOther'=>['kontrol','parazit','takip'], 'patientBirthday'=>['doğum gün','dogum gun'],
         'customerBirthday'=>['doğum gün','dogum gun'], 'welcome'=>['hoş geldin','hos geldin','hoşgeldin'],
         'balance'=>['bakiye','borç','borc','tahsilat'],
     ];
@@ -160,6 +165,7 @@ final class AppointmentReminders
             if (!$hit) continue;
             if ($kind==='followups' && (str_contains($text,'geciken') || str_contains($text,'gecikmiş'))) continue;
             if ($kind==='appointments' && str_contains($text,'aşı')) continue;
+            if ($kind==='followupsOther' && (str_contains($text,'aşı') || str_contains($text,'asi') || str_contains($text,'geciken') || str_contains($text,'gecikmiş'))) continue;
             $tc = $low((string)($t->channel ?? 'SMS'));
             $value = 10 + ($tc===$channel ? 4 : ($channel==='email' ? 1 : 0))
                 + ((string)($t->branch ?? '')===$branch ? 2 : 0)
@@ -167,6 +173,12 @@ final class AppointmentReminders
             if ($value > $score) { $best = $t; $score = $value; }
         }
         return $best;
+    }
+
+    /** Adı yazılmamış parazit/kontrol takibinde {islem} yerine geçen okunur ad. */
+    private static function followupLabel(string $kind): string
+    {
+        return ['Parazit'=>'parazit uygulaması','Kontrol'=>'kontrol','Diğer'=>'takip'][$kind] ?? 'takip';
     }
 
     /** Mesajlardaki {klinik}: kliniğin (bayi hesabının) adı; şube adı ("Merkez") yalnız {sube} ile yazılır. */
@@ -193,7 +205,9 @@ final class AppointmentReminders
         foreach ($rows as $r) if (in_array($r['status'], ['queued', 'claimed', 'sent', 'unknown'], true)) return '';
         $last = end($rows);
         $retry = ($last['status'] === 'cancelled' && str_starts_with((string)$last['error'], 'VetZimo SMS\'e geçildi'))
-            || $last['status'] === 'failed';
+            || $last['status'] === 'failed'
+            // Süresi dolan (ör. gönderim saati penceresi kaçırılan) hatırlatma, randevu/aşı saati henüz gelmediyse yeniden denenir.
+            || $last['status'] === 'expired';
         return $retry ? $key.':r'.count($rows) : '';
     }
 
@@ -209,7 +223,7 @@ final class AppointmentReminders
         try {
             $read = $this->db->prepare('SELECT name FROM partner_account WHERE id=? AND active=1');
             $workspaces = new WorkspaceRepository($this->db);
-            $exists = $this->db->prepare('SELECT status,provider_reference FROM clinic_appointment_reminder WHERE dispatch_key=?');
+            $exists = $this->db->prepare('SELECT status,provider_reference,UNIX_TIMESTAMP(created_at) AS made FROM clinic_appointment_reminder WHERE dispatch_key=?');
             $claim = $this->db->prepare("INSERT INTO clinic_appointment_reminder (dispatch_key,status) VALUES (?,'sending')");
             $finish = $this->db->prepare('UPDATE clinic_appointment_reminder SET status=?,provider_reference=? WHERE dispatch_key=?');
             $deadline = microtime(true) + 240;
@@ -240,7 +254,7 @@ final class AppointmentReminders
             $records = new ClinicRecords($this->db);
             foreach ($connections as $partner => $settings) {
               // Bir bayideki beklenmedik hata (bozuk kayıt vb.) diğer bayilerin hatırlatmalarını durdurmaz; sonucu kaydedilir.
-              $scan = ['due'=>0, 'queued'=>0, 'already'=>0, 'credit'=>0, 'rejected'=>0];
+              $scan = ['due'=>0, 'queued'=>0, 'already'=>0, 'credit'=>0, 'rejected'=>0, 'sent'=>0, 'waiting'=>0, 'closed'=>0, 'healed'=>0];
               try {
                 $read->execute([$partner]);
                 $row = $read->fetch();
@@ -259,7 +273,7 @@ final class AppointmentReminders
                 if (class_exists(ClientPermit::class)) (new ClientPermit($this->db))->overlay($partner, $state->clients ?? []);
                 // Telefon Bağlantısı'nda "SMS ve WhatsApp birlikte" açıksa otomatik hatırlatmalar iki kanaldan da gider.
                 if (!empty($routes[$partner]['both']) && isset($state->preferences)) {
-                    foreach (['appointments','followups','patientBirthday','customerBirthday'] as $kind) {
+                    foreach (['appointments','followups','followupsOther','patientBirthday','customerBirthday'] as $kind) {
                         if (($state->preferences->{'customerReminder_'.$kind.'_mode'} ?? '')==='auto' &&
                             (($state->preferences->{'customerReminder_'.$kind.'_sms'} ?? '')==='Evet' || ($state->preferences->{'customerReminder_'.$kind.'_whatsapp'} ?? '')==='Evet')) {
                             $state->preferences->{'customerReminder_'.$kind.'_sms'}='Evet';
@@ -296,6 +310,19 @@ final class AppointmentReminders
                     $exists->execute([$key]);
                     $prev = $exists->fetch(PDO::FETCH_ASSOC);
                     $ref = $key;
+                    if ($prev && $viaPhone && $prev['status']==='sending' && (int)$prev['made'] < time()-900) {
+                        // Takılı kalan kayıt: kuyruğa alınırken süreç yarıda kesilmiş (zaman aşımı/bellek). Kuyrukta canlı kaydı
+                        // varsa "gönderildi/sırada" olarak işaretlenir, yoksa yeniden denenebilir hale getirilir; sonsuza dek "zaten
+                        // sırada" sayılıp hiç gitmeyen hatırlatma kalmaz.
+                        $live = $this->db->prepare("SELECT id FROM phone_outbox WHERE partner_id=? AND source='reminder' AND (source_ref=? OR source_ref LIKE CONCAT(?,':r%')) AND status IN ('queued','claimed','sent','unknown') ORDER BY id DESC LIMIT 1");
+                        $live->execute([$partner, $key, $key]);
+                        $liveId = $live->fetchColumn();
+                        if ($liveId) $finish->execute(['accepted', 'phone:'.$liveId, $key]);
+                        else $this->db->prepare("UPDATE clinic_appointment_reminder SET status='rejected',provider_reference='' WHERE dispatch_key=? AND status='sending'")->execute([$key]);
+                        $exists->execute([$key]);
+                        $prev = $exists->fetch(PDO::FETCH_ASSOC);
+                        $scan['healed']++;
+                    }
                     if ($prev) {
                         // Henüz gönderilmemiş (kuyrukta) hatırlatma güncel metin ve süreyle yenilenir: şablon/klinik adı
                         // düzeltmesi ya da eski "09:00" süresi yüzünden mesaj yanlış gitmez veya süresi dolmaz.
@@ -303,7 +330,7 @@ final class AppointmentReminders
                         // Yarım kalan hatırlatma devam eder: yol değişiminde (telefon → VetZimo SMS) kredi yetmediği için iptal edilen,
                         // kuyruğa alınamayıp "reddedildi" kalan ya da bir kez başarısız olan mesaj, randevu/aşı saati geçmediyse yeniden
                         // kuyruğa alınır. Kişinin elle iptal ettiği, aynı mesajın zaten gittiği ve geçersiz numara tekrar denenmez.
-                        if (!$viaPhone || !($ref = $this->resumable($prev, $key, $partner))) { $scan['already']++; continue; }
+                        if (!$viaPhone || !($ref = $this->resumable($prev, $key, $partner))) { $scan['already']++; $scan[$this->stage($prev, $partner)]++; continue; }
                     }
                     if ($viaPhone) {
                         if ($prev) {
@@ -368,6 +395,23 @@ final class AppointmentReminders
         }
     }
 
+    /** "Zaten sırada" sayılan hatırlatmanın gerçek durumu: gönderildi, kuyrukta bekliyor ya da kapandı (iptal/geçersiz/tekrar). */
+    private function stage(array $prev, string $partner): string
+    {
+        $status = (string)($prev['status'] ?? '');
+        if ($status === 'rejected') return 'closed';
+        if ($status === 'sending') return 'waiting';
+        $ref = (string)($prev['provider_reference'] ?? '');
+        if (str_starts_with($ref, 'phone:')) {
+            $q = $this->db->prepare('SELECT status FROM phone_outbox WHERE id=? AND partner_id=?');
+            $q->execute([(int)substr($ref, 6), $partner]);
+            $o = (string)$q->fetchColumn();
+            if (in_array($o, ['queued', 'claimed'], true)) return 'waiting';
+            if (in_array($o, ['failed', 'expired', 'cancelled'], true)) return 'closed';
+        }
+        return 'sent';
+    }
+
     private static bool $scanTable = false;
 
     /** Bayinin son otomatik hatırlatma taraması (Telefon Bağlantısı ekranında gösterilir). */
@@ -378,13 +422,16 @@ final class AppointmentReminders
                 $db->exec('CREATE TABLE IF NOT EXISTS clinic_reminder_scan (partner_id VARCHAR(80) NOT NULL PRIMARY KEY, scanned_at INT UNSIGNED NOT NULL,
                     due INT UNSIGNED NOT NULL DEFAULT 0, queued INT UNSIGNED NOT NULL DEFAULT 0, already INT UNSIGNED NOT NULL DEFAULT 0,
                     credit INT UNSIGNED NOT NULL DEFAULT 0, rejected INT UNSIGNED NOT NULL DEFAULT 0, error VARCHAR(120) NOT NULL DEFAULT \'\',
-                    last_queued_at INT UNSIGNED NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+                    last_queued_at INT UNSIGNED NOT NULL DEFAULT 0, detail VARCHAR(200) NOT NULL DEFAULT \'\') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+                // 269 sürümünde oluşturulan tabloya ayrıntı sütunu eklenir (zaten varsa hata yok sayılır).
+                try { $db->exec("ALTER TABLE clinic_reminder_scan ADD COLUMN detail VARCHAR(200) NOT NULL DEFAULT ''"); } catch (\PDOException) {}
                 self::$scanTable = true;
             }
-            $db->prepare('INSERT INTO clinic_reminder_scan (partner_id,scanned_at,due,queued,already,credit,rejected,error,last_queued_at) VALUES (?,?,?,?,?,?,?,?,?)
+            $detail = json_encode(['sent'=>$scan['sent'] ?? 0, 'waiting'=>$scan['waiting'] ?? 0, 'closed'=>$scan['closed'] ?? 0, 'healed'=>$scan['healed'] ?? 0]);
+            $db->prepare('INSERT INTO clinic_reminder_scan (partner_id,scanned_at,due,queued,already,credit,rejected,error,last_queued_at,detail) VALUES (?,?,?,?,?,?,?,?,?,?)
                 ON DUPLICATE KEY UPDATE scanned_at=VALUES(scanned_at),due=VALUES(due),queued=VALUES(queued),already=VALUES(already),credit=VALUES(credit),
-                rejected=VALUES(rejected),error=VALUES(error),last_queued_at=IF(VALUES(queued)>0,VALUES(scanned_at),last_queued_at)')
-                ->execute([$partner, $now, $scan['due'], $scan['queued'], $scan['already'], $scan['credit'], $scan['rejected'], mb_substr($error, 0, 120), $scan['queued'] > 0 ? $now : 0]);
+                rejected=VALUES(rejected),error=VALUES(error),last_queued_at=IF(VALUES(queued)>0,VALUES(scanned_at),last_queued_at),detail=VALUES(detail)')
+                ->execute([$partner, $now, $scan['due'], $scan['queued'], $scan['already'], $scan['credit'], $scan['rejected'], mb_substr($error, 0, 120), $scan['queued'] > 0 ? $now : 0, $detail]);
         } catch (\PDOException) {}
     }
 
@@ -392,13 +439,14 @@ final class AppointmentReminders
     public static function lastScan(PDO $db, string $partner): ?array
     {
         try {
-            $q = $db->prepare('SELECT scanned_at,due,queued,already,credit,rejected,error,last_queued_at FROM clinic_reminder_scan WHERE partner_id=?');
+            $q = $db->prepare('SELECT * FROM clinic_reminder_scan WHERE partner_id=?');
             $q->execute([$partner]);
             $r = $q->fetch(PDO::FETCH_ASSOC);
         } catch (\PDOException) { return null; }
         if (!$r) return null;
         return ['at'=>(int)$r['scanned_at'], 'due'=>(int)$r['due'], 'queued'=>(int)$r['queued'], 'already'=>(int)$r['already'],
-            'credit'=>(int)$r['credit'], 'rejected'=>(int)$r['rejected'], 'error'=>$r['error'] !== '' ? 'error' : '', 'lastQueued'=>(int)$r['last_queued_at']];
+            'credit'=>(int)$r['credit'], 'rejected'=>(int)$r['rejected'], 'error'=>$r['error'] !== '' ? 'error' : '', 'lastQueued'=>(int)$r['last_queued_at']]
+            + array_map('intval', array_intersect_key((array)json_decode((string)($r['detail'] ?? ''), true), ['sent'=>1, 'waiting'=>1, 'closed'=>1, 'healed'=>1]));
     }
 
     public static function request(array $provider, array $job, string $key): ?array

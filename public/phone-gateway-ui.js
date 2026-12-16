@@ -43,7 +43,13 @@ export function mountPhoneGateway(root,api){
   if(!r||!r.at)return null;
   const min=Math.max(0,Math.round((Date.now()/1000-r.at)/60)),ago=min<1?tr("az önce"):min+" "+tr("dk önce");
   if(r.error)return pill("bad",tr("Hatırlatma taraması tamamlanamadı")+" · "+ago);
-  const parts=[tr("Hatırlatma taraması")+" · "+ago,tr("yaklaşan")+" "+r.due,tr("yeni kuyruğa")+" "+r.queued,tr("zaten sırada")+" "+r.already];
+  const parts=[tr("Hatırlatma taraması")+" · "+ago,tr("yaklaşan")+" "+r.due,tr("yeni kuyruğa")+" "+r.queued];
+  // Daha önce işlenmiş hatırlatmaların gerçek durumu: gönderildi, kuyrukta bekliyor, kapandı (iptal, geçersiz numara, tekrar).
+  if("sent" in r){
+   if(r.sent)parts.push(tr("gönderilmiş")+" "+r.sent);
+   if(r.waiting)parts.push(tr("kuyrukta bekliyor")+" "+r.waiting);
+   if(r.closed)parts.push(tr("kapanmış")+" "+r.closed);
+  }else parts.push(tr("zaten sırada")+" "+r.already);
   if(r.credit)parts.push(tr("kredi bekliyor")+" "+r.credit);
   if(r.rejected)parts.push(tr("gönderilemez")+" "+r.rejected);
   return pill(r.credit||min>20?"warn":"ok",parts.join(" · "));
