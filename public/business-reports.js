@@ -440,7 +440,7 @@ export function mountBusinessReports(root, api) {
   });
   shell.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches("[data-br-go],[data-br-search],[data-br-staff],.br-kpi[data-br-tab]")) { e.preventDefault(); e.target.click(); } });
   shell.addEventListener("change", e => {
-    if (e.target.id === "brBranch") { st.branch = e.target.value; load(); return; }
+    if (e.target.id === "brBranch") { st.branch = e.target.value; api.setBranch?.(st.branch); load(); return; }
     const v = e.target.dataset?.brVis;
     if (v && v !== "summary") { layout.hidden = layout.hidden.filter(x => x !== v); if (!e.target.checked) layout.hidden.push(v); if (!e.target.checked && st.tab === v) st.tab = "summary"; saveLayout(); draw(); }
   });

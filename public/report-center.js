@@ -51,7 +51,7 @@ export function mountReportCenter(root, api) {
   let st = {preset: "month", from: P.month[0], to: P.month[1], tab: "summary", branch: api.branch(), data: null, loading: false, error: "",
     itemKind: "services", itemSort: "revenue", clientSort: "revenue", staffSort: "sales", tables: {}, salesPage: 1, salesSize: 15, sales: null, salesErr: "", seq: 0, sseq: 0};
   try { const s = JSON.parse(sessionStorage.getItem("vz-rc") || "null"); if (s?.from) st = {...st, ...s, data: null, loading: false, error: "", sales: null}; } catch {}
-  // Şube kapsamı her açılışta uygulamada seçili şubeyle aynıdır (Genel Bakış, Satış ve Kasa raporlarıyla aynı rakamlar).
+  // Şube kapsamı tüm raporlarda ortak seçimdir: "Tüm şubeler" (varsayılan) veya tek şube; Satış ve Kasa raporları da aynı seçimi kullanır.
   st.branch = api.branch();
   const remember = () => { try { sessionStorage.setItem("vz-rc", JSON.stringify({preset: st.preset, from: st.from, to: st.to, tab: st.tab, itemKind: st.itemKind, itemSort: st.itemSort, clientSort: st.clientSort, staffSort: st.staffSort, salesSize: st.salesSize})); } catch {} };
   const branchName = id => id ? (api.branches().find(b => b.id === id)?.name || id) : tr("Tüm şubeler");
@@ -562,7 +562,7 @@ export function mountReportCenter(root, api) {
   shell.addEventListener("change", e => {
     const id = e.target.id;
     if (id === "rcFrom" || id === "rcTo") { const f = shell.querySelector("#rcFrom").value, t = shell.querySelector("#rcTo").value; if (!f || !t) return; st.from = f <= t ? f : t; st.to = f <= t ? t : f; st.preset = ""; return load(); }
-    if (id === "rcBranch") { st.branch = e.target.value; return load(); }
+    if (id === "rcBranch") { st.branch = e.target.value; api.setBranch?.(st.branch); return load(); }
     if (e.target.matches("[data-rc-size]")) { st.salesSize = Number(e.target.value); remember(); loadSales(1); }
   });
   let qTimer = 0;
