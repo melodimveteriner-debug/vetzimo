@@ -177,6 +177,10 @@
 .rc-root table{width:100%;border-collapse:collapse;font-size:.84rem}
 .rc-root th,.rc-root td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--rc-line);white-space:nowrap}
 .rc-root td.rc-wrap{white-space:normal;min-width:180px}
+/* Uzun ad (ör. aktarılmış toplu satış içeriği) yan sütunlara taşmasın: metin 2 satır, tamamı üzerine gelince; diğer hücreler kesilir */
+.rc-root td{overflow:hidden;text-overflow:ellipsis}
+.rc-root td.rc-tx{white-space:normal;min-width:140px;max-width:360px;overflow-wrap:anywhere}
+.rc-clamp{display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.35}
 .rc-root .n{text-align:right;font-variant-numeric:tabular-nums}
 .rc-root thead th{position:sticky;top:0;background:var(--rc-card);font-size:.76rem;color:var(--muted,inherit)}
 .rc-root thead th button{all:unset;cursor:pointer;font-weight:700}

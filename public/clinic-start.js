@@ -18,7 +18,7 @@ const showStartError=(text)=>{
   main.replaceChildren(message,detail,retry);
 };
 try {
-  await import("./app.js?v=20261217-r364");
+  await import("./app.js?v=20261217-r365");
   setTimeout(()=>{
     const main=document.getElementById("main");
     if(main&&/Klinik paneli yükleniyor/.test(main.textContent||"")&&!document.querySelector("#nav .nav-item"))showStartError("Klinik paneli açılamadı. Sayfayı yenileyerek tekrar deneyin.");
@@ -30,3 +30,5 @@ try {
   startErrors.push(error?.message||String(error));
   showStartError("Klinik paneli başlatılamadı. Sayfayı yenileyerek tekrar deneyin.");
 }
+// Kesilen tablo hücresinin tamamı üzerine gelince görünsün (yazı yan sütuna binmez, ipucu olarak okunur).
+addEventListener("mouseover",e=>{const td=e.target instanceof Element?e.target.closest("td"):null;if(td&&!td.title&&td.scrollWidth>td.clientWidth+1)td.title=td.textContent.replace(/\s+/g," ").trim()},{passive:true});

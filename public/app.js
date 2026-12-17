@@ -1252,8 +1252,8 @@ function vzBiz(root){if(!root)return;root.textContent=ae("Yükleniyor…");if(!d
 // Rapor Merkezi (report-center.js): tüm klinik verisi tek sayfada, sekmeli, hareketli grafikler; ciro/satış/kasa farkı "Ciro köprüsü" ile açıklanır.
 function vzRCOk(){return H("sales")&&H("reports")&&vzTotals()}
 function vzRCHost(){return vzRCOk()?'<div id="rcMount" class="rc-root"></div>':""}
-function vzRC(root){if(!root||root.dataset.rcOn)return;root.dataset.rcOn="1";root.textContent=ae("Yükleniyor…");if(!document.querySelector('link[href^="/report-center.css"]')){let l=document.createElement("link");l.rel="stylesheet";l.href="/report-center.css?v=3";document.head.append(l)}
- import("./report-center.js?v=4").then(({mountReportCenter})=>{if(!root.isConnected)return;mountReportCenter(root,{tr:ae,money:x=>ce(x),date:x=>x?he(x,{day:"numeric",month:"short",year:"numeric"}):"—",
+function vzRC(root){if(!root||root.dataset.rcOn)return;root.dataset.rcOn="1";root.textContent=ae("Yükleniyor…");if(!document.querySelector('link[href^="/report-center.css"]')){let l=document.createElement("link");l.rel="stylesheet";l.href="/report-center.css?v=4";document.head.append(l)}
+ import("./report-center.js?v=5").then(({mountReportCenter})=>{if(!root.isConnected)return;mountReportCenter(root,{tr:ae,money:x=>ce(x),date:x=>x?he(x,{day:"numeric",month:"short",year:"numeric"}):"—",
   isDealer:()=>S.role==="dealer",branch:()=>Se,branches:()=>(U.branches||[]).filter(b=>b.status!=="Pasif").map(b=>({id:b.id,name:b.name||b.id})),
   canDebt:()=>H("sales")&&H("clients")&&vzF("debtReminders"),canPrim:()=>vzTeamMgr()&&vzF("commission"),rules:()=>U.preferences?.commissionRules||"",
   async fetch(url){let r=await Ye(url),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||ae("Rapor yüklenemedi."));return d},

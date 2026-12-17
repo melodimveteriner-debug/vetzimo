@@ -1832,3 +1832,5 @@ html[data-theme=dark] .cash-cats-out,body[data-clinic-palette=nebula] .cash-cats
 html[data-theme=dark] .cash-cats-in h3,body[data-clinic-palette=nebula] .cash-cats-in h3{color:#6ee7b7}
 html[data-theme=dark] .cash-cats-out h3,body[data-clinic-palette=nebula] .cash-cats-out h3{color:#fda4af}
 @media (max-width:640px){.cash-cats{grid-template-columns:1fr}}
+/* Tek satırlık tablolarda uzun yazı yan hücreye binmesin; tamamı üzerine gelince görünür (clinic-start.js) */
+:is(.mk-table,.vzp-matrix,.clinic-note-table,.owner-lab-table,.oa-table,.icu-history,.bp-table,.dr-table,.cr-table) td:not(:has(button,select,input,textarea,details,[role=menu])){overflow:hidden;text-overflow:ellipsis}

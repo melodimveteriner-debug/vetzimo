@@ -88,6 +88,10 @@ ok(str_contains($app, 'report-center.js?v=') && str_contains($app, 'report-cente
 ok(!preg_match('/\$\{tr\(/', $rc), 'rapor merkezinde kaçışsız çeviri var');
 ok(!str_contains($rc, 'tone: "hero"') && !str_contains($css, '.rc-kpi.hero'), 'tema .hero sınıfıyla çakışma geri geldi');
 ok(!preg_match('/cls: "wide"/', $rc), 'genel .wide sınıfı çakışması geri geldi');
+// Uzun ad (aktarılmış toplu satış içeriği) yan sütuna binmesin: metin 2 satır + tam metin ipucu; genel td{max-width} ile tek satır çakışması kapalı
+ok(str_contains($rc, 'class="rc-clamp" title=') && str_contains($css, '.rc-root td{overflow:hidden;text-overflow:ellipsis}') && str_contains($css, '-webkit-line-clamp:2'), 'rapor tablosunda uzun yazı yan sütuna taşabilir');
+$style = (string)file_get_contents($root.'style.css'); $start = (string)file_get_contents($root.'clinic-start.js');
+ok(str_contains($style, ':is(.mk-table,.vzp-matrix,.clinic-note-table,.owner-lab-table,.oa-table,.icu-history,.bp-table,.dr-table,.cr-table) td:not(:has(') && str_contains($start, 'td.scrollWidth>td.clientWidth+1'), 'tek satırlık tablolarda taşma koruması yok');
 foreach (['en','de','es','fa','fr','id','it','ja','ko','nl','pt','ru','zh'] as $l) {
     $d = json_decode((string)file_get_contents($root."ui-copy/$l.json"), true);
     ok(isset($d['Rapor Merkezi']) && $d['Rapor Merkezi'] !== 'Rapor Merkezi', "$l çevirisi eksik: Rapor Merkezi");
