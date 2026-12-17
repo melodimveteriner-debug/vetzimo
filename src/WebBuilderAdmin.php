@@ -115,6 +115,8 @@ final class WebBuilderAdmin
                 'rollback'=>$this->web->release($site,(int)($post['release']??0),$revision),
                 'domain'=>$this->web->domain($site,strtolower(WebBuilder::text($post['host']??'',253))),
                 'verify'=>$this->web->verifyDomain($site),
+                'domain_request'=>$this->web->requestDomain($site,WebBuilder::text($post['domain_note']??'',240),time()),
+                'domain_live','domain_off'=>$this->centerMode()?$this->web->setHostLive($site,$action==='domain_live',time()):throw new RuntimeException('Bu işlemi yalnız merkez yapabilir.',403),
                 default=>throw new RuntimeException('İşlem geçersiz.',422),
             };
             return 'yayin';
@@ -315,6 +317,61 @@ final class WebBuilderAdmin
     {
         return preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/D',$day,$m) && checkdate((int)$m[2],(int)$m[3],(int)$m[1]);
     }
+    private function centerMode(): bool
+    {
+        return str_starts_with($this->editor,'/web-sitem/merkez/');
+    }
+    /** Özel alan adı: dört adımlı durum, DNS bilgileri, bayi talebi ve merkez onayı. */
+    private function domainGuide(array $site,string $standard,string $example): string
+    {
+        $host=(string)($site['custom_host']??'');
+        $ready=$host!=='' && $this->web->hostReady($host);
+        $verified=$ready && !empty($site['domain_verified']);
+        $ip=$this->web->serverAddress();
+        $center=$this->centerMode();
+        $requested=(int)($site['domain_request_at']??0);
+        $step=static fn(bool $done,bool $active,string $title,string $text): string=>
+            '<li class="domain-step'.($done?' done':($active?' active':'')).'"><span class="domain-step-state">'.($done?'Tamam':($active?'Sırada':'Bekliyor')).'</span>'.
+            '<strong>'.$title.'</strong><p>'.$text.'</p></li>';
+        $html='<section class="domain-guide" aria-labelledby="domain-title"><h2 id="domain-title">Sitenizi kendi alan adınızla açın</h2>'.
+            '<p class="domain-lead">Kendi alan adınız bağlandığında arama motorları sitenizi yalnız bu adresle indeksler. Eski VetZimo adresi yeni adrese kalıcı (301) olarak yönlenir, ziyaretçi ve sıralama kaybı olmaz.</p>'.
+            '<div class="domain-examples"><div><strong>VetZimo adresiniz</strong><a href="'.$standard.'">'.$standard.'</a></div>'.
+            '<div><strong>Özel alan adıyla görünüm</strong><code>https://'.self::e($example).'/iletisim</code></div></div>';
+        if ($verified) {
+            $html.='<p class="publish-guide-status domain-live" role="status">Siteniz kendi alan adınızda yayında ve arama motorları bu adresi indeksler: <a href="https://'.self::e($host).'">https://'.self::e($host).'</a></p>';
+        }
+        $html.='<ol class="domain-steps four">'.
+            $step($host!=='',$host==='','1. Alan adını kaydedin',$host!==''?'<code>'.self::e($host).'</code>':'Aşağıya kullanacağınız adresi yazın. Örneğin www.klinikadiniz.com.').
+            $step($ready,$host!=='' && !$ready,'2. Alan adını sunucuya yönlendirin',
+                'Alan adı sağlayıcınızın DNS panelinde @ ve www için A kaydı oluşturun.'.($ip!==''?' <code>A → '.self::e($ip).'</code>':' <em>Sunucu adresini merkez iletir.</em>')).
+            $step($ready,$host!=='' && !$ready,'3. Sunucu ve SSL kurulumu (merkez)',
+                $ready?'Alan adı sunucuda tanımlı ve HTTPS sertifikası hazır.':
+                ($requested?'Kurulum talebiniz '.self::e(date('d.m.Y H:i',$requested)).' tarihinde merkeze iletildi.':'Merkez alan adınızı sunucuya ekler ve ücretsiz SSL sertifikasını etkinleştirir.')).
+            $step($verified,$ready && !$verified,'4. Sahipliği doğrulayın',
+                $verified?'DNS doğrulandı, site bu adreste yayında.':'TXT kaydını ekleyip aşağıdan doğrulayın.').
+            '</ol>';
+        $html.=$this->form('yayin',$site,self::fields(['host'=>'Özel alan adı'],['host'=>$host]),'<button>Alan adını kaydet</button>','domain');
+        if ($host!=='') {
+            $html.='<dl class="dns-record"><div><dt>Tür</dt><dd>TXT</dd></div><div><dt>Ad</dt><dd><code>_vetnet.'.self::e($host).'</code></dd></div>'.
+                '<div><dt>Değer</dt><dd><code>vetnet='.self::e($site['domain_token']).'</code></dd></div>'.
+                ($ip!==''?'<div><dt>A kaydı</dt><dd><code>@</code> ve <code>www</code> → <code>'.self::e($ip).'</code></dd></div>':'').'</dl>';
+            if ($ready && !$verified) $html.=$this->form('yayin',$site,'','<button class="secondary">DNS kaydını doğrula</button>','verify');
+            if (!$ready && !$center) {
+                $html.=$this->form('yayin',$site,'<label class="wide">Merkeze not (isteğe bağlı)<textarea name="domain_note" rows="2" maxlength="240" placeholder="Örnek: DNS kayıtlarını ekledim, alan adı sağlayıcım …">'.
+                    self::e($site['domain_note']??'').'</textarea></label>',
+                    '<button>'.($requested?'Kurulum talebini yenile':'Merkezden kurulum iste').'</button>','domain_request');
+            }
+            if ($center) {
+                $html.='<div class="domain-center"><h3>Merkez işlemleri</h3>'.
+                    ($requested&&!$ready?'<p class="hint">Bayi '.self::e(date('d.m.Y H:i',$requested)).' tarihinde kurulum istedi.</p>'.(($site['domain_note']??'')!==''?'<p class="hint">Not: '.self::e($site['domain_note']).'</p>':''):'').
+                    '<ol class="hint"><li>cPanel › Alan Adları › Yeni alan adı oluşturun (belge kökü VetZimo ile ortak): <code>'.self::e($host).'</code></li>'.
+                    '<li>cPanel › SSL/TLS Durumu › AutoSSL çalıştır (DNS bayide yönlendirilmiş olmalı).</li><li>Aşağıdan yayına alın, ardından DNS doğrulamasını yapın.</li></ol>'.
+                    $this->form('yayin',$site,'',!empty($site['host_live'])?'<button class="secondary">Alan adı yayınını durdur</button>':'<button>Sunucuda hazır, yayına al</button>',
+                        !empty($site['host_live'])?'domain_off':'domain_live').'</div>';
+            }
+        }
+        return $html.'<p class="hint">Hem www hem de www içermeyen adresi kullanacaksanız, birini bu ekranda kaydedin. Diğerini hosting panelinden kaydettiğiniz adrese yönlendirin. Alan adını kaldırmak için alanı boşaltıp kaydedin; site VetZimo adresinde yayına devam eder.</p></section>';
+    }
     private function form(string $tab,?array $site,string $fields,string $actions='',string $action='save',bool $uploads=false): string
     {
         $actions=$actions?:'<button>'.($site && $site['published']?'Kaydet':'Taslağı kaydet').'</button>';
@@ -370,7 +427,7 @@ final class WebBuilderAdmin
     {
         $palette=preg_match('/\A[a-z]{3,12}\z/',self::$palette)?self::$palette:'';
         return '<!doctype html><html lang="tr"'.($palette!==''?' data-theme="'.$palette.'" class="builder-surface"':'').'><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'.
-            '<meta name="robots" content="noindex,nofollow"><title>'.self::e($title).' · VetZimo</title><link rel="stylesheet" href="/web-builder-admin.css?v=41">'.
+            '<meta name="robots" content="noindex,nofollow"><title>'.self::e($title).' · VetZimo</title><link rel="stylesheet" href="/web-builder-admin.css?v=42">'.
             ($palette!==''?'<link rel="stylesheet" href="/themes.css?v=20261126-r10"><link rel="stylesheet" href="/surface-themes.css?v=20261126-r5">':'').
             '<script src="/web-builder-admin.js?v=40" defer></script></head>'.
             '<body class="'.self::e(trim($class.(self::embedded()?' builder-embedded':''))).'">'.$contents.'</body></html>';
@@ -699,18 +756,7 @@ final class WebBuilderAdmin
         if (($get['yayinda']??'')==='1' && $site['published']) {
             $body.='<p class="publish-guide-status" role="status">Siteniz yayımlandı. <a href="'.$addr.'">Yayındaki siteyi aç</a></p>';
         }
-        $body.='<section class="domain-guide" aria-labelledby="domain-title"><h2 id="domain-title">Sitenizi kendi alan adınızla açın</h2>'.
-            '<div class="domain-examples"><div><strong>VetZimo adresiniz</strong><a href="'.$standard.'">'.$standard.'</a></div>'.
-            '<div><strong>Özel alan adıyla görünüm</strong><code>https://'.self::e($host).'/iletisim</code></div></div>'.
-            '<ol class="domain-steps"><li><strong>1. Alan adını kaydedin</strong><p>Kullanacağınız adresi aşağıya yazın. Örneğin www.klinikadiniz.com.</p></li>'.
-            '<li><strong>2. DNS ve HTTPS kurulumunu yapın</strong><p>Hosting yöneticinizden alan adını VetZimo yayın sunucusuna bağlamasını ve HTTPS sertifikasını etkinleştirmesini isteyin. DNS hedefini hosting yöneticinizden alın. Özel adresin VetZimo yayın ayarlarına eklenmesini isteyin.</p></li>'.
-            '<li><strong>3. Sahipliği doğrulayın</strong><p>Aşağıda verilen TXT kaydını alan adı sağlayıcınızın DNS paneline ekleyin. Ardından bu ekrandan doğrulayın.</p></li></ol>';
-        $body.=$this->form('yayin',$site,self::fields(['host'=>'Özel alan adı'],['host'=>$site['custom_host']]),'<button>Alan adını kaydet</button>','domain');
-        if ($site['custom_host']) $body.='<dl class="dns-record"><div><dt>Tür</dt><dd>TXT</dd></div><div><dt>Ad</dt><dd><code>_vetnet.'.self::e($site['custom_host']).'</code></dd></div>'.
-            '<div><dt>Değer</dt><dd><code>vetnet='.self::e($site['domain_token']).'</code></dd></div></dl>'.
-            '<p>'.($site['domain_verified']?'DNS doğrulandı.':'DNS doğrulaması bekliyor.').'</p>'.
-            $this->form('yayin',$site,'','<button class="secondary">DNS kaydını doğrula</button>','verify');
-        $body.='<p class="hint">Hem www hem de www içermeyen adresi kullanacaksanız, birini bu ekranda kaydedin. Diğerini hosting panelinden kaydettiğiniz adrese yönlendirin.</p></section>';
+        $body.=$this->domainGuide($site,$standard,$host);
         $select='';
         foreach ($this->web->query('SELECT id,created_at FROM clinic_web_release WHERE partner_id=? ORDER BY id DESC LIMIT 30',[$site['partner_id']])->fetchAll() as $row) {
             $select.='<option value="'.(int)$row['id'].'">#'.(int)$row['id'].' · '.self::e($row['created_at']).'</option>';

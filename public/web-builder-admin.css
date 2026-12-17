@@ -95,6 +95,8 @@ h1,h2,h3{line-height:1.16}h1{font-size:clamp(1.65rem,4vw,2.4rem);margin:0 0 20px
 .dns-record{display:grid;gap:6px}
 .dns-record>div{display:flex;gap:14px}
 .dns-record dd{margin:0;min-width:0}
+.dns-record dt{flex:0 0 auto;min-width:3.6em;white-space:nowrap;font-weight:700}
+@media(max-width:480px){.dns-record>div{flex-direction:column;gap:4px}}
 .publish-guide-status{padding:12px;background:#e6f5ec;color:#1c664b;border-radius:10px}
 @media(max-width:680px){.domain-examples,.domain-steps{grid-template-columns:1fr}}
 
@@ -144,3 +146,24 @@ h1,h2,h3{line-height:1.16}h1{font-size:clamp(1.65rem,4vw,2.4rem);margin:0 0 20px
 @media(max-width:640px){.tv-grid,.tv-features{grid-template-columns:1fr}.tv-all{padding:16px}}
 @media(prefers-reduced-motion:reduce){.tv-card,.tv-features li,.tv-inspect,.tv-inspect::after{animation:none}.tv-shot img{transition:none}}
 .theme-demo-link{display:inline-block;margin-top:6px;font-size:.84rem;font-weight:750}
+.domain-lead{margin:0 0 14px;color:var(--muted)}
+.domain-steps.four{grid-template-columns:repeat(4,minmax(0,1fr));margin:14px 0}
+.domain-step{position:relative;border-top:4px solid var(--line)!important}
+.domain-step.active{border-top-color:#c58a12!important}
+.domain-step.done{border-top-color:#1c8a5a!important}
+.domain-step-state{display:inline-block;margin-bottom:6px;padding:2px 9px;border-radius:999px;font-size:.74rem;font-weight:750;background:var(--canvas);color:var(--muted)}
+.domain-step.active .domain-step-state{background:#fdf1d8;color:#7a5200}
+.domain-step.done .domain-step-state{background:#e6f5ec;color:#1c664b}
+.domain-step strong{display:block}
+.domain-center{margin-top:14px;padding:14px;border:1px dashed var(--accent);border-radius:12px;background:var(--paper)}
+.domain-center h3{margin:0 0 8px}
+.domain-center ol{margin:0 0 6px;padding-left:20px}
+.domain-filter{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px}
+.domain-badge{margin-left:8px;padding:1px 8px;border-radius:999px;background:#fff;color:#7a5200;font-size:.78rem}
+.domain-line{margin:6px 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.publish-state.warn{color:#7a5200;background:#fdf1d8}
+@media(max-width:980px){.domain-steps.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.domain-steps.four{grid-template-columns:1fr}}
+.managed-site:has(.domain-line){grid-template-columns:minmax(0,1fr)}
+.managed-site:has(.domain-line)>.controls{justify-content:flex-start}
+.domain-line code{overflow-wrap:anywhere}

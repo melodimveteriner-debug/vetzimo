@@ -67,9 +67,10 @@ final class WebBuilderRoutes
             WebBuilderAdmin::$palette=(new Appearance($db))->read()['palette']?:'prizma';
             $plans=(new Commerce($db))->catalog();
             $search=is_string($_GET['q']??null)&&preg_match('/\A.{0,120}\z/us',$_GET['q'])?trim($_GET['q']):'';
+            $domains=($_GET['alan']??'')==='1';
             $requestedPage=WebBuilderAdmin::pageNumber($_GET['sayfa']??1);
-            $centerUrl=static function(int $page) use($search): string {
-                $params=($search!==''?['q'=>$search]:[])+($page>1?['sayfa'=>$page]:[]);
+            $centerUrl=static function(int $page) use($search,$domains): string {
+                $params=($search!==''?['q'=>$search]:[])+($domains?['alan'=>'1']:[])+($page>1?['sayfa'=>$page]:[]);
                 return '/yonetim/web-siteleri'.($params?'?'.http_build_query($params):'');
             };
             if ($method==='POST') {
@@ -86,6 +87,15 @@ final class WebBuilderRoutes
                         $web->moderate($row,$action);
                         $center->audit($owner['account_id'],'web.site.'.$action,$id);
                     });
+                    header('Location: '.$centerUrl($requestedPage),true,303);exit;
+                }
+                if (in_array($action,['domain_live','domain_off'],true)) {
+                    $id=WebBuilder::text($_POST['partner']??'',80);
+                    $row=$web->site($id);
+                    if (!$row) self::editorError('Site bulunamadı.',404);
+                    if ((string)($row['custom_host']??'')!==WebBuilder::text($_POST['host']??'',253)) self::editorError('Alan adı değişti. Önce yönetim sayfasını yenileyin.',409);
+                    try { $web->setHostLive($row,$action==='domain_live',$now); } catch (RuntimeException $error) { self::editorError($error->getMessage(),422); }
+                    $center->audit($owner['account_id'],'web.domain.'.($action==='domain_live'?'live':'off'),$id.' '.$row['custom_host']);
                     header('Location: '.$centerUrl($requestedPage),true,303);exit;
                 }
                 $id=WebBuilder::text($_POST['plan']??'',80);
@@ -127,19 +137,23 @@ final class WebBuilderRoutes
                 $term='%'.strtr($search,['!'=>'!!','%'=>'!%','_'=>'!_']).'%';
                 $params=array_fill(0,4,$term);
             }
+            if ($domains) $where.=' AND s.custom_host IS NOT NULL';
             $total=(int)$web->query('SELECT COUNT(*)'.$where,$params)->fetchColumn();
             $limit=WebBuilderAdmin::PAGE_SIZE;
             $last=max(1,(int)ceil($total/$limit));
             $page=min($requestedPage,$last);
             $offset=($page-1)*$limit;
-            $rows=$web->query("SELECT s.partner_id,s.slug,s.custom_host,s.domain_verified,(s.published IS NOT NULL) AS published,s.revision,
+            $rows=$web->query("SELECT s.partner_id,s.slug,s.custom_host,s.domain_verified,s.host_live,s.domain_request_at,s.domain_note,(s.published IS NOT NULL) AS published,s.revision,
                 c.status AS moderation,a.name,a.code,$title AS site_name,
                 JSON_UNQUOTE(JSON_EXTRACT(s.draft,'$.theme')) AS theme".$where.
-                " ORDER BY s.updated_at DESC,s.partner_id LIMIT $limit OFFSET $offset",$params)->fetchAll();
+                " ORDER BY ".($domains?'(s.host_live=0 AND s.domain_request_at>0) DESC,s.domain_request_at DESC,':'')."s.updated_at DESC,s.partner_id LIMIT $limit OFFSET $offset",$params)->fetchAll();
+            $pending=(int)$web->query('SELECT COUNT(*) FROM clinic_web_site WHERE custom_host IS NOT NULL AND host_live=0 AND domain_request_at>0')->fetchColumn();
             $html.='<section class="management-list"><div class="section-heading"><h2>Bayilerin web siteleri</h2><span class="list-count">'.$total.' site</span></div>'.
                 '<form class="center-search" method="get" action="/yonetim/web-siteleri"><label>Bayi veya site adıyla ara'.
                 '<input type="search" name="q" maxlength="120" value="'.$e($search).'" placeholder="Bayi, site adı veya kısa adres"></label>'.
-                '<button>Ara</button>'.($search!==''?'<a class="button secondary" href="/yonetim/web-siteleri">Temizle</a>':'').'</form>'.
+                ($domains?'<input type="hidden" name="alan" value="1">':'').'<button>Ara</button>'.($search!==''?'<a class="button secondary" href="/yonetim/web-siteleri'.($domains?'?alan=1':'').'">Temizle</a>':'').'</form>'.
+                '<nav class="domain-filter" aria-label="Site filtresi"><a class="button'.($domains?' secondary':'').'" href="/yonetim/web-siteleri">Tüm siteler</a>'.
+                '<a class="button'.($domains?'':' secondary').'" href="/yonetim/web-siteleri?alan=1">Özel alan adları'.($pending?' <span class="domain-badge">'.$pending.' talep</span>':'').'</a></nav>'.
                 ($rows?'<ul class="managed-sites">':'<p class="list-empty">'.($search!==''?'Aramanıza uyan site bulunamadı.':'Henüz site oluşturulmamış.').'</p>');
             foreach ($rows as $row) {
                 $partner=$e($row['partner_id']);
@@ -148,9 +162,17 @@ final class WebBuilderRoutes
                 $status=$paused?'Merkez tarafından kapalı':($row['published']?'Yayında':'Taslak');
                 $html.='<li class="managed-site"><div><h3>'.$e($row['site_name']?:$row['name']).'</h3>'.
                     '<p>'.$e($row['name']).' · '.$e($row['code']).'</p>'.
-                    '<p class="hint">'.$e(WebBuilder::THEMES[$row['theme']][0]??$row['theme']).' · '.$e($web->base($row)).'</p></div>'.
+                    '<p class="hint">'.$e(WebBuilder::THEMES[$row['theme']][0]??$row['theme']).' · '.$e($web->base($row)).'</p>'.
+                    ($row['custom_host']?'<p class="domain-line"><code>'.$e($row['custom_host']).'</code> '.
+                        ($row['host_live']&&$row['domain_verified']?'<span class="publish-state live">Alan adında yayında</span>':
+                        ($row['host_live']?'<span class="publish-state">Sunucu hazır, bayinin DNS doğrulaması bekleniyor</span>':
+                        ($row['domain_request_at']?'<span class="publish-state warn">Bayi kurulum istedi · '.$e(date('d.m.Y H:i',(int)$row['domain_request_at'])).'</span>':'<span class="publish-state">Sunucu kurulumu bekliyor</span>'))).
+                        ($row['domain_note']!==''&&!$row['host_live']?' <small class="hint">Not: '.$e($row['domain_note']).'</small>':'').'</p>':'').'</div>'.
                     '<div class="controls"><span class="publish-state'.(!$paused&&$row['published']?' live':'').'">'.$status.'</span>'.
                     '<a class="button" href="/web-sitem/merkez/'.$partner.'">Siteyi düzenle</a>'.
+                    ($row['custom_host']?'<form method="post"><input type="hidden" name="partner" value="'.$partner.'"><input type="hidden" name="host" value="'.$e($row['custom_host']).'">'.
+                        ($row['host_live']?'<button name="site_action" value="domain_off" class="secondary">Alan adı yayınını durdur</button>':'<button name="site_action" value="domain_live">Sunucuda hazır, yayına al</button>').'</form>'.
+                        '<a class="button secondary" href="/web-sitem/merkez/'.$partner.'?tab=yayin#domain-title">Alan adı ayarları</a>':'').
                     '<form method="post">'.$target.'<button name="site_action" value="'.($paused?'resume':'pause').'" class="secondary">'.($paused?'Yayın engelini kaldır':'Yayından kaldır').'</button></form></div>'.
                     '<details><summary>Siteyi kalıcı olarak sil</summary><p>Site içeriği, görseller ve yayın geçmişi silinir. Klinik randevu kayıtları korunur.</p>'.
                     '<form method="post" class="controls">'.$target.'<label>Onay için <strong>'.$e($row['slug']).'</strong> yazın<input name="confirm_slug" required></label>'.
@@ -261,6 +283,14 @@ final class WebBuilderRoutes
                 }
             }
             if (!$row) self::missing();
+            // Özel alan adı doğrulanıp yayına alındıysa eski /web/kisa-ad adresi kalıcı olarak alan adına yönlenir (arama motoru tek adresi indeksler).
+            // Hasta sahibi oturumu isteyen sayfalar VetZimo çerezine bağlı olduğundan yönlendirilmez.
+            if (!$external && in_array($method,['GET','HEAD'],true) && !in_array($route,['randevu','evde-hizmet','evden-takip'],true) && ($canonical=$web->canonicalBase($row))) {
+                $suffix=$route===''?'':'/'.implode('/',array_map(rawurlencode(...),explode('/',$route)));
+                header('Location: '.$canonical.$suffix.($_GET?'?'.http_build_query($_GET):''),true,301);
+                header('Cache-Control: public, max-age=3600');
+                exit;
+            }
             $base=$external?'https://'.$host:$config['origin'].'/web/'.$row['slug'];
             $draft=WebBuilder::decode($row['snapshot']);
             if (!$external && in_array($route,['randevu','evde-hizmet','evden-takip'],true)) $actor=$sessions->resolve($_COOKIE,$now);

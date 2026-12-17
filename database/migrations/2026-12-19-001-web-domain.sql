@@ -1,0 +1,2 @@
+-- Bayi web sitesi özel alan adı: merkezin sunucuda hazır işaretlemesi (config dosyasına elle ekleme gerekmez) ve bayinin kurulum talebi.
+ALTER TABLE clinic_web_site ADD COLUMN IF NOT EXISTS host_live TINYINT NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS domain_live_at INT UNSIGNED NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS domain_request_at INT UNSIGNED NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS domain_note VARCHAR(240) NOT NULL DEFAULT ''

@@ -212,9 +212,63 @@ final class WebBuilder
     {
         return $this->config['origin'].'/web/'.$row['slug'];
     }
+    /** @var array<string,bool> */
+    private array $liveHosts=[];
     public function hostReady(string $host): bool
     {
-        return self::acceptsHost($this->config,$host);
+        if (self::acceptsHost($this->config,$host)) return true;
+        if ($host==='') return false;
+        return $this->liveHosts[$host]??=self::liveHost($this->db,$host);
+    }
+    /** Merkezin yönetim panelinden "sunucuda hazır" olarak işaretlediği özel alan adı (config listesine ek). */
+    public static function liveHost(PDO $db,string $host): bool
+    {
+        if (!preg_match('/\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\z/D',$host) || strlen($host)>253) return false;
+        try {
+            $q=$db->prepare('SELECT 1 FROM clinic_web_site WHERE custom_host=? AND host_live=1 LIMIT 1');
+            $q->execute([$host]);
+            return (bool)$q->fetchColumn();
+        } catch (\PDOException) { return false; } // sütun henüz eklenmediyse eski davranış
+    }
+    /** Alan adı hem doğrulanmış hem yayına hazırsa eski /web/kisa-ad adresinin kalıcı yönleneceği adres. */
+    public function canonicalBase(array $row): ?string
+    {
+        $base=$this->base($row);
+        return $base!==$this->standardUrl($row)?$base:null;
+    }
+    /** Merkez: alan adını sunucuda (cPanel alias + SSL) hazır olarak işaretler ya da yayından çıkarır. */
+    public function setHostLive(array $row,bool $live,int $now): void
+    {
+        if ($live && empty($row['custom_host'])) throw new RuntimeException('Önce bu siteye bir özel alan adı kaydedin.',422);
+        $this->query('UPDATE clinic_web_site SET host_live=?,domain_live_at=?,domain_request_at=IF(?,0,domain_request_at) WHERE partner_id=? AND custom_host<=>?',
+            [$live?1:0,$live?$now:0,$live?1:0,$row['partner_id'],$row['custom_host']?:null]);
+        unset($this->liveHosts[(string)$row['custom_host']]);
+    }
+    /** Bayi: merkezden alan adı kurulumu ister (tek talep, 12 saatte bir yeniden bildirilebilir). */
+    public function requestDomain(array $row,string $note,int $now): bool
+    {
+        if (empty($row['custom_host'])) throw new RuntimeException('Önce kullanacağınız alan adını kaydedin.',422);
+        if (!empty($row['host_live'])) throw new RuntimeException('Alan adınız sunucuda zaten hazır. DNS kaydını doğrulayabilirsiniz.',409);
+        $again=(int)($row['domain_request_at']??0)<$now-43200;
+        $this->query('UPDATE clinic_web_site SET domain_request_at=?,domain_note=? WHERE partner_id=?',[$now,$note,$row['partner_id']]);
+        if ($again) {
+            $name=(string)($this->query('SELECT name FROM partner_account WHERE id=?',[$row['partner_id']])->fetchColumn()?:$row['partner_id']);
+            (new AppHub($this->db,$this->config))->notifyCenter('system','Alan adı kurulum talebi',
+                mb_substr($name,0,80).' bayisi '.$row['custom_host'].' alan adının web sitesine bağlanmasını istiyor.',
+                '/yonetim/web-siteleri?alan=1','web-domain:'.$row['partner_id'].':'.$now,$now);
+        }
+        return $again;
+    }
+    /** Bayinin alan adını yönlendireceği sunucu adresi (A kaydı). */
+    public function serverAddress(): string
+    {
+        $ip=(string)($this->config['webBuilderServerIp']??'');
+        if ($ip==='') {
+            $origin=(string)parse_url($this->config['origin'],PHP_URL_HOST);
+            $found=$origin!==''?gethostbyname($origin):'';
+            $ip=$found!==$origin?$found:'';
+        }
+        return filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4)?$ip:'';
     }
     public static function acceptsHost(array $config,string $host): bool
     {
@@ -391,7 +445,8 @@ final class WebBuilder
             $host===parse_url($this->config['origin'],PHP_URL_HOST))) throw new RuntimeException('Geçerli bir özel alan adı girin.',422);
         $token=$row['custom_host']===$host?$row['domain_token']:bin2hex(random_bytes(24));
         try {
-            $this->query('UPDATE clinic_web_site SET custom_host=?,domain_token=?,domain_verified=0 WHERE partner_id=?',[$host?:null,$token,$row['partner_id']]);
+            $same=$row['custom_host']===($host?:null);
+            $this->query('UPDATE clinic_web_site SET custom_host=?,domain_token=?,domain_verified=0'.($same?'':',host_live=0,domain_live_at=0,domain_request_at=0').' WHERE partner_id=?',[$host?:null,$token,$row['partner_id']]);
         } catch (PDOException $e) {
             if ((int)($e->errorInfo[1]??0)===1062) throw new RuntimeException('Alan adı kullanılıyor.',409);
             throw $e;

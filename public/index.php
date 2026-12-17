@@ -186,6 +186,10 @@ try {
     $originPort = parse_url($origin, PHP_URL_PORT) ?? 443;
     $primaryHost = $host === $originHost.':'.$originPort || ($originPort===443 && $host===$originHost);
     $externalWeb = !$primaryHost && VetNet\Cpanel\WebBuilder::acceptsHost($config,$host);
+    if (!$primaryHost && !$externalWeb && preg_match('/\A[a-z0-9.-]{4,253}\z/D',$host)) {
+        // Yönetim panelinden "sunucuda hazır" işaretlenen bayi alan adları (config listesine elle ekleme gerekmez).
+        try { $externalWeb = VetNet\Cpanel\WebBuilder::liveHost(Database::connect($config['dsn'],$config['username'],$config['password']),$host); } catch (\Throwable) {}
+    }
     if (!$primaryHost && !$externalWeb) throw new RuntimeException('Site bulunamadı.',404);
     if ($primaryHost && $path==='/.well-known/assetlinks.json' && in_array($method,['GET','HEAD'],true)) {
         header('Content-Type: application/json; charset=utf-8');
