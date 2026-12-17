@@ -1,0 +1,87 @@
+/* Klinik Nabzı özel gün temaları (festive.js). Kahraman alanının renkleri değişmez; yalnız üstüne hareket katmanı ve alta tebrik şeridi eklenir. */
+.hn-hero>.hf-fx{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none;border-radius:inherit}
+.hn-hero.hf-solemn>.hf-fx{display:none}
+.hn-hero.hf-solemn::before{content:"";position:absolute;inset:0;background:linear-gradient(120deg,rgba(2,6,23,.55),rgba(15,23,42,.35));pointer-events:none}
+.hn-hero>.hn-fest{grid-column:1/-1;position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,440px);align-items:end;gap:10px 18px;margin:0 -8px -14px;padding:12px 44px 0 18px;min-height:112px;border-radius:18px;overflow:hidden;
+  background:linear-gradient(100deg,rgba(255,255,255,.15),rgba(255,255,255,.07) 55%,rgba(255,255,255,.04));-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px);border:1px solid rgba(255,255,255,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.12);animation:hf-in .7s cubic-bezier(.2,.8,.2,1) both}
+.hn-fest .hf-msg{align-self:center;padding:0 0 12px;min-width:0}
+.hn-fest .hf-title{display:block;font-size:clamp(19px,1.9vw,26px);line-height:1.2;font-weight:800;letter-spacing:-.01em;color:#fef3c7;
+  background:linear-gradient(90deg,#fff7d6 0%,#fde68a 30%,#ffffff 50%,#fde68a 70%,#fff7d6 100%);background-size:220% auto;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:hf-shine 7s linear infinite;text-wrap:balance}
+.hf-solemn .hn-fest .hf-title{background:none;-webkit-text-fill-color:#f8fafc;color:#f8fafc;animation:none}
+.hn-fest .hf-msg p{margin:5px 0 0;max-width:68ch;font-size:13.5px;line-height:1.55;color:rgba(255,255,255,.88)}
+.hn-fest .hf-tag{display:inline-flex;align-items:center;gap:6px;margin-top:9px;padding:3px 11px;border-radius:999px;font-size:12px;font-weight:700;color:#fde68a;background:rgba(253,230,138,.14);border:1px solid rgba(253,230,138,.34)}
+.hf-solemn .hn-fest .hf-tag{color:#e2e8f0;background:rgba(226,232,240,.1);border-color:rgba(226,232,240,.3)}
+.hn-fest .hf-art{align-self:end;display:flex;justify-content:flex-end;min-width:0;height:120px}
+.hn-fest .hf-art svg,.hn-fest .hf-art img{display:block;height:120px;width:auto;max-width:100%;overflow:visible}
+.hn-fest .hf-x{position:absolute;top:8px;right:10px;width:28px;height:28px;display:grid;place-items:center;padding:0;border:1px solid rgba(255,255,255,.22);border-radius:50%;background:rgba(15,23,42,.25);color:#fff;font-size:17px;line-height:1;cursor:pointer;opacity:.75;transition:opacity .2s,background .2s}
+.hn-fest .hf-x:hover,.hn-fest .hf-x:focus-visible{opacity:1;background:rgba(15,23,42,.5);outline:2px solid rgba(253,230,138,.6);outline-offset:1px}
+.hn-fest[dir=rtl]{padding:12px 18px 0 44px}
+.hn-fest[dir=rtl] .hf-x{right:auto;left:10px}
+.hn-fest[dir=rtl] .hf-art{justify-content:flex-start}
+
+/* Hareket katmanı */
+.hf-fx i,.hf-fx span{position:absolute;display:block}
+.hf-snow{top:-10px;border-radius:50%;background:#fff;box-shadow:0 0 5px rgba(255,255,255,.75);animation:hf-fall linear infinite,hf-sway ease-in-out infinite alternate}
+.hf-petal{top:-12px;width:10px;height:7px;border-radius:80% 0 80% 0;background:linear-gradient(135deg,#fdf2f8,#f9a8d4);opacity:.9;animation:hf-fall linear infinite,hf-sway ease-in-out infinite alternate}
+.hf-conf{top:-14px;width:7px;height:11px;border-radius:1.5px;opacity:.9;animation:hf-conf linear infinite}
+.hf-candy{top:-16px;width:26px;opacity:.95;animation:hf-conf linear infinite}
+.hf-candy svg,.hf-heart svg,.hf-paw svg{display:block;width:100%;height:auto}
+.hf-heart{bottom:-24px;opacity:.85;animation:hf-rise linear infinite}
+.hf-star{width:3px;height:3px;border-radius:50%;background:#fff7d6;box-shadow:0 0 6px 1px rgba(253,230,138,.85);animation:hf-twk 3.4s ease-in-out infinite}
+.hf-paw{width:18px;opacity:0;animation:hf-step 4.4s ease-in-out infinite}
+.hf-fw{width:0;height:0;animation:none}
+.hf-fw i{left:0;top:0;width:3.4px;height:3.4px;border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor,0 0 12px currentColor;opacity:0;animation:hf-burst 4.2s ease-out infinite;animation-delay:inherit}
+.hf-fly{top:3px;left:-120px;width:92px;filter:drop-shadow(0 0 6px rgba(253,230,138,.8));animation:hf-fly 24s linear infinite;animation-delay:-3s}
+.hf-fly svg{display:block;width:100%;height:auto}
+
+/* Sahne içi hareketler */
+.hn-fest .hf-tw{animation:hf-twk 2.6s ease-in-out infinite}
+.hn-fest .hf-pulse{transform-box:fill-box;transform-origin:center;animation:hf-pulse 2.8s ease-in-out infinite}
+.hn-fest .hf-swing{animation:hf-swing 4.8s ease-in-out infinite alternate}
+.hn-fest .hf-flick{animation:hf-flick 2.2s ease-in-out infinite}
+.hn-fest .hf-flame{transform-box:fill-box;transform-origin:50% 100%;animation:hf-flame 1.4s ease-in-out infinite alternate}
+.hn-fest .hf-bob{animation:hf-bob 3.6s ease-in-out infinite alternate}
+.hn-fest .hf-wave{animation:hf-wave 3.2s ease-in-out infinite alternate}
+.hn-fest .hf-fly-in{animation:hf-bob 3s ease-in-out infinite alternate}
+.hn-fest .hf-ecg{stroke-dasharray:240;stroke-dashoffset:240;animation:hf-draw 3.2s ease-in-out infinite}
+
+@keyframes hf-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes hf-shine{to{background-position:220% center}}
+@keyframes hf-fall{from{transform:translateY(-12px)}to{transform:translateY(380px)}}
+@keyframes hf-sway{from{translate:-9px 0}to{translate:9px 0}}
+@keyframes hf-conf{from{transform:translateY(-14px) rotate(0)}to{transform:translateY(380px) rotate(var(--r,360deg))}}
+@keyframes hf-rise{0%{transform:translateY(0);opacity:0}10%{opacity:.85}100%{transform:translateY(-380px) translateX(14px);opacity:0}}
+@keyframes hf-twk{0%,100%{opacity:.25}50%{opacity:1}}
+@keyframes hf-step{0%,100%{opacity:0}18%,50%{opacity:.22}}
+@keyframes hf-burst{0%{transform:rotate(var(--a)) translateX(0);opacity:0}6%{opacity:1}40%{transform:rotate(var(--a)) translateX(48px);opacity:.95}62%,100%{transform:rotate(var(--a)) translateX(58px) translateY(10px);opacity:0}}
+@keyframes hf-fly{0%{left:-120px;transform:translateY(8px) rotate(-4deg);opacity:0}3%{opacity:1}36%{left:calc(100% + 20px);transform:translateY(-2px) rotate(-4deg);opacity:1}37%,100%{left:calc(100% + 20px);opacity:0}}
+@keyframes hf-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.09)}}
+@keyframes hf-swing{from{transform:rotate(-3.5deg)}to{transform:rotate(3.5deg)}}
+@keyframes hf-flick{0%,100%{opacity:.32}40%{opacity:.5}60%{opacity:.26}}
+@keyframes hf-flame{from{transform:scale(1,1)}to{transform:scale(.88,1.12)}}
+@keyframes hf-bob{from{transform:translateY(-2.5px)}to{transform:translateY(2.5px)}}
+@keyframes hf-wave{from{transform:translateX(-5px)}to{transform:translateX(5px)}}
+@keyframes hf-draw{0%{stroke-dashoffset:240}55%,100%{stroke-dashoffset:0}}
+
+@media (max-width:900px){
+  .hn-hero>.hn-fest{grid-template-columns:minmax(0,1fr);padding-top:14px}
+  .hn-fest .hf-art{justify-content:center;height:104px}
+  .hn-fest .hf-art svg,.hn-fest .hf-art img{height:104px}
+  .hn-fest .hf-msg{padding-bottom:0}
+}
+@media (max-width:640px){
+  .hn-hero>.hn-fest{margin:2px -6px -8px;padding:12px 40px 0 14px;min-height:0}
+  .hn-fest[dir=rtl]{padding:12px 14px 0 40px}
+  .hn-fest .hf-title{font-size:18px}
+  .hn-fest .hf-msg p{font-size:13px}
+  .hn-fest .hf-art,.hn-fest .hf-art svg,.hn-fest .hf-art img{height:92px}
+  .hf-fly{width:70px}
+}
+@media (prefers-reduced-motion:reduce){
+  .hn-hero>.hf-fx{display:none}
+  .hn-fest,.hn-fest *{animation:none!important}
+  .hn-fest .hf-title{-webkit-text-fill-color:#fde68a}
+}
+@media print{.hn-fest,.hn-hero>.hf-fx{display:none!important}}
+
+.hn-hero.hf-on>.hn-ecg{opacity:.2!important;bottom:auto!important;top:6px!important;height:52px!important}
