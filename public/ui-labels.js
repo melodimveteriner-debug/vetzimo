@@ -33,7 +33,7 @@ const english={
   "SMS · WhatsApp · Abonelik mağazası":"SMS, WhatsApp and subscription store","Abonelik":"Subscription","Mesaj kredileri":"Messaging credits",
   "SMS ve WhatsApp":"SMS and WhatsApp","Gönderim geçmişi":"Delivery history","Toplu gönderim":"Bulk messaging","Mesaj şablonları":"Message templates",
   "Gelir ve gider kayıtları":"Income and expenses","Tahsilatlar":"Payments received","Tedarikçi Ödemeleri":"Supplier payments","Satışlar":"Sales","Kasa raporu":"Cash report",
-  "Yazar kasa cihazlarım":"My cash registers","Alışlar":"Purchases","Satış raporu":"Sales report","Tüm raporlar":"All reports","Bayi destek merkezi":"Dealer support center",
+  "Yazar kasa cihazlarım":"My cash registers","Alışlar":"Purchases","Satış raporu":"Sales report","Tüm raporlar":"All reports","Rapor Merkezi":"Report Center","Bayi destek merkezi":"Dealer support center",
   "Mesaj izleme":"Message tracking","Sağlayıcı ayarları":"Provider settings","Mesajlarım":"My messages","Yeni alış":"New purchase","Yeni ödeme":"New payment",
   "Yeni ürün":"New product","Yeni kasa hareketi":"New cash entry","Aşılar":"Vaccinations","Randevular":"Appointments","Muhasebe":"Accounting","Takvim":"Calendar",
   "Geciken":"Overdue","Son tahsilatlar":"Recent payments received","Son satışlar":"Recent sales","Hareket bulunamadı":"No transactions found",

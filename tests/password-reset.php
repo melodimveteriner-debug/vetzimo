@@ -102,7 +102,9 @@ $api->recover((object)['phone'=>'05557000222'],$t1,['origin'=>'https://ornek.tes
 $it=$r->list($staff,['client'=>'c-2'],$t1+5)[0];
 ok($it['status']==='queued','Hat bağlıyken SMS sıraya girmedi: '.$it['status']);
 $sms=$db->query("SELECT body FROM phone_outbox WHERE phone='+905557000222'")->fetchColumn();
-ok(is_string($sms) && str_contains($sms,'https://ornek.test/app#yenile/'),'SMS bağlantısı yok');
+// Uzun belirteçli bağlantı spam süzgecine takılmasın diye kısa koda çevrilir; kod yenileme sayfasına çözülür.
+ok(is_string($sms) && preg_match('~ornek\.test/k/([A-Za-z0-9]{10})~',$sms,$km)===1 && !str_contains($sms,'#yenile'),'SMS kısa bağlantısı yok');
+ok(str_starts_with((string)\VetNet\Cpanel\SmsCompliance::resolveLink($db,$km[1],$t1),'https://ornek.test/app#yenile/'),'Kısa bağlantı yenileme sayfasına çözülmedi');
 ok(!in_array('Şifre yenileme isteği bekliyor',$titles($staff,$t1+60),true),'Sırada beklerken hemen uyarı çıktı');
 ok($r->list($staff,['client'=>'c-2'],$t1+700)[0]['status']==='stuck' && in_array('Şifre yenileme isteği bekliyor',$titles($staff,$t1+700),true),'10 dk sırada kalan SMS uyarısı yok');
 $db->exec("UPDATE phone_outbox SET status='sent' WHERE phone='+905557000222'");

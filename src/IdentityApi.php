@@ -150,7 +150,8 @@ final class IdentityApi
         if ($method==='sms') {
             // Kliniğin kendi hattından (Telefon Bağlantısı); hat yoksa bağlantı ekranda gösterilir, elle/WhatsApp ile paylaşılır.
             $clinic=(string)($this->db->query('SELECT name FROM partner_account WHERE id='.$this->db->quote($actor['partner_id']))->fetchColumn() ?: 'Kliniğiniz');
-            $text=$clinic.' sizi VetZimo\'ya davet etti. Hesabınızı açmak için (24 saat geçerli): '.$link;
+            // Spam süzgeci: gönderen adı başta, bağlam açık, aciliyet dili yok; uzun bağlantı kuyrukta kısa okunur bağlantıya çevrilir.
+            $text=$clinic.': Ekibimize davet edildiniz. VetZimo hesabınızı açmak için: '.$link.' (24 saat geçerli). Bu daveti beklemiyorsanız dikkate almayınız.';
             try {
                 $gw=new PhoneGateway($this->db);
                 if ($gw->route($actor['partner_id'],'sms')) {

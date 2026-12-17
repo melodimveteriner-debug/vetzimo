@@ -4,6 +4,8 @@ namespace VetNet\Cpanel;
 
 require_once __DIR__.'/PhoneGateway.php';
 
+require_once __DIR__.'/SmsCompliance.php';
+
 use PDO;
 use RuntimeException;
 
@@ -175,7 +177,7 @@ final class DemoAuto
             if ($this->db->inTransaction()) $this->db->rollBack();
             throw $e;
         }
-        $sent = $this->sendActivation($created, $origin, $contact, $gateway, $s['linePartner'], 'demo-link:'.$leadId, $now);
+        $sent = $this->sendActivation($created, $origin, $contact, $gateway, $s['linePartner'], 'demo-link:'.$leadId, $now, (string)($lead['name'] ?? ''));
         $label = static fn(string $v) => ['sent' => 'gönderildi', 'failed' => 'hata', 'off' => 'gönderilemedi (kanal kapalı)'][$v] ?? $v;
         try {
             $this->db->prepare('UPDATE clinic_lead_review SET note=CONCAT(note,?) WHERE lead_id=? AND trial_partner=?')
@@ -189,14 +191,35 @@ final class DemoAuto
      * @param array{link:string,name:string,phone:string,email:string} $created
      * @return array{mail:string,sms:string} mail: sent|failed|off · sms: sent|whatsapp|failed|off
      */
-    public function sendActivation(array $created, string $origin, CenterContact $contact, PhoneGateway $gateway, string $linePartner, string $ref, int $now): array
+    public function sendActivation(array $created, string $origin, CenterContact $contact, PhoneGateway $gateway, string $linePartner, string $ref, int $now, string $person = ''): array
     {
         $url = rtrim($origin, '/').$created['link'];
         return $this->deliver($created['phone'], $created['email'], 'VetZimo demo hesabınız hazır · hesabınızı etkinleştirin',
             Center::welcomeText($created['name'] ?: 'Değerli bayimiz', $created['phone'], $url),
-            // Tek SMS (160 karakter) sınırında kalsın: bağlantı ~100 karakter, açıklama e-postada.
-            'VetZimo demonuz hazir, etkinlestirin: '.$url.' (72 saat)',
+            self::activationSms($person, $url),
             $ref, $contact, $gateway, $linePartner, $now);
+    }
+
+    /**
+     * Aktivasyon SMS'i (otomatik demo + yönetici onayı ortak). Spam süzgeci kuralları: gönderen adı başta, alıcıya adıyla
+     * hitap, Türkçe karakterler korunur (sade harfli "hazir/etkinlestirin" yazımı spam işaretidir), aciliyet/komut dili yok,
+     * bağlantı kısa ve okunur (uzun rastgele bağlantı kuyrukta vetzimo.com/k/... biçimine çevrilir), "size ait değilse" notu.
+     */
+    /** Başvuru sahibinin adı (SMS'te hitap için; bulunamazsa boş). */
+    public static function applicantName(PDO $db, string $leadId): string
+    {
+        try {
+            $q = $db->prepare('SELECT name FROM clinic_lead WHERE id=?');
+            $q->execute([$leadId]);
+            return trim((string)($q->fetchColumn() ?: ''));
+        } catch (\PDOException) { return ''; }
+    }
+
+    public static function activationSms(string $name, string $url): string
+    {
+        $name = trim((string)preg_replace('/\s+/u', ' ', $name));
+        $hello = $name !== '' ? 'Sayın '.mb_substr($name, 0, 24, 'UTF-8').', ' : '';
+        return 'VetZimo: '.$hello.'demo hesabınız hazır. Şifrenizi belirleyip hesabınızı açmak için: '.$url.' (3 gün geçerli). Başvuru size ait değilse dikkate almayınız.';
     }
 
     /**
@@ -216,12 +239,12 @@ final class DemoAuto
             $notice = 'existing';
             $subject = 'VetZimo · kayıtlı hesabınız bulunuyor';
             $mail = "Merhaba $name,\n\nDemo başvurunuzu aldık. Bu telefon numarası veya e-posta adresiyle açılmış bir VetZimo hesabınız zaten bulunuyor; ikinci bir demo hesabı açılmadı.\n\nGiriş: $login\nŞifrenizi hatırlamıyorsanız giriş ekranındaki \"Şifremi unuttum\" bağlantısıyla telefonunuza yeni şifre isteyebilirsiniz.\n\nBaşvuru numaranız: $leadId";
-            $sms = 'VetZimo: Bu numarayla kayitli hesabiniz var, yeni demo acilmadi. Giris: '.$login.' (Sifremi unuttum ile yenileyebilirsiniz)';
+            $sms = 'VetZimo: Sayın '.mb_substr($name, 0, 24, 'UTF-8').', bu numarayla kayıtlı bir hesabınız olduğu için yeni demo açılmadı. Giriş: '.preg_replace('~^https?://~', '', $login).' (şifrenizi "Şifremi unuttum" ile yenileyebilirsiniz).';
         } else {
             $notice = 'review';
             $subject = 'VetZimo demo başvurunuz alındı';
             $mail = "Merhaba $name,\n\n".$l['clinic']." için demo başvurunuzu aldık. Başvurunuz incelendikten sonra hesabınızı etkinleştirme bağlantısı (şifre belirleme ve telefondan imzalanan kabul formu) bu e-posta adresine ve telefonunuza SMS ile gönderilecek.\n\nBaşvuru numaranız: $leadId";
-            $sms = 'VetZimo demo basvurunuz alindi. Onaylaninca etkinlestirme baglantisi SMS ile gelecek. No: '.substr($leadId, 0, 8);
+            $sms = 'VetZimo: Sayın '.mb_substr($name, 0, 24, 'UTF-8').', demo başvurunuz alındı. Onaylandığında hesap açma bağlantınız SMS ile gönderilecek. Başvuru no: '.substr($leadId, 0, 8);
         }
         return $this->deliver((string)$l['phone'], (string)$l['email'], $subject, $mail, $sms, 'demo-note:'.$leadId, $contact, $gateway, $this->settings()['linePartner'], $now) + ['notice' => $notice];
     }
@@ -237,7 +260,7 @@ final class DemoAuto
             if ($contact->send($phone, $smsText, $ref.':'.$now, $now, ['sms'])) return ['sms' => 'sent'] + $out;
             $line = (new SmsProvider($this->db))->centerPartner('sms', $linePartner !== '' ? $linePartner : $this->centerLine());
             if ($line !== '') {
-                $gateway->enqueue($line, 'sms', $phone, CenterContact::gsm($smsText), 'center', 'sms:'.$ref.':'.$now, 0, $now, $now + 259200, 'Otomatik demo');
+                $gateway->enqueue($line, 'sms', $phone, SmsCompliance::clean($smsText), 'center', 'sms:'.$ref.':'.$now, 0, $now, $now + 259200, 'Otomatik demo');
                 return ['sms' => 'sent'] + $out;
             }
             if ($contact->send($phone, $smsText, $ref.':'.$now, $now, ['whatsapp'])) return ['sms' => 'whatsapp'] + $out;

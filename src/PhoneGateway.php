@@ -262,9 +262,13 @@ final class PhoneGateway
     public function duplicateOf(array $row): int
     {
         if ($row['source'] === 'test' || $row['channel'] === 'app' || str_starts_with((string)$row['source_ref'], 'test:')) return 0;
-        $q = $this->db->prepare("SELECT id FROM phone_outbox WHERE partner_id=? AND channel=? AND phone=? AND body=? AND id<>? AND created_at>?
+        // Başına gönderen adı eklenmiş metin, adsız eski kaydıyla da kopya sayılır (kural öncesi kuyruğa girmiş mesajlar).
+        $plain = $row['body'];
+        $prefix = $this->partnerName((string)$row['partner_id']);
+        if ($prefix !== '' && str_starts_with($plain, mb_substr(SmsCompliance::clean($prefix), 0, 40, 'UTF-8').': ')) $plain = mb_substr($plain, mb_strlen(mb_substr(SmsCompliance::clean($prefix), 0, 40, 'UTF-8').': ', 'UTF-8'), null, 'UTF-8');
+        $q = $this->db->prepare("SELECT id FROM phone_outbox WHERE partner_id=? AND channel=? AND phone=? AND body IN (?,?) AND id<>? AND created_at>?
             AND status IN ('claimed','sent','unknown') LIMIT 1");
-        $q->execute([$row['partner_id'], $row['channel'], $row['phone'], $row['body'], $row['id'], (int)$row['created_at'] - 86400]);
+        $q->execute([$row['partner_id'], $row['channel'], $row['phone'], $row['body'], $plain, $row['id'], (int)$row['created_at'] - 86400]);
         return (int)$q->fetchColumn();
     }
 
@@ -306,16 +310,39 @@ final class PhoneGateway
         // Ticari ileti (İYS 11/12) mesaj başına işaretlenir; bilgilendirme iletileri İYS süzgecine takılmaz.
         $iys = in_array($iys, SmsCompliance::COMMERCIAL, true) ? $iys : '';
         if (!in_array($channel, ['sms', 'whatsapp', 'app'], true) || !in_array($source, ['reminder', 'bulk', 'inbox', 'test', 'manual', 'center'], true)) throw new RuntimeException('Kuyruk isteği geçersiz.', 422);
+        $raw = $body;
+        if ($channel === 'sms' && $source !== 'test' && $source !== 'inbox') {
+            // Spam süzgeci kuralları (SmsCompliance): uzun/rastgele kendi bağlantılarımız kısa ve okunur hale gelir, gönderen kimliği
+            // (klinik adı) yoksa başa eklenir; toplu mesajda kısaltma servisi ve birden çok bağlantı reddedilir.
+            if ($source === 'bulk') SmsCompliance::bulkGuard($body);
+            $body = SmsCompliance::shortLinks($this->db, $body, $now);
+            if ($partner !== SmsProvider::CENTER_PARTNER) $body = SmsCompliance::brand($body, $this->partnerName($partner));
+            if (mb_strlen($body) > 4000) throw new RuntimeException('Mesaj 1-4000 karakter olmalı.', 422);
+        }
         // Çift gönderim koruması: aynı kayıt (kaynak + referans) zaten kuyruktaysa yeni mesaj açılmaz.
         $q = $this->db->prepare('SELECT id FROM phone_outbox WHERE source=? AND source_ref=?');
         $q->execute([$source, mb_substr($ref, 0, 190)]);
         if ($existing = (int)$q->fetchColumn()) return $existing;
         if ($source !== 'test' && $channel !== 'app' && !str_starts_with($ref, 'test:')) {
             // Aynı alıcıya aynı metin son 24 saatte gönderildiyse/kuyruktaysa ikinci kez gönderilmez (çift tıklama, yeniden kaydetme, döngü).
-            $same = $this->db->prepare("SELECT id FROM phone_outbox WHERE partner_id=? AND channel=? AND phone=? AND body=? AND created_at>?
+            // Ham metin de karşılaştırılır: kimlik/kısa bağlantı eklenmeden önce kuyruğa girmiş aynı mesaj da kopya sayılır.
+            $same = $this->db->prepare("SELECT id FROM phone_outbox WHERE partner_id=? AND channel=? AND phone=? AND body IN (?,?) AND created_at>?
                 AND status IN ('queued','claimed','sent','unknown') ORDER BY id DESC LIMIT 1");
-            $same->execute([$partner, $channel, $phone, $body, $now - 86400]);
+            $same->execute([$partner, $channel, $phone, $body, $raw, $now - 86400]);
             if ($dup = (int)$same->fetchColumn()) return $dup;
+            // Toplu mesaj (KVKK onay kampanyası hariç): aynı kişiye 24 saatte 1, 30 günde en çok 4. Sık toplu mesaj alan kişinin
+            // "spam bildir" tıklaması gönderici başlığının ve numaranın itibarını düşürür.
+            if ($source === 'bulk' && !str_starts_with($ref, 'kvkk:')) {
+                // Aynı kişiye eşzamanlı toplu mesajlar sırayla denetlenir (çoklu süreçte sınır aşılmaz); kilit işlev bitince bırakılır.
+                $lockName = 'vz-bulkcap-'.substr(md5($partner.'|'.$phone), 0, 24);
+                $lk = $this->db->prepare('SELECT GET_LOCK(?,10)');
+                $lk->execute([$lockName]);
+                $bulkLock = new class($this->db, $lockName) {
+                    public function __construct(private PDO $db, private string $name) {}
+                    public function __destruct() { try { $this->db->prepare('SELECT RELEASE_LOCK(?)')->execute([$this->name]); } catch (\Throwable) {} }
+                };
+                if (($why = $this->bulkCap($partner, $phone, $now)) !== '') throw new RuntimeException($why, 429);
+            }
             // Bağlantılı tek kişilik mesajlar (davet, onay formu, onam, ödeme talebi, hoş geldin): kişi başına 10 dakikada 1, 24 saatte en çok 3.
             $kind = $source === 'manual' ? explode(':', $ref)[0] : '';
             if (in_array($kind, ['invite', 'permit', 'consent', 'payreq', 'welcome'], true)) {
@@ -364,6 +391,31 @@ final class PhoneGateway
         // Eşzamanlı aynı kayıt: kazanan satırın kredisi geçerlidir, kaybedenin ayırdığı (aynı referans) zaten tekildir.
         if ($via !== '') SmsProvider::kick($this->db);
         return (int)($row['id'] ?? 0);
+    }
+
+    /** Toplu mesaj alıcı sınırı aşıldıysa nedeni (boş = gönderilebilir). Önizleme ve kuyruk aynı kuralı kullanır. */
+    public function bulkCap(string $partner, string $phone, int $now): string
+    {
+        $c = $this->db->prepare("SELECT COALESCE(SUM(created_at>?),0),COUNT(*) FROM phone_outbox WHERE partner_id=? AND phone=? AND source='bulk' AND source_ref NOT LIKE 'kvkk:%' AND created_at>?
+            AND status IN ('queued','claimed','sent','unknown')");
+        $c->execute([$now - 86400, $partner, $phone, $now - 30 * 86400]);
+        [$day, $month] = array_map('intval', $c->fetch(PDO::FETCH_NUM));
+        if ($day >= SmsCompliance::BULK_PER_RECIPIENT_DAY) return 'Bu kişiye son 24 saatte toplu mesaj gönderildi; spam koruması nedeniyle ikinci toplu mesaj gönderilmez.';
+        if ($month >= SmsCompliance::BULK_PER_RECIPIENT_MONTH) return 'Bu kişiye son 30 günde '.SmsCompliance::BULK_PER_RECIPIENT_MONTH.' toplu mesaj gönderildi; spam koruması nedeniyle bu ay başka toplu mesaj gönderilmez.';
+        return '';
+    }
+
+    private array $names = [];
+    public function partnerName(string $partner): string
+    {
+        if (!array_key_exists($partner, $this->names)) {
+            try {
+                $q = $this->db->prepare('SELECT name FROM partner_account WHERE id=?');
+                $q->execute([$partner]);
+                $this->names[$partner] = (string)($q->fetchColumn() ?: '');
+            } catch (\PDOException) { $this->names[$partner] = ''; }
+        }
+        return $this->names[$partner];
     }
 
     /** Paketteki aylık SMS/WhatsApp sınırı (boş = sınırsız) ve bu ayki kullanım. Aynı kaynak kaydının yeniden kuyruğa alınması sayılmaz. */
@@ -476,18 +528,35 @@ final class PhoneGateway
         return self::untilWindow($s, $now) > 0;
     }
 
-    /** Pencere açıksa 0, değilse açılmasına kalan saniye. */
-    public static function untilWindow(array $s, int $now): int
+    /**
+     * Pencere açıksa 0, değilse açılmasına kalan saniye. Kliniğin ayarladığı pencere yasal/operatör saatleriyle kesişir
+     * (SmsCompliance: hatırlatma $priority=1 → 08:30-21:00, toplu/ticari $priority=2 → 09:00-20:00, Türkiye saati);
+     * klinik 07:00 ya da 23:00 seçse bile mesaj gece/sabah erken gitmez. Kesişim boşsa yalnız yasal saatler geçerlidir.
+     */
+    public static function untilWindow(array $s, int $now, int $priority = 2): int
     {
         $local = (new \DateTimeImmutable('@'.$now))->setTimezone(new \DateTimeZone('Europe/Istanbul'));
         $t = (int)$local->format('G') * 60 + (int)$local->format('i');
-        [$h, $m] = array_map('intval', explode(':', $s['sendStart']));
+        [$h, $m] = array_map('intval', explode(':', (string)$s['sendStart']) + [1 => 0]);
         $start = $h * 60 + $m;
         $end = $start + (int)$s['sendHours'] * 60;
-        $inside = $end <= 1440 ? ($t >= $start && $t < $end) : ($t >= $start || $t < $end - 1440);
-        if ($inside) return 0;
-        $wait = ($start - $t + 1440) % 1440;
-        return max(60, $wait * 60 - (int)$local->format('s'));
+        $clinic = static fn(int $x): bool => $end <= 1440 ? ($x >= $start && $x < $end) : ($x >= $start || $x < $end - 1440);
+        [$la, $lb] = $priority === 1 ? SmsCompliance::REMINDER_HOURS : SmsCompliance::BULK_HOURS;
+        $legal = SmsCompliance::$enforceHours ? static fn(int $x): bool => $x >= $la && $x < $lb : static fn(int $x): bool => true;
+        if ($clinic($t) && $legal($t)) return 0;
+        // Kesişimin açılışı ya kliniğin başlangıcı ya da yasal başlangıçtır: en yakın uygun olanı seç.
+        $best = null;
+        foreach ([$start % 1440, $la] as $c) {
+            if (!$clinic($c) || !$legal($c)) continue;
+            $wait = ($c - $t + 1440) % 1440;
+            if ($wait === 0) $wait = 1440;
+            $best = $best === null ? $wait : min($best, $wait);
+        }
+        if ($best === null) { // klinik penceresi yasal saatlerle hiç kesişmiyor: yasal pencere uygulanır
+            if ($legal($t)) return 0;
+            $best = ($la - $t + 1440) % 1440;
+        }
+        return max(60, $best * 60 - (int)$local->format('s'));
     }
 
     /** Ayarlarla bir günde gönderilebilecek yaklaşık en çok mesaj. */
@@ -551,18 +620,20 @@ final class PhoneGateway
         // Toplu ve hatırlatma mesajları 30 dakikalık Android sınırının son 4 hakkını öncelikli işlere bırakır.
         if ($channel === 'sms' && $recent >= 25) return [[], 60];
         if ($this->sentSince($partner, $channel, self::dayStart($now)) >= $perDay) return [[], 900];
-        $until = self::untilWindow($s, $now);
+        $until = self::untilWindow($s, $now, 1);
         if ($until > 0) return [[], min(900, $until)];
+        // Hatırlatma penceresi açık ama toplu mesaj saati değilse (08:30-09:00, 20:00-21:00) yalnız hatırlatmalar alınır.
+        $maxPriority = self::untilWindow($s, $now, 2) > 0 ? 1 : 9;
         $interval = $channel === 'sms' ? $s['smsInterval'] : $s['waInterval'];
         $need = (int)round($interval * (0.8 + (crc32($partner.':'.$last) % 41) / 100));
         if ($gap < $need) return [[], max(3, $need - $gap)];
-        return [$this->claim($partner, $channel, $device, 1, false, $now), $need];
+        return [$this->claim($partner, $channel, $device, 1, false, $now, $maxPriority), $need];
     }
 
-    private function claim(string $partner, string $channel, string $device, int $limit, bool $priorityOnly, int $now): array
+    private function claim(string $partner, string $channel, string $device, int $limit, bool $priorityOnly, int $now, int $maxPriority = 9): array
     {
         if ($limit <= 0) return [];
-        $q = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND channel=? AND via='' AND status='queued' AND not_before<=?".($priorityOnly ? ' AND priority=0' : '').' ORDER BY priority,id LIMIT '.(int)$limit);
+        $q = $this->db->prepare("SELECT * FROM phone_outbox WHERE partner_id=? AND channel=? AND via='' AND status='queued' AND not_before<=?".($priorityOnly ? ' AND priority=0' : ' AND priority<='.(int)$maxPriority).' ORDER BY priority,id LIMIT '.(int)$limit);
         $q->execute([$partner, $channel, $now]);
         $jobs = [];
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {

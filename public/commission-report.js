@@ -49,6 +49,7 @@ export function mountCommissionReport(root, api) {
     for (const sale of api.sales()) {
       const date = String(sale.date || "");
       if (date < from || date > to) continue;
+      if (sale.status === "İptal") continue; // İptal edilen satış prime ve ciroya girmez (tüm raporlarla aynı kural).
       if (state.site && (api.saleSite ? api.saleSite(sale) : "") !== state.site) continue;
       const amount = Math.round(num(sale.amount) * 100);
       if (amount <= 0) continue;
@@ -188,10 +189,10 @@ export function mountCommissionReport(root, api) {
     const totals = rows.reduce((a, r) => ({total: a.total + r.total, commission: a.commission + r.commission, count: a.count + r.count}), {total: 0, commission: 0, count: 0});
     const tiles = el("div", "", {className: "cr-tiles"});
     const tile = (label, value) => { const d = el("div", "", {className: "cr-tile"}); d.append(el("strong", value), el("span", tr(label))); tiles.append(d); };
-    tile("Toplam ciro", money(totals.total)); tile("Toplam prim", money(totals.commission)); tile("Satış sayısı", String(totals.count)); tile("Personel", String(rows.length));
+    tile(state.rules.basis === "collected" ? "Prime esas tahsilat" : "Prime esas satış", money(totals.total)); tile("Toplam prim", money(totals.commission)); tile("Satış sayısı", String(totals.count)); tile("Personel", String(rows.length));
     const unassigned = rows.find(r => r.name === tr("Atanmamış"));
     const excl = state.rules.exclude || [];
-    const rateNote = el("p", (excl.length ? tr("Prime dahil olmayan") + ": " + excl.join(", ") + ". " : "") + (unassigned ? tr("Personeli girilmemiş satışlara prim hesaplanmaz.") + " " : "") + tr("Genel oran") + ": " + tr("Hizmet") + " %" + state.rules.service + " · " + tr("Ürün") + " %" + state.rules.product + " · " + tr(state.rules.basis === "collected" ? "Yalnız tahsil edilen tutar üzerinden" : "Satış tutarı üzerinden"), {className: "cr-muted"});
+    const rateNote = el("p", (excl.length ? tr("Prime dahil olmayan") + ": " + excl.join(", ") + ". " : "") + (unassigned ? tr("Personeli girilmemiş satışlara prim hesaplanmaz.") + " " : "") + tr("Genel oran") + ": " + tr("Hizmet") + " %" + state.rules.service + " · " + tr("Ürün") + " %" + state.rules.product + " · " + tr(state.rules.basis === "collected" ? "Yalnız tahsil edilen tutar üzerinden" : "Satış tutarı üzerinden") + ". " + tr("Bu tutar satış tarihine göre hesaplanır; iptal satışlar ve prime dahil olmayan personel hariçtir. İşletmenin tahsilat esaslı cirosu ve farkın açıklaması Raporlar sayfasındaki Ciro köprüsündedir."), {className: "cr-muted"});
 
     const card = el("section", "", {className: "cr-card"});
     if (!rows.length) card.append(el("p", tr("Bu dönemde satış yok."), {className: "cr-empty"}));

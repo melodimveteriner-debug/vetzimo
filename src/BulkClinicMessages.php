@@ -93,6 +93,9 @@ final class BulkClinicMessages
             if (!preg_match('/\A.{1,912}\z/usD',$body) || ($template && $template->channel!==($channel==='sms'?'SMS':'WhatsApp'))) {
                 throw new RuntimeException('Bu kanala ait geçerli bir mesaj metni veya şablon seçin.',422);
             }
+            // Spam koruması: kısaltma servisi bağlantısı (bit.ly vb.) ve birden çok bağlantı toplu SMS'te kabul edilmez.
+            if ($channel==='sms') SmsCompliance::bulkGuard($body);
+            $brandName=$channel==='sms'?$gateway->partnerName($partner):'';
             if (!$viaPhone && $channel==='whatsapp' && ($body!==($provider['bulkBody']??null) || empty($provider['bulkTemplate']))) {
                 throw new RuntimeException('Yönetimde tanımlanan onaylı WhatsApp toplu şablonunu seçin.',422);
             }
@@ -149,6 +152,9 @@ final class BulkClinicMessages
                 }
                 // SMS uyumu: işaretler sadeleştirilir; ticari iletiye kimlik + ret satırı eklenir (önizleme ve gönderim aynı metni kullanır).
                 if ($channel==='sms') $filled=$commercial?SmsCompliance::commercial($filled,(string)($clinic->name??''),$optOut):SmsCompliance::clean($filled);
+                // Gönderen kimliği (klinik adı) metinde yoksa başa eklenir; kuyruk da aynısını yapar, kredi önizlemeyle aynı kalır.
+                if ($channel==='sms') $filled=SmsCompliance::brand($filled,$brandName);
+                if ($channel==='sms' && $viaPhone && ($why=$gateway->bulkCap($partner,$phone,time()))!=='') {$results[]=$result+['reason'=>$why];continue;}
                 $phones[$phone]=true;
                 $characters=preg_match_all('/./us',$filled)+preg_match_all('/[\x{10000}-\x{10FFFF}]/u',$filled);
                 $units=$viaPhone?0:($channel==='whatsapp'?1:($characters<=70?1:(int)ceil($characters/67)));

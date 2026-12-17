@@ -78,7 +78,8 @@ $info=$gw->enqueue($partner,'sms','05321110001',"Sayın Ali · aşı günü yar�
 $com=$gw->enqueue($partner,'sms','05321110002',SmsCompliance::commercial('Aşı kampanyası başladı','Uyum Klinik','Ret: iys.org.tr'),'bulk','uy:com',2,$now,null,'','11');
 $bad=$gw->enqueue($partner,'sms','05321110003','Geçersiz tür','reminder','uy:bad',1,$now,null,'','99');
 $row=fn(int $id)=>$db->query('SELECT * FROM phone_outbox WHERE id='.$id)->fetch(PDO::FETCH_ASSOC);
-ok($row($info)['body']==='Sayın Ali - aşı günü yarın' && $row($info)['iys']==='','Bilgilendirme gövdesi/türü yanlış: '.json_encode($row($info),JSON_UNESCAPED_UNICODE));
+// Gönderen kimliği (bayi adı) metinde yoksa başa eklenir (spam süzgeci: kimliksiz SMS şüphelidir).
+ok($row($info)['body']==='Uyum Test: Sayın Ali - aşı günü yarın' && $row($info)['iys']==='','Bilgilendirme gövdesi/türü yanlış: '.json_encode($row($info),JSON_UNESCAPED_UNICODE));
 ok($row($com)['iys']==='11' && str_ends_with($row($com)['body'],"Ret: iys.org.tr"),'Ticari tür kaydedilmedi');
 ok($row($bad)['iys']==='','Geçersiz İYS türü kaydedildi');
 ok((int)$row($info)['units']===1,'Temiz metin tek SMS kredisi olmalı');
@@ -99,7 +100,7 @@ $targets=fn()=>[(object)['client'=>'c1','patient'=>'','vaccine'=>''],(object)['c
 $pre=$bulk->bulk($actor,(object)['channel'=>'sms','branchId'=>'merkez','templateId'=>'','iysfilter'=>'0','message'=>'Sayın {sahip} · bayramda açığız… 🎉 indirim!','targets'=>$targets()],true);
 ok(in_array('cleaned',$pre['tips'],true) && in_array('promo',$pre['tips'],true) && !in_array('unicode',$pre['tips'],true),'Bilgilendirme önizleme uyarıları yanlış: '.json_encode($pre['tips']));
 ok(($pre['fixed']??'')==='Sayın {sahip} - bayramda açığız... indirim!','Düzeltilmiş şablon yanlış: '.($pre['fixed']??''));
-ok($pre['results'][0]['body']==='Sayın Ayşe Yılmaz - bayramda açığız... indirim!' && $pre['results'][0]['units']===1,'Önizleme gövdesi temizlenmedi');
+ok($pre['results'][0]['body']==='Uyum Test: Sayın Ayşe Yılmaz - bayramda açığız... indirim!' && $pre['results'][0]['units']===1,'Önizleme gövdesi temizlenmedi');
 $preC=$bulk->bulk($actor,(object)['channel'=>'sms','branchId'=>'merkez','templateId'=>'','iysfilter'=>'11','message'=>'Sayın {sahip}, aşı kampanyamız başladı.','targets'=>$targets()],true);
 $byC=array_column($preC['results'],null,'client');
 ok(($byC['c1']['status']??'')==='ready' && str_ends_with($byC['c1']['body'],"\nRet: iys.org.tr - 0850") && str_contains($byC['c1']['body'],' - '),'Ticari iletiye kimlik/ret eklenmedi: '.json_encode($byC['c1']??null,JSON_UNESCAPED_UNICODE));

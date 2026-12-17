@@ -35,6 +35,19 @@ final class SmsCompliance
         "\r\n" => "\n", "\r" => "\n", "\t" => ' ',
     ];
 
+    /** Kısa bağlantı kodu uzunluğu ve alfabesi (karışan 0/O, 1/l/I yok). */
+    private const LINK_ALPHABET = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    public const LINK_LEN = 10;
+    private const LINK_TTL = 30 * 86400;
+    /** Toplu mesajda aynı kişiye: 24 saatte en çok 1, 30 günde en çok 4 (operatör şikâyet/spam puanı). */
+    public const BULK_PER_RECIPIENT_DAY = 1;
+    public const BULK_PER_RECIPIENT_MONTH = 4;
+    /** Yasal/operatör gönderim saatleri (Türkiye saati, dakika): hatırlatma 08:30-21:00, toplu ve ticari 09:00-20:00. */
+    public const REMINDER_HOURS = [510, 1260];
+    public const BULK_HOURS = [540, 1200];
+    /** Yasal saat kuralı açık mı (yalnız saatten bağımsız davranışı ölçen testler kapatır; uygulamada her zaman açık). */
+    public static bool $enforceHours = true;
+
     /** Operatör süzgeçlerinde sık takılan kısaltılmış bağlantı servisleri. */
     private const SHORTENERS = ['bit.ly', 'tinyurl.com', 'goo.gl', 't.ly', 'is.gd', 'cutt.ly', 'ow.ly', 'rebrand.ly', 'shorturl.at', 'tiny.cc', 'rb.gy', 'v.gd', 'bl.ink', 's.id', 't.co', 'buff.ly', 'lnkd.in'];
 
@@ -57,6 +70,9 @@ final class SmsCompliance
         $t = preg_replace('/[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{1F1E6}-\x{1F1FF}\x{E0020}-\x{E007F}\x{2190}-\x{21FF}\x{2700}-\x{27BF}\x{2300}-\x{23FF}\x{25A0}-\x{25FF}]/u', '', $t) ?? $t;
         // Diğer görünmez/biçim karakterleri.
         $t = preg_replace('/[\p{Cf}\p{Co}]/u', '', $t) ?? $t;
+        // Art arda ünlem/soru işareti spam süzgeçlerinde puan kaybettirir: tek işarete iner.
+        $t = preg_replace('/!{2,}/', '!', $t) ?? $t;
+        $t = preg_replace('/\?{2,}/', '?', $t) ?? $t;
         $t = preg_replace('/[ ]{2,}/', ' ', $t) ?? $t;
         $t = preg_replace('/ +\n/', "\n", $t) ?? $t;
         $t = preg_replace('/\n{3,}/', "\n\n", $t) ?? $t;
@@ -135,5 +151,106 @@ final class SmsCompliance
         if ($commercial) $tips[] = 'commercial';
         if (!str_contains($template, '{sahip}')) $tips[] = 'personal';
         return $tips;
+    }
+
+    // ───────────────────────────── kısa ve güvenli bağlantı ─────────────────────────────
+    /**
+     * SMS'teki kendi uzun bağlantılarımızı (ör. /app#aktivasyon/<64 karakter>) "alanadi/k/<10 karakter>" biçimine çevirir.
+     * Uzun, rastgele görünen ve # içeren bağlantılar Google Mesajlar ve operatör süzgeçlerinde oltalama (spam) sayılır.
+     * Kod bağlantıdan türetilir (aynı bağlantı = aynı kod), böylece "aynı metin 24 saatte bir kez" koruması bozulmaz.
+     * Yalnız bizim uygulama bağlantılarımız kısaltılır; kısaltma servisleri (bit.ly vb.) hiç kullanılmaz.
+     */
+    public static function shortLinks(\PDO $db, string $text, int $now): string
+    {
+        return preg_replace_callback('~(?:https?://)?((?:[a-z0-9-]+\.)+[a-z]{2,})(/app#[a-z]+/[A-Za-z0-9_-]{24,}|/app/?\?[^\s]{24,}|/[a-z-]+/[A-Za-z0-9_-]{40,})(?=[\s).,;!?]|$)~iu',
+            static function (array $m) use ($db, $now): string {
+                $url = 'https://'.strtolower($m[1]).$m[2];
+                $code = self::linkCode($url);
+                try {
+                    if (!self::linkSchema($db)) return $m[0];
+                    $db->prepare('INSERT INTO sms_link (code,url,created_at,expires_at) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE expires_at=GREATEST(expires_at,VALUES(expires_at))')
+                        ->execute([$code, mb_substr($url, 0, 600), $now, $now + self::LINK_TTL]);
+                } catch (\PDOException $e) { error_log('VetZimo sms link: '.$e->getCode()); return $m[0]; }
+                return strtolower($m[1]).'/k/'.$code;
+            }, $text) ?? $text;
+    }
+
+    private static function linkCode(string $url): string
+    {
+        $raw = hash('sha256', 'vz-sms-link|'.$url, true);
+        $out = ''; $n = strlen(self::LINK_ALPHABET);
+        for ($i = 0; $i < self::LINK_LEN; $i++) $out .= self::LINK_ALPHABET[ord($raw[$i]) % $n];
+        return $out;
+    }
+
+    private static bool $linkSchema = false;
+    public static function linkSchema(\PDO $db): bool
+    {
+        if (self::$linkSchema) return true;
+        // Tablo kurulum göçüyle gelir (2026-12-17-001-sms-link.sql). CREATE TABLE açık işlemi (transaction) sessizce kapattığı
+        // için yalnız tablo yoksa ve işlem dışındaysak oluşturulur; işlem içindeyse kısaltma atlanır (bağlantı uzun kalır).
+        if ($db->query("SHOW TABLES LIKE 'sms_link'")->fetchColumn() !== false) return self::$linkSchema = true;
+        if ($db->inTransaction()) return false;
+        $db->exec('CREATE TABLE IF NOT EXISTS sms_link (code char(10) NOT NULL PRIMARY KEY, url varchar(600) NOT NULL, created_at int unsigned NOT NULL, expires_at int unsigned NOT NULL, hits int unsigned NOT NULL DEFAULT 0, KEY exp (expires_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin');
+        return self::$linkSchema = true;
+    }
+
+    /** Kısa bağlantının hedefi (süresi dolmuşsa / yoksa null). */
+    public static function resolveLink(\PDO $db, string $code, int $now): ?string
+    {
+        if (!preg_match('/\A[A-Za-z0-9]{'.self::LINK_LEN.'}\z/', $code)) return null;
+        try {
+            if (!self::linkSchema($db)) return null;
+            $q = $db->prepare('SELECT url FROM sms_link WHERE code=? AND expires_at>?');
+            $q->execute([$code, $now]);
+            $url = $q->fetchColumn();
+            if (!is_string($url)) return null;
+            $db->prepare('UPDATE sms_link SET hits=hits+1 WHERE code=?')->execute([$code]);
+            if (random_int(1, 200) === 1) $db->prepare('DELETE FROM sms_link WHERE expires_at<? LIMIT 500')->execute([$now - 86400]);
+            return $url;
+        } catch (\PDOException) { return null; }
+    }
+
+    /** Metindeki bağlantı sayısı. */
+    public static function linkCount(string $text): int
+    {
+        $text = preg_replace('~(?:https?://)?(?:www\.)?iys\.org\.tr\S*~iu', '', $text) ?? $text; // yasal ret satırı sayılmaz
+        return (int)preg_match_all('~https?://\S+|www\.\S+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|tr|me|ly|gl|io|co|app|link|info|biz|xyz|site|online)(?:/\S*)?~iu', $text);
+    }
+
+    /**
+     * Toplu/ticari mesaj içerik kuralları (kuyruğa alınmadan önce, ihlalde mesaj reddedilir):
+     * kısaltma servisi bağlantısı yasak, en çok 1 bağlantı.
+     */
+    public static function bulkGuard(string $text): void
+    {
+        if (self::hasShortener($text)) throw new \RuntimeException('Toplu mesajda bit.ly gibi kısaltılmış bağlantı kullanılamaz; operatörler bu mesajları spam sayar. Kendi alan adınızı yazın.', 422);
+        if (self::linkCount($text) > 1) throw new \RuntimeException('Toplu mesajda en çok 1 bağlantı olabilir (spam süzgeci).', 422);
+    }
+
+    /** Mesajda gönderen kimliği (klinik adı ya da VetZimo) yoksa başa "Ad: " ekler. */
+    public static function brand(string $text, string $name): string
+    {
+        $name = trim(self::clean($name));
+        if ($name === '') return $text;
+        // Bağlantılar (ör. vetzimo.com/k/..) kimlik sayılmaz; yalnız düz metindeki ad aranır.
+        $low = mb_strtolower((string)preg_replace('~\S*[a-z0-9-]\.[a-z]{2,}\S*~iu', ' ', $text), 'UTF-8');
+        $short = mb_strtolower(mb_substr($name, 0, 40, 'UTF-8'), 'UTF-8');
+        if (str_contains($low, $short) || str_starts_with(ltrim($low), 'vetzimo')) return $text;
+        // İlk kelime (ör. "Melodim Veteriner" → "melodim") geçiyorsa kimlik zaten var sayılır.
+        $first = mb_strtolower((string)preg_split('/\s+/u', $name)[0], 'UTF-8');
+        if (mb_strlen($first, 'UTF-8') >= 4 && str_contains($low, $first)) return $text;
+        return mb_substr($name, 0, 40, 'UTF-8').': '.$text;
+    }
+
+    /** Türkiye saatine göre [başlangıç, bitiş) dakika aralığı içinde mi; değilse açılmasına kalan saniye. */
+    public static function legalWait(int $priority, int $now): int
+    {
+        if ($priority <= 0 || !self::$enforceHours) return 0;
+        [$a, $b] = $priority === 1 ? self::REMINDER_HOURS : self::BULK_HOURS;
+        $local = (new \DateTimeImmutable('@'.$now))->setTimezone(new \DateTimeZone('Europe/Istanbul'));
+        $t = (int)$local->format('G') * 60 + (int)$local->format('i');
+        if ($t >= $a && $t < $b) return 0;
+        return max(60, (($a - $t + 1440) % 1440) * 60 - (int)$local->format('s'));
     }
 }

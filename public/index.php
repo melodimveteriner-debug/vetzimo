@@ -705,7 +705,7 @@ try {
             $lead=$db->prepare('SELECT kind,name,clinic,phone FROM clinic_lead WHERE id=?');$lead->execute([$application['reference']]);
             if (($l=$lead->fetch(PDO::FETCH_ASSOC)) && $cs['phone']!=='') {
                 $channels=array_values(array_filter(['sms','whatsapp'],static fn($c)=>$cs[$c]));
-                if ($channels) $contact->send($cs['phone'],'VetZimo · Yeni '.($l['kind']==='contact'?'iletişim mesajı':'demo başvurusu')."\n".$l['clinic'].' · '.$l['name'].($l['phone']!==''?' · '.$l['phone']:''),'lead:'.$application['reference'],$now,$channels);
+                if ($channels) $contact->send($cs['phone'],'VetZimo yönetim bildirimi: yeni '.($l['kind']==='contact'?'iletişim mesajı':'demo başvurusu')."\n".$l['clinic'].' - '.$l['name'].($l['phone']!==''?' - '.$l['phone']:''),'lead:'.$application['reference'],$now,$channels);
             }
         } catch (\Throwable $error) { error_log('VetZimo lead alert: '.get_class($error)); }
         // Otomatik demo: hesap + demo dönemi hemen açılır; aktivasyon bağlantısı (şifre + telefondan imzalı kabul formu)
@@ -1497,14 +1497,14 @@ try {
                     // Aynı bağlantı SMS ile de gider: yönetici uyarılarıyla aynı merkez yolu; yoksa demo hattı; o da yoksa WhatsApp.
                     $result['sms']='off';
                     try {
-                        $smsText='VetZimo demo basvurunuz onaylandi. Sifrenizi belirleyip kullanim sozlesmesini (kabul formu) telefonunuzdan imzalayarak hesabinizi etkinlestirin: '.$origin.$result['activation'].' (72 saat gecerli)';
+                        $smsText=VetNet\Cpanel\DemoAuto::activationSms(VetNet\Cpanel\DemoAuto::applicantName($db,$leadId),$origin.$result['activation']);
                         $cc=new VetNet\Cpanel\CenterContact($db,(string)($config['encryptionKey'] ?? ''));
                         $ref='demo-approve:'.$leadId.':'.$now;
                         if (($result['phone'] ?? '')!=='') {
                             if ($cc->send((string)$result['phone'],$smsText,$ref,$now,['sms'])) $result['sms']='sent';
                             else {
                                 $line=(new VetNet\Cpanel\SmsProvider($db))->centerPartner('sms',(new VetNet\Cpanel\DemoAuto($db,(string)$config['rateSecret']))->settings()['linePartner']);
-                                if ($line!=='') { (new VetNet\Cpanel\PhoneGateway($db))->enqueue($line,'sms',(string)$result['phone'],VetNet\Cpanel\CenterContact::gsm($smsText),'center','sms:'.$ref,0,$now,$now+259200,'Demo onayı'); $result['sms']='sent'; }
+                                if ($line!=='') { (new VetNet\Cpanel\PhoneGateway($db))->enqueue($line,'sms',(string)$result['phone'],VetNet\Cpanel\SmsCompliance::clean($smsText),'center','sms:'.$ref,0,$now,$now+259200,'Demo onayı'); $result['sms']='sent'; }
                                 elseif ($cc->send((string)$result['phone'],$smsText,$ref,$now,['whatsapp'])) $result['sms']='whatsapp';
                             }
                         }
@@ -2181,6 +2181,23 @@ try {
             http_response_code($error->getCode()===410?410:404);
             echo '<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Onam formu</title><link rel="stylesheet" href="/permit-sign.css?v=6"><main class="pm"><section class="pm-card"><h1>'.($error->getCode()===410?'Form kapandı':'Bağlantı geçersiz').'</h1><p>'.htmlspecialchars($error->getMessage(),ENT_QUOTES,'UTF-8').'</p></section></main></html>';
         }
+        exit;
+    }
+    if (preg_match('~\A/k/([A-Za-z0-9]{10})\z~',$path,$shortMatch) && $method==='GET') {
+        // SMS kısa bağlantısı (SmsCompliance::shortLinks): yalnız kayıtlı kendi bağlantımıza yönlenir; tahmin denemeleri IP başına sınırlanır.
+        header('Cache-Control: no-store');
+        header('Referrer-Policy: no-referrer');
+        header('X-Robots-Tag: noindex');
+        $target=VetNet\Cpanel\SmsCompliance::resolveLink($db,$shortMatch[1],$now);
+        $own=$target!==null?parse_url($target,PHP_URL_HOST):null;
+        if ($target===null || !is_string($own) || !in_array(strtolower($own),array_filter([strtolower((string)parse_url($origin,PHP_URL_HOST)),strtolower((string)($_SERVER['HTTP_HOST']??''))]),true) && !preg_match('~(^|\.)vetzimo\.com\z~i',$own)) {
+            (new DealerLogin($db,$config['rateSecret']))->throttle('short-miss:'.($_SERVER['REMOTE_ADDR']??''),$now);
+            http_response_code(404);
+            header('Content-Type: text/html; charset=utf-8');
+            echo '<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bağlantı</title><link rel="stylesheet" href="/permit-sign.css?v=6"><main class="pm"><section class="pm-card"><h1>Bağlantı geçersiz</h1><p>Bu bağlantının süresi dolmuş ya da hatalı yazılmış. Yeni bağlantı için kliniğinizle veya VetZimo ile iletişime geçin.</p></section></main></html>';
+            exit;
+        }
+        header('Location: '.$target,true,302);
         exit;
     }
     if (preg_match('~\A/(?:onay/([A-Za-z0-9_-]{32})|o/([A-Za-z0-9]{10}))\z~',$path,$permitMatch) && in_array($method,['GET','POST'],true)) {

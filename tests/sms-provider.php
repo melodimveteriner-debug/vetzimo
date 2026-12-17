@@ -89,10 +89,10 @@ ok($t['status']==='sent' && $t['via']==='netgsm' && $t['ext_id']==='J1' && (int)
 // ── Türkçe sadeleştirme açıkken parça ve metin; kapalıyken Türkçe kodlama
 $long='Sayın Ayşe Yılmaz, Pamuk için aşı günü yarın 10:00. Lütfen karnesini getirin. Değişiklik için arayın: 0212 555 44 33. Şimdiden teşekkür ederiz, sağlıklı günler!';
 $id=$gw->enqueue($partner,'sms','05321112233',$long,'manual','note:1',0,$now);
-ok((int)$row($id)['units']===SmsProvider::plan(PhoneGateway::gsm($long))['segments'] && $credit()===29-(int)$row($id)['units'],'Sadeleştirilmiş metnin parça kredisi yanlış');
+ok((int)$row($id)['units']===SmsProvider::plan(PhoneGateway::gsm($row($id)['body']))['segments'] && $credit()===29-(int)$row($id)['units'],'Sadeleştirilmiş metnin parça kredisi yanlış');
 $sp->dispatch($now,10);
 $last=array_slice($state()['sent'],-1)[0];
-ok($last['text']===PhoneGateway::gsm($long) && $last['encoding']==='DEFAULT','Sadeleştirilmiş metin gönderilmedi');
+ok($last['text']===PhoneGateway::gsm($row($id)['body']) && str_ends_with($last['text'],PhoneGateway::gsm($long)) && $last['encoding']==='DEFAULT','Sadeleştirilmiş metin gönderilmedi');
 // Uzun mesaj: karakter sayısına göre parça kadar kredi düşer (400 GSM karakter = 3 parça = 3 kredi)
 $before=$credit(); $id3=$gw->enqueue($partner,'sms','05321112233',str_repeat('Asi hatirlatma ',27),'manual','note:3p',0,$now);
 ok((int)$row($id3)['units']===3 && $credit()===$before-3,'3 parçalı mesajdan 3 kredi düşmedi: '.$row($id3)['units'].' / '.($before-$credit()));
@@ -101,7 +101,7 @@ $gw->saveSettings($actor,$settings(['smsVia'=>'vetzimo','smsAscii'=>false]),$now
 $id=$gw->enqueue($partner,'sms','05321112233','Aşı günü yarın, Ayşe Hanım.','manual','note:2',0,$now);
 $sp->dispatch($now,10);
 $last=array_slice($state()['sent'],-1)[0];
-ok($last['encoding']==='TURKISH' && $last['text']==='Aşı günü yarın, Ayşe Hanım.','Türkçe kodlama gönderilmedi');
+ok($last['encoding']==='TURKISH' && $last['text']===$row($id)['body'] && str_ends_with($last['text'],'Aşı günü yarın, Ayşe Hanım.'),'Türkçe kodlama gönderilmedi');
 $gw->saveSettings($actor,$settings(['smsVia'=>'vetzimo']),$now);
 
 // ── reddedilen numara: kredi iade
@@ -157,7 +157,8 @@ ok($inv['status']==='sms_queued','Personel daveti kuyruğa girmedi');
 $sp->dispatch($now,20);
 $new=array_slice($state()['sent'],$count0);
 $bodies=implode("\n",array_column($new,'text'));
-ok(count($new)===3 && str_contains($bodies,'https://klinik.example/'),'Bağlantılı SMS\'ler Netgsm\'den gitmedi: '.json_encode($new,JSON_UNESCAPED_UNICODE));
+// Uzun belirteçli bağlantılar (davet/aktivasyon) kısa ve okunur biçimde gider: klinik.example/k/xxxxxxxxxx
+ok(count($new)===3 && str_contains($bodies,'klinik.example/k/') && !str_contains($bodies,'#aktivasyon'),'Bağlantılı SMS\'ler Netgsm\'den gitmedi: '.json_encode($new,JSON_UNESCAPED_UNICODE));
 ok((int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE source='manual' AND via='netgsm' AND status='sent'")->fetchColumn()>=3,'Bağlantı SMS kayıtları gönderildi işaretlenmedi');
 
 // ── hatırlatmalar: pencere dışında beklemez değil, beklenir; pencere açılınca gider
@@ -222,11 +223,12 @@ $sp->dispatch($now,10);
 $c=array_values(array_filter($state()['sent'],fn($x)=>$x['to']==='905551000261'));
 ok(count($c)===1 && preg_match('/kodunuz: \d{6}/',$c[0]['text']),'Demo doğrulama kodu Netgsm\'den gitmedi');
 ok((int)$db->query("SELECT COUNT(*) FROM clinic_addon_ledger WHERE partner_id='".SmsProvider::CENTER_PARTNER."'")->fetchColumn()===0,'Merkez mesajından kredi düştü');
-// VetZimo merkez SMS'i sınırsız: 150 farklı alıcıya uzun (çok parçalı) uyarı; kredi/aylık sınır yok, hepsi Türkçe karaktersiz gider
+// VetZimo merkez SMS'i sınırsız: 150 farklı alıcıya uzun (çok parçalı) uyarı; kredi/aylık sınır yok. Türkçe harfler korunur
+// (sade harfli yazım spam işaretidir), yalnız Unicode'a düşüren işaretler (·) sadeleşir.
 $many=0; for ($i=0;$i<150;$i++) { if ($cc->send('0555300'.sprintf('%04d',$i*10+1),'VetZimo · Yeni demo başvurusu'."\n".'Çağrı Şükrü İğne · '.str_repeat('Ödeme bildirimi ',12),'bulk-'.$i,$now,['sms'])===['sms']) $many++; }
 ok($many===150,'Merkez SMS\'i sınıra takıldı: '.$many.'/150');
-$cq=$db->query("SELECT COUNT(*),MIN(units),SUM(charge<>''),SUM(body REGEXP '[çğışöüÇĞİŞÖÜ·]') FROM phone_outbox WHERE partner_id='".SmsProvider::CENTER_PARTNER."' AND source_ref LIKE 'sms:bulk-%'")->fetch(PDO::FETCH_NUM);
-ok((int)$cq[0]===150 && (int)$cq[1]>=2 && (int)$cq[2]===0 && (int)$cq[3]===0,'Merkez toplu SMS kaydı yanlış: '.json_encode($cq));
+$cq=$db->query("SELECT COUNT(*),MIN(units),SUM(charge<>''),SUM(body LIKE '%Çağrı Şükrü İğne%' COLLATE utf8mb4_bin),SUM(body LIKE '%·%') FROM phone_outbox WHERE partner_id='".SmsProvider::CENTER_PARTNER."' AND source_ref LIKE 'sms:bulk-%'")->fetch(PDO::FETCH_NUM);
+ok((int)$cq[0]===150 && (int)$cq[1]>=2 && (int)$cq[2]===0 && (int)$cq[3]===150 && (int)$cq[4]===0,'Merkez toplu SMS kaydı yanlış: '.json_encode($cq));
 ok((int)$db->query("SELECT COUNT(*) FROM clinic_addon_ledger WHERE partner_id='".SmsProvider::CENTER_PARTNER."'")->fetchColumn()===0,'Merkez toplu mesajından kredi düştü');
 $dn=$sp->dispatch($now,500); $got=count(array_filter($state()['sent'],fn($x)=>str_starts_with($x['to'],'9055530'))); ok($got===150,'Merkez toplu SMS\'lerin hepsi Netgsm\'e gitmedi: '.$dn.' / '.$got);
 
@@ -258,7 +260,7 @@ $procs=[];$pipes=[];
 for ($i=0;$i<4;$i++) $procs[]=proc_open([PHP_BINARY,__FILE__,'dispatch'],[1=>['pipe','w'],2=>['pipe','w']],$pipes[$i],null,['VETNET_TEST_DSN'=>getenv('VETNET_TEST_DSN'),'MOCK_PORT'=>(string)$port]);
 foreach ($procs as $i=>$pr) { stream_get_contents($pipes[$i][1]); $e=stream_get_contents($pipes[$i][2]); proc_close($pr); ok($e==='','Paralel gönderim hata verdi: '.$e); }
 $sp->dispatch(time(),500);
-$par=array_values(array_filter(array_slice($state()['sent'],$n0),fn($x)=>str_starts_with($x['text'],'Paralel')));
+$par=array_values(array_filter(array_slice($state()['sent'],$n0),fn($x)=>str_contains($x['text'],'Paralel')));
 ok(count($par)===37 && count(array_unique(array_column($par,'ref')))===37,'Eşzamanlı gönderimde eksik veya çift mesaj: '.count($par));
 ok((int)$db->query("SELECT COUNT(*) FROM phone_outbox WHERE source_ref LIKE 'par:%' AND status='sent'")->fetchColumn()===37,'Paralel mesajlar gönderildi işaretlenmedi');
 
@@ -270,7 +272,7 @@ $gw->saveSettings($actor,$settings(['smsVia'=>'vetzimo']),$now);
 $bulkH=new BulkClinicMessages($db,['rateSecret'=>str_repeat('h',32),'appointmentReminderConnections'=>[]]);
 $hv=$bulkH->history($actor,'sms','vetzimo',$now); $hp=$bulkH->history($actor,'sms','phone',$now); $hw=$bulkH->history($actor,'whatsapp','',$now); $ha=$bulkH->history($actor,'sms','',$now);
 ok($hv['items'] && !array_filter($hv['items'],fn($x)=>$x['via']!=='vetzimo') && array_filter($hv['items'],fn($x)=>$x['dlr']==='DELIVERED'),'VetZimo SMS sekmesi telefon kaydı içeriyor veya iletim raporu yok');
-ok(count($hp['items'])===1 && $hp['items'][0]['body']==='Telefondan giden' && $hp['items'][0]['via']==='phone','Mobil SMS sekmesi yanlış: '.count($hp['items']));
+ok(count($hp['items'])===1 && $hp['items'][0]['body']==='Sms Test: Telefondan giden' && $hp['items'][0]['via']==='phone','Mobil SMS sekmesi yanlış: '.count($hp['items']));
 ok(count($hw['items'])===1 && $hw['items'][0]['channel']==='whatsapp' && !isset($hw['vetzimo']),'WhatsApp sekmesi yanlış');
 ok(count($ha['items'])===count($hv['items'])+1,'Tüm SMS geçmişi iki sekmenin toplamı değil');
 $sum=$hv['vetzimo'];

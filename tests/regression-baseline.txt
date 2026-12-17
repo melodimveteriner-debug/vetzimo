@@ -103,6 +103,7 @@ pregnancy-db
 product-import
 reminder-scan
 reminder-templates
+report-center
 roles
 route-classes
 saas-payment
@@ -124,6 +125,7 @@ sms-priority
 sms-provider
 sms-pump
 sms-report
+sms-spam-guard
 sms-switch-queue
 staff-booking
 staff-booking-branches

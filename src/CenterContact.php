@@ -4,6 +4,8 @@ namespace VetNet\Cpanel;
 
 require_once __DIR__.'/PhoneGateway.php';
 
+require_once __DIR__.'/SmsCompliance.php';
+
 use PDO;
 use RuntimeException;
 
@@ -81,9 +83,9 @@ final class CenterContact
             // Yönetim › SMS ve WhatsApp Business'ta seçildiyse Netgsm / WhatsApp Cloud API; değilse merkez telefon hattı.
             $line = $provider->centerPartner($ch, $s['linePartner']);
             if ($line === '') continue;
-            // SMS: Türkçe karakter ve özel işaretler SMS'i Unicode'a çevirip mesaj başına 70 karaktere düşürür (2-3 kat kredi).
-            // Merkezden giden SMS'ler sade harflerle (GSM 7 bit) gider; WhatsApp metni olduğu gibi kalır.
-            try { $gw->enqueue($line, $ch, $phone, $ch === 'sms' ? self::gsm($text) : $text, 'center', $ch.':'.$ref, 0, $now, $now + 3 * 86400, 'VetZimo merkez'); $done[] = $ch; }
+            // SMS: Türkçe harfler korunur (Netgsm Türkçe kodlama: 155 karakter/parça); sade harfli "hazir/etkinlestirin" yazımı
+            // operatör ve Google Mesajlar süzgeçlerinde spam işaretidir. Yalnız Unicode'a düşüren işaretler sadeleştirilir.
+            try { $gw->enqueue($line, $ch, $phone, $ch === 'sms' ? SmsCompliance::clean($text) : $text, 'center', $ch.':'.$ref, 0, $now, $now + 3 * 86400, 'VetZimo merkez'); $done[] = $ch; }
             catch (\Throwable $e) { error_log('VetZimo center message: '.get_class($e)); }
         }
         return $done;

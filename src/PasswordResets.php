@@ -49,7 +49,7 @@ final class PasswordResets
 
     public static function message(string $clinic, string $link): string
     {
-        return trim($clinic.': VetZimo şifrenizi yenilemek için (30 dk geçerli): '.$link);
+        return trim($clinic.': VetZimo şifre yenileme talebiniz alındı. Yeni şifre için: '.$link.' (30 dk geçerli). Talep size ait değilse dikkate almayınız.');
     }
 
     /**

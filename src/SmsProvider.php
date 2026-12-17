@@ -485,6 +485,16 @@ final class SmsProvider
         return max(0, min(self::BULK_PER_MINUTE - (int)$r['m'], self::BULK_PER_HOUR - (int)$r['h']));
     }
 
+    /** Tüm bayilerin toplamında dakikada en çok toplu mesaj (Netgsm başlık itibarı / operatör hız süzgeci). */
+    public const GLOBAL_BULK_PER_MINUTE = 400;
+
+    public function globalBulkRoom(int $now): int
+    {
+        $q = $this->db->prepare("SELECT COUNT(*) FROM phone_outbox WHERE via='netgsm' AND priority>1 AND status IN ('claimed','sent','unknown','failed') AND claimed_at>=?");
+        $q->execute([$now - 60]);
+        return max(0, self::GLOBAL_BULK_PER_MINUTE - (int)$q->fetchColumn());
+    }
+
     /**
      * Sağlayıcıyla gidecek kuyruk kayıtlarını gönderir. Öncelikli işler (onam/onay bağlantısı, şifre, sohbet yanıtı, merkez
      * mesajı) hemen; hatırlatma ve toplu mesajlar kliniğin gönderim penceresinde gider. Aynı anda tek süreç çalışır.
@@ -512,10 +522,11 @@ final class SmsProvider
             $pp->execute([$now, self::CENTER_PARTNER]);
             $partners = $pp->fetchAll(PDO::FETCH_COLUMN);
             shuffle($partners);
+            $globalRoom = $this->globalBulkRoom($now);
             foreach ($partners as $p) {
                 if (count($rows) >= $cap) break;
                 $settings[$p] ??= $gw->settings($p);
-                if (PhoneGateway::untilWindow($settings[$p], $now) > 0) continue;
+                if (PhoneGateway::untilWindow($settings[$p], $now, 1) > 0) continue;
                 $d = $this->db->prepare("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=? AND via='netgsm' AND priority>0 AND status IN ('claimed','sent','unknown') AND claimed_at>=? AND NOT (source='bulk' AND source_ref LIKE 'kvkk:%')");
                 $d->execute([$p, PhoneGateway::dayStart($now)]);
                 $today[$p] = (int)$d->fetchColumn();
@@ -528,7 +539,10 @@ final class SmsProvider
                 // ayarı ona uygulanmaz. Diğer toplu mesajlar o ayara uyar.
                 // Spam koruması: toplu mesaj + kampanya birlikte dakikalık/saatlik hızı aşamaz. Kliniğin elle gönderdiği toplu mesaj
                 // kampanyanın önüne geçer; kampanya kalan hakla, kaldığı yerden sürer.
-                $pace[$p] = $this->bulkRoom($p, $now);
+                // Toplu mesaj ve kampanya yalnız 09:00-20:00 (yasal saat) ve kliniğin penceresinde; tüm bayilerin toplamı da
+                // dakikalık küresel sınırı aşamaz (yüzlerce bayi aynı anda gönderse bile Netgsm başlığı spam puanı almaz).
+                if (PhoneGateway::untilWindow($settings[$p], $now, 2) > 0) continue;
+                $pace[$p] = min($this->bulkRoom($p, $now), $globalRoom - count(array_filter($rows, static fn($x) => (int)$x['priority'] > 1)));
                 if ($pace[$p] <= 0) continue;
                 $room = min($cap - count($rows), (int)$settings[$p]['smsPerDay'] - $today[$p] - count(array_filter($rows, static fn($x) => $x['partner_id'] === $p && (int)$x['priority'] === 1)), $pace[$p]);
                 if ($room > 0) {
@@ -554,7 +568,7 @@ final class SmsProvider
                     // Öncelikli işler (deneme, onam/onay, şifre, sohbet yanıtı) beklemeden gider ve sınıra takılmaz.
                     $p = $row['partner_id'];
                     $settings[$p] ??= $gw->settings($p);
-                    if (PhoneGateway::untilWindow($settings[$p], $now) > 0) continue;
+                    if (PhoneGateway::untilWindow($settings[$p], $now, (int)$row['priority'] === 1 ? 1 : 2) > 0) continue;
                     if ($row['via'] === 'netgsm') {
                         if (!isset($today[$p])) {
                             $d = $this->db->prepare("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=? AND via='netgsm' AND priority>0 AND status IN ('claimed','sent','unknown') AND claimed_at>=? AND NOT (source='bulk' AND source_ref LIKE 'kvkk:%')");

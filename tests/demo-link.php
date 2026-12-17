@@ -39,8 +39,12 @@ ok(!array_filter($res,fn($r)=>isset($r['error'])),'Paralel isteklerde hata yok')
 ok((int)$db->query("SELECT COUNT(*) FROM partner_account WHERE email='tek@example.test'")->fetchColumn()===1,'Tek bayi kaydı');
 $sms=$db->query("SELECT body,partner_id FROM phone_outbox WHERE source_ref LIKE '%demo-link:$id%'")->fetchAll(PDO::FETCH_ASSOC);
 ok(count($sms)===1 && $sms[0]['partner_id']===$line,'Bağlantı SMS\'i bir kez, merkez hattından kuyrukta');
-ok((bool)preg_match('~https://vetzimo\.test/app#aktivasyon/([0-9a-f]{64})~',$sms[0]['body'],$m),'SMS aktivasyon bağlantısını içeriyor');
-ok(str_contains($sms[0]['body'],'etkinlestirin') && str_contains($sms[0]['body'],'72 saat') && mb_strlen($sms[0]['body'])<=160,'SMS tek parça (≤160), bağlantı ve süreyi içeriyor: '.mb_strlen($sms[0]['body']));
+// Spam süzgeci: uzun rastgele bağlantı yerine kısa okunur bağlantı (vetzimo.test/k/…), Türkçe harfler korunur, kibar dil.
+ok((bool)preg_match('~(?<![/\w])vetzimo\.test/k/([A-Za-z0-9]{10})\b~',$sms[0]['body'],$k) && !str_contains($sms[0]['body'],'#aktivasyon'),'SMS kısa bağlantı içeriyor (uzun belirteç yok): '.$sms[0]['body']);
+$target=\VetNet\Cpanel\SmsCompliance::resolveLink($db,$k[1],$now);
+ok(is_string($target) && (bool)preg_match('~^https://vetzimo\.test/app#aktivasyon/([0-9a-f]{64})$~',$target,$m),'Kısa bağlantı aktivasyon sayfasına çözülüyor');
+ok(str_starts_with($sms[0]['body'],'VetZimo: Sayın Test Kişi, demo hesabınız hazır') && str_contains($sms[0]['body'],'3 gün geçerli') && !str_contains($sms[0]['body'],'hazir')
+    && \VetNet\Cpanel\SmsProvider::plan($sms[0]['body'])['encoding']==='TURKISH' && \VetNet\Cpanel\SmsProvider::plan($sms[0]['body'])['segments']<=2,'SMS Türkçe, adla hitap, süreli ve en çok 2 parça: '.$sms[0]['body']);
 ok($wins[0]['sms']==='sent' && $wins[0]['mail']==='off' && str_ends_with($wins[0]['phone'],'01'),'Durum: SMS gönderildi, SMTP kapalı → e-posta yok');
 $pid=(string)$db->query("SELECT trial_partner FROM clinic_lead_review WHERE lead_id='$id' AND trial_partner IS NOT NULL")->fetchColumn();
 ok($pid!=='' && (int)$db->query("SELECT COUNT(*) FROM clinic_subscription WHERE partner_id='$pid' AND kind='trial'")->fetchColumn()===1,'Bayiye deneme dönemi atandı');
@@ -73,7 +77,7 @@ ok(($run($db,$lead(31),$now)['reason'] ?? '')==='existing','Kayıtlı e-postayla
 // Kayıtlı hesap: başvurana yine de SMS gider (giriş bilgisi), sessiz kalmaz
 $n=(new DemoAuto($db,$secret))->notifyApplicant($lead(30),'existing',new CenterContact($db,$secret),new PhoneGateway($db),'https://vetzimo.test',$now);
 $b=(string)$db->query("SELECT body FROM phone_outbox WHERE source_ref LIKE '%demo-note:".$lead(30)."%'")->fetchColumn();
-ok($n['notice']==='existing' && $n['sms']==='sent' && str_contains($b,'kayitli hesabiniz') && str_contains($b,'https://vetzimo.test/app'),'Kayıtlı hesapta başvurana giriş bilgisi SMS ile gitti');
+ok($n['notice']==='existing' && $n['sms']==='sent' && str_contains($b,'kayıtlı bir hesabınız') && str_contains($b,'vetzimo.test/app') && !str_contains($b,'https://'),'Kayıtlı hesapta başvurana giriş bilgisi SMS ile gitti');
 // Yönetici uyarılarının merkez hattı (Merkez Bildirimleri) varsa başvuran SMS'i de o hattan gider
 $db->prepare("INSERT INTO center_management(id,kind,payload) VALUES ('00000000000000000000000000000008','center_contact',?) ON DUPLICATE KEY UPDATE payload=VALUES(payload)")
   ->execute([json_encode(['phone'=>'905550009000','email'=>'','linePartner'=>$line,'sms'=>true,'whatsapp'=>false,'mail'=>false])]);

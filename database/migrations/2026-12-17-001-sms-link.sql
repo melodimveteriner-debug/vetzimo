@@ -1,0 +1,2 @@
+-- SMS kısa bağlantıları (alanadi/k/xxxxxxxxxx): uzun belirteçli bağlantılar operatör/Google Mesajlar spam süzgecine takılmasın diye kısaltılır.
+CREATE TABLE IF NOT EXISTS sms_link (code char(10) NOT NULL PRIMARY KEY, url varchar(600) NOT NULL, created_at int unsigned NOT NULL, expires_at int unsigned NOT NULL, hits int unsigned NOT NULL DEFAULT 0, KEY exp (expires_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
