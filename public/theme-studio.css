@@ -195,3 +195,11 @@ main table th{letter-spacing:.02em}
   :is(body:has(#main),body) td.row-actions{min-width:300px;text-align:left}
   :is(body:has(#main),body) td.row-actions .button.small{height:38px;min-height:38px;margin:3px 6px 3px 0;font-size:.82rem}
 }
+
+/* ── Satış/tahsilat tarih hücresi: tarih + saat alt alta, kaymasız ── */
+.vz-dt{display:inline-flex;flex-direction:column;gap:1px;line-height:1.25;white-space:nowrap;font-variant-numeric:tabular-nums}
+.vz-dt-d{font-weight:600}
+.vz-dt-l{font-size:.74rem;color:var(--muted,#64748b);font-weight:500}
+.vz-dt-l b{font-weight:600;margin-right:2px}
+.vz-dt-c b{color:#16a34a}
+.vz-dt-s b{color:#6d4aff}
