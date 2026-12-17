@@ -98,9 +98,17 @@ export function planImport(sheet, ctx) {
     const n = norm(p.name); if (n) { if (byName.has(n)) twinNames.add(n); byName.set(n, byName.has(n) ? null : p); } // aynı adlı iki ürün varsa adla eşleşmez
   }
   const valuesOf = key => (byKey.get(key)?.values || []);
-  const choose = (key, raw) => {
+  // Seçenek alanları: dosyadaki değer kaydın mevcut değeriyle aynıysa olduğu gibi korunur (eski sistemden aktarılan
+  // "PET MALZEME" gibi türler hata vermez); sonra listedeki seçenek, sonra bu şubedeki ürünlerde zaten kullanılan değer aranır.
+  const used = new Map();
+  const usedOf = key => {
+    if (!used.has(key)) { const m = new Map(); for (const p of products) { const v = String(p[key] ?? "").trim(); if (v && !m.has(norm(v))) m.set(norm(v), v); } used.set(key, m); }
+    return used.get(key);
+  };
+  const choose = (key, raw, cur) => {
     const n = norm(raw);
-    return valuesOf(key).find(v => norm(v) === n || norm(tr(v)) === n) ?? null;
+    if (cur !== undefined && cur !== null && String(cur).trim() !== "" && norm(cur) === n) return cur;
+    return valuesOf(key).find(v => norm(v) === n || norm(tr(v)) === n) ?? usedOf(key).get(n) ?? null;
   };
   const rows = [], seen = new Map(), fileSku = new Map(), fileBarcode = new Map(), fileNewName = new Map();
   const stats = {update: 0, add: 0, same: 0, error: 0, count: 0};
@@ -110,9 +118,9 @@ export function planImport(sheet, ctx) {
     const line = index + 2; // 1. satır başlık
     if (!r || r.every(v => String(v ?? "").trim() === "")) return;
     const out = {line, kind: "same", product: null, next: null, changes: [], count: null, lot: null, notes: [], error: ""};
-    const fail = msg => { out.kind = "error"; out.error = msg; stats.error++; rows.push(out); };
-    const id = cell(r, "id");
+    const fail = msg => { out.kind = "error"; out.error = msg; out.product ||= p; out.rawName = cell(r, "name") || ""; stats.error++; rows.push(out); };
     let p = null;
+    const id = cell(r, "id");
     if (id) {
       p = byId.get(id) || null;
       if (!p) return fail(tr("Bu kayıt numarası bu şubede yok (başka şubenin dosyası ya da silinmiş ürün)."));
@@ -143,7 +151,7 @@ export function planImport(sheet, ctx) {
         if (key === "min" && !Number.isInteger(n)) { errs.push(tr(f.label) + ": " + tr("tam sayı olmalı")); continue; }
         next[key] = key === "min" ? String(n) : money(n);
       } else if (f.type === "select") {
-        const v = choose(key, raw);
+        const v = choose(key, raw, isNew ? undefined : p[key]);
         if (v === null) { errs.push(tr(f.label) + ": " + tr("listede olmayan değer") + " “" + raw + "” (" + valuesOf(key).map(tr).join(", ") + ")"); continue; }
         next[key] = v;
       } else {
@@ -156,6 +164,8 @@ export function planImport(sheet, ctx) {
     // Dosya içinde stok kodu / barkod tekrarı
     for (const [key, bag, label] of [["sku", fileSku, "Stok kodu"], ["barcode", fileBarcode, "Barkod kodu"]]) {
       const v = norm(next[key]); if (!v) continue;
+      // Kayıtta zaten olan (değiştirilmemiş) kod denetlenmez: eski sistemden gelen ortak barkodlu ürünler satırı bozmaz.
+      if (!isNew && norm(p[key]) === v) continue;
       if (bag.has(v) && bag.get(v).id !== (p?.id || "new" + line)) errs.push(tr(label) + " " + tr("dosyada başka satırda da var") + " (" + tr("satır") + " " + bag.get(v).line + ").");
       else bag.set(v, {id: p?.id || "new" + line, line});
       const other = (key === "sku" ? bySku : byBarcode).get(v);
@@ -277,7 +287,7 @@ export function mountProductImport(root, api) {
   async function errorsToExcel() {
     const bad = st.plan.rows.filter(r => r.kind === "error");
     const {workbook} = await import("./xlsx.js");
-    const bytes = workbook([{name: tr("Hatalı satırlar"), headers: [tr("Satır"), tr("Ürün / hizmet adı"), tr("Hata")], rows: bad.map(r => [r.line, r.product?.name || "", r.error])}]);
+    const bytes = workbook([{name: tr("Hatalı satırlar"), headers: [tr("Satır"), tr("Ürün / hizmet adı"), tr("Hata")], rows: bad.map(r => [r.line, r.product?.name || r.rawName || "", r.error])}]);
     const url = URL.createObjectURL(new Blob([bytes], {type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
     const a = el("a", "", "", {href: url, download: "ice-aktarma-hatalari.xlsx"}); document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
@@ -369,7 +379,7 @@ export function mountProductImport(root, api) {
           c0.append(cb);
         }
         const name = el("td", "pi-name"); name.setAttribute("data-ui-preserve", ""); name.dir = "auto";
-        name.append(el("strong", "", r.next?.name || r.product?.name || "—"), el("small", "", [r.next?.sku || r.product?.sku, r.next?.barcode || r.product?.barcode].filter(Boolean).join(" · ")));
+        name.append(el("strong", "", r.next?.name || r.product?.name || r.rawName || "—"), el("small", "", [r.next?.sku || r.product?.sku, r.next?.barcode || r.product?.barcode].filter(Boolean).join(" · ")));
         const ch = el("td", "pi-changes");
         if (r.kind === "error") ch.append(el("span", "pi-err", r.error));
         else if (r.kind === "new") ch.append(el("span", "pi-chip new", tr("Yeni") + " · " + tr(r.next.category) + " · " + fmt("price", r.next.price) + (Number(r.next.stock) ? " · " + tr("Stok") + " " + r.next.stock : "")));

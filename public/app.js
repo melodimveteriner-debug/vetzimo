@@ -971,7 +971,7 @@ function vzPiLotSet(st,id,v){let prod=st.products.find(x=>x.id===id&&x.branch===
 function vzPiPick(x){let o={};for(let k of vzPiKeys)o[k]=String(x?.[k]??"");return o}
 function vzPiRefresh(err){if(/güncellendi|başka bir yerde değişti/.test(err?.message||""))return(async()=>{try{let q={since:Ja,revision:Ja};U=await vzAfterDelete(q);Ja=q.revision}catch{}})();return Promise.resolve()}
 // Ürün ve Hizmetler · Excel'den içe aktarma (product-import.js): yalnız bayi yöneticisi; aynı kayıt yolu (Aa + Bt), çakışmada hiçbir şey yazılmaz.
-function vzProductImport(root){if(!root)return;root.textContent=We("Yükleniyor…");import("./product-import.js?v=1").then(({mountProductImport})=>{if(!root.isConnected)return;mountProductImport(root,{tr:We,money:x=>ce(x),
+function vzProductImport(root){if(!root)return;root.textContent=We("Yükleniyor…");import("./product-import.js?v=2").then(({mountProductImport})=>{if(!root.isConnected)return;mountProductImport(root,{tr:We,money:x=>ce(x),
 fields:Ie.products.fields.map(f=>({key:f.key,label:f.label,type:f.type,values:f.values||null,required:!!f.required,max:f.max})),products:()=>Y("products"),tracked:x=>vzTracked(x),lotInfo:x=>vzPiLots(U,x),toast:m=>be(m),canWrite:vzImportOk(),
 branchName:()=>(U.branches||[]).find(b=>b.id===Ge)?.name||"",exportList:()=>ru("products"),
 async save(changes,action){if(!vzImportOk())throw Error(We("Bu işlemi yalnız bayi yöneticisi yapabilir."));if(ue)throw Error(We("Önceki işlem sürüyor, lütfen bekleyin."));ue=!0;try{let st=U,today=X(),undo=[],updated=0,added=0,counted=0,counts=[],lotEdits=[],newKeys=new Set;

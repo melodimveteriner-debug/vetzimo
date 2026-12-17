@@ -90,6 +90,19 @@ r=planImport({headers:H,rows:[row(products[0],{"Son kullanma":"30.06.2028","Seri
 t(r.rows[0].kind==="update"&&r.rows[0].lot?.expiry==="2028-06-30"&&r.rows[0].lot.batch==="LT-9"&&r.rows[0].lot.fromExpiry==="2027-05-31","tek parti SKT/lot "+JSON.stringify(r.rows[0].lot));
 t(r.rows[1].kind==="update"&&!r.rows[1].lot&&r.rows[1].notes.length===1&&r.rows[1].next.price==="111","çok partili üründe not + diğer alan "+JSON.stringify(r.rows[1]));
 t(planImport({headers:H,rows:[row(products[0],{"Son kullanma":"31.02.2028"})]},ctx()).rows[0].kind==="error","geçersiz tarih");
+{// Eski sistemden gelen liste dışı türler ve ortak barkodlar (uydurma ürünler)
+const ex=[P("k1",{name:"Deneme Tarak",category:"PET AKSESUAR",barcode:"111"}),P("k2",{name:"Deneme Top",category:"PET MALZEME",barcode:"111"}),P("k3",{name:"Deneme Şırınga",category:"SARF"})];
+const c2={...ctx(),products:ex};
+let q=planImport({headers:H,rows:ex.map(p=>row(p))},c2);
+t(q.stats.same===3&&q.stats.error===0,"değişmeyen liste dışı tür ve ortak barkod hata vermemeli "+JSON.stringify(q.stats)+" "+q.rows.map(x=>x.error).join("|"));
+q=planImport({headers:H,rows:[row(ex[0],{"Ürün türü":"PET MALZEME"}),row(ex[1],{"Ürün türü":"Uydurma Tür"}),row(ex[2],{"Ürün türü":"sarf","KDV oranı (%)":"10"})]},c2);
+t(q.rows[0].kind==="update"&&q.rows[0].next.category==="PET MALZEME","şubede kullanılan türe geçiş");
+t(q.rows[1].kind==="error"&&q.rows[1].product?.name==="Deneme Top","bilinmeyen tür hata + ad gösterimi");
+t(q.rows[2].kind==="update"&&q.rows[2].next.category==="SARF"&&q.rows[2].changes.length===1,"büyük/küçük harf farkı değişiklik sayılmamalı "+JSON.stringify(q.rows[2].changes));
+q=planImport({headers:H,rows:[row(ex[2],{"Barkod kodu":"111"})]},c2);
+t(q.rows[0].kind==="error","başka ürünün barkoduna geçiş engellenmeli");
+q=planImport({headers:H,rows:[["","Adsız Satır","","","Uydurma","","","","","5"]]},c2);
+t(q.rows[0].kind==="error"&&q.rows[0].rawName==="Adsız Satır","yeni satır hatasında dosyadaki ad");}
 t(parseDate("46477")==="2027-03-31"&&parseDate("1/2/2027")==="2027-02-01"&&parseDate("2027-3-5")==="2027-03-05"&&parseDate("")===""&&parseDate("abc")===null,"tarih okuma");
 // 12) Stokta partisi olan ürünün takibi kapatılamaz
 t(planImport({headers:H,rows:[row(products[0],{"Stok takibi":"Hayır"})]},ctx()).rows[0].kind==="error","partili ürün takibi kapatma");
