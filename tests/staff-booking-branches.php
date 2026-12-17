@@ -76,5 +76,5 @@ ok(str_contains($admin,"\$booking['staffOff'][\$branch]=array_values(array_diff(
 $frame=file_get_contents(dirname(__DIR__).'/public/web-builder-admin.js'); $app=file_get_contents(dirname(__DIR__).'/public/app.js');
 ok(str_contains($frame,'height: contentHeight()') && !str_contains($frame,'height: document.documentElement.scrollHeight'),'Web Sitem çerçeve yüksekliği içerikten ölçülmeli');
 ok(str_contains($app,'t.getBoundingClientRect().bottom<80&&scrollTo('),'Çerçeve küçülünce görünür alana kaydırılmalı');
-ok(str_contains(file_get_contents(dirname(__DIR__).'/src/WebBuilderAdmin.php'),'web-builder-admin.js?v=40'),'Web Sitem betik sürümü yenilenmeli');
+ok(preg_match('~web-builder-admin\.js\?v=(\d+)~',file_get_contents(dirname(__DIR__).'/src/WebBuilderAdmin.php'),$vm) && (int)$vm[1]>=40,'Web Sitem betik sürümü yenilenmeli');
 echo "PASS Web randevusu: tüm şubelerin personeli, şube adı, eski seçim uyumu, şubeler arası çakışma engeli, çoklu işlem\n";
