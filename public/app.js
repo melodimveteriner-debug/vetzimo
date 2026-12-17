@@ -907,12 +907,13 @@ let vzLvTok=0;
 function vzLvLbl(a,f){return[a.tag||ae("Küpesiz"),a.name,a.species,a.group].filter(Boolean).join(" · ")+(f?" — "+f:"")}
 function vzLvPat(sel,cid){if(oe?.type!=="sales"||!vzHasLv()||!sel)return;let pend=window.__vzLvPend||null,prior=oe.prior||null;
 if(pend&&pend.client&&!cid&&W("clients",pend.client)){let c=v("field-client");if(c&&!c.value){c.value=pend.client;Wo();return}}
-let want=pend?.animal?"lv:"+pend.animal:pend?.farm?"lvf:"+pend.farm:prior?.animal?"lv:"+prior.animal:prior?.farm?"lvf:"+prior.farm:"",wantLbl=pend?.label||prior?.animalLabel||"",farm=pend?.farm||prior?.farm||"",c=cid?W("clients",cid):null;
+let last=oe.__vzLv||null,want=pend?.animal?"lv:"+pend.animal:pend?.farm?"lvf:"+pend.farm:last?last.v:prior?.animal?"lv:"+prior.animal:prior?.farm?"lvf:"+prior.farm:"",wantLbl=pend?.label||(last?last.lbl:"")||prior?.animalLabel||"",farm=pend?.farm||(last?last.farm:"")||prior?.farm||"",c=cid?W("clients",cid):null;
+if(!sel.__vzLvL){sel.__vzLvL=1;sel.addEventListener("change",()=>{if(oe?.type!=="sales")return;let o=sel.selectedOptions[0];oe.__vzLv=o&&/^lvf?:/.test(o.value)?{v:o.value,farm:o.dataset.farm||"",lbl:o.dataset.lbl||""}:null})}
 let put=(farms,more)=>{if(!sel.isConnected)return;let keep=sel.value;sel.querySelectorAll("[data-vz-lv]").forEach(x=>x.remove());let h="";
 for(let f of farms){h+=`<optgroup data-vz-lv label="${p(ae("İşletme")+": "+f.name)}"><option value="lvf:${p(f.id)}" data-farm="${p(f.id)}" data-lbl="${p(f.name+" · "+ae("işletme geneli"))}" data-ui-preserve>${p(f.name)} · ${p(ae("işletme geneli"))}</option>`+f.animals.map(a=>`<option value="lv:${p(a.id)}" data-farm="${p(f.id)}" data-lbl="${p(vzLvLbl(a,f.name))}" data-ui-preserve>${p(vzLvLbl(a,""))}</option>`).join("")+"</optgroup>"}
 if(more)h+=`<optgroup data-vz-lv label="${p(ae("Liste kısaltıldı: hayvanı Sürü panelinden seçip Satış yap'a basın"))}"></optgroup>`;
 sel.insertAdjacentHTML("beforeend",h);if(want&&![...sel.options].some(o=>o.value===want)&&wantLbl)sel.insertAdjacentHTML("beforeend",`<option data-vz-lv value="${p(want)}" data-farm="${p(farm)}" data-lbl="${p(wantLbl)}" data-ui-preserve>${p(wantLbl)}</option>`);
-if(want&&[...sel.options].some(o=>o.value===want)&&(!keep||keep.startsWith("lv"))){sel.value=want;if(pend)window.__vzLvPend=null}else if(keep&&[...sel.options].some(o=>o.value===keep))sel.value=keep};
+if(want&&[...sel.options].some(o=>o.value===want)&&(!keep||keep.startsWith("lv"))){sel.value=want;if(pend)window.__vzLvPend=null;let o=sel.selectedOptions[0];o&&(oe.__vzLv={v:want,farm:o.dataset.farm||"",lbl:o.dataset.lbl||""})}else if(keep&&[...sel.options].some(o=>o.value===keep))sel.value=keep};
 if(!c&&!farm){put([],!1);return}let q=new URLSearchParams({view:"saleTargets"});c&&(q.set("client",c.id),q.set("phone",c.phone||""),q.set("name",c.name||""));farm&&q.set("farm",farm);Se&&q.set("branch",Se);
 let tok=++vzLvTok;Ye("/api/livestock?"+q).then(r=>r.ok?r.json():{farms:[]}).then(d=>{tok===vzLvTok&&put(d.farms||[],!!d.more)}).catch(()=>put([],!1))}
 function vzLvSell(o){let dg=s=>String(s||"").replace(/\D+/g,"").slice(-10),ph=dg(o.phone),nm=String(o.owner||"").trim().toLocaleLowerCase("tr");
@@ -920,6 +921,7 @@ let cid=o.client&&W("clients",o.client)?o.client:"";if(!cid&&ph.length===10)cid=
 window.__vzLvPend={...o,client:cid};cid||be(We("İşletme sahibi müşteri listesinde bulunamadı; satış formunda müşteriyi seçin."));at("sales",null,cid?{client:cid}:{})}
 document.addEventListener("submit",e=>{let f=e.target;if(f?.id!=="recordForm"||oe?.type!=="sales")return;f.querySelectorAll("input[data-vz-lv-h]").forEach(x=>x.remove());let ps=f.querySelector('select[name="patient"]'),val=ps?.value||"";
 let add=(k,v)=>{let i=document.createElement("input");i.type="hidden";i.name=k;i.value=v;i.dataset.vzLvH="1";f.append(i)};
+if((val.startsWith("lv:")||val.startsWith("lvf:"))&&!oe.prior&&!(f.querySelector('select[name="client"]')?.value)){let tot=0;try{tot=Ma(ri().filter(nn),v("saleDiscount")?.value||"0","GenelToplamTL").total}catch{}if(tot-se(v("field-paid")?.value||"0")>0){e.preventDefault();e.stopImmediatePropagation();let er=v("formError");er&&(er.textContent=ae("Büyükbaş satışında açık bakiye kalıyor: borcun yazılacağı müşteriyi (çiftçiyi) seçin ya da tahsilatın tamamını girin."));f.querySelector('select[name="client"]')?.focus();return}}
 if(val.startsWith("lv:")||val.startsWith("lvf:")){let op=ps.selectedOptions[0];add("animal",val.startsWith("lv:")?val.slice(3):"");add("farm",op?.dataset.farm||"");add("animalLabel",op?.dataset.lbl||op?.textContent||"");ps.value="";setTimeout(()=>{ps.isConnected&&(ps.value=val)},0)}
 else if(oe.prior?.animal||oe.prior?.farm){add("animal","");add("farm","");add("animalLabel","")}},!0);
 function vzIcu(root){if(!root)return;root.textContent=We("Yükleniyor…");import("./icu-board.js?v=3").then(({mountIcuBoard})=>{if(!root.isConnected)return;mountIcuBoard(root,{esc:p,tr:ae,
@@ -1220,14 +1222,14 @@ away&&setTimeout(()=>{if(location.hash.slice(1).split("?")[0]===r)location.hash=
 // Kayıtlı satışa tahsilat: satış satırı mali kayıt olduğu için değiştirilmez; "Yeni tahsilat" alanına girilen tutar
 // satışa bağlı ayrı bir tahsilat kaydı olarak eklenir (kasa ve hesap dökümüne düşer). Kalan bakiye canlı hesaplanır.
 function vzSalePayPrep(prior){let f=v("field-paid");if(!f)return;let open=Ce(U,"sales",prior),box=v("formBody");
- f.value="";f.required=!1;f.min="0";f.max=(Math.max(0,open)/100).toFixed(2);f.placeholder="0,00";f.disabled=open<=0;
+ f.value="";f.required=!1;f.min="0";f.max=(Math.max(0,open)/100).toFixed(2);f.placeholder=open<=0?ae("Borç yok"):"0,00";f.disabled=open<=0;
  let l=document.querySelector('label[for="field-paid"]');l&&(l.innerHTML=p(ae("Kalan bakiyeye yeni tahsilat")));
  let m=v("field-method");if(m){m.required=!1;m.value=prior.method||m.value;let ml=document.querySelector('label[for="field-method"]');ml&&(ml.innerHTML=p(ae("Satıştaki ödeme yöntemi")))}
  let wrap=f.closest(".form-field")||f.parentElement;if(wrap&&!v("field-payMethod")){wrap.insertAdjacentHTML("afterend",`<div class="form-field vz-paymethod"${open<=0?" hidden":""}><label for="field-payMethod">${p(ae("Yeni tahsilat yöntemi"))}</label><select id="field-payMethod" name="payMethod">${["Nakit","Kart","Havale","Diğer"].map(x=>`<option value="${x}">${p(ae(x))}</option>`).join("")}</select></div>`)}
  box?.querySelectorAll("[required]").forEach(x=>x.required=!1);
  box?.querySelector(".sl-main")?.classList.add("vz-locked");
  box?.querySelectorAll(".sl-main input,.sl-main button,.sl-main select,.sl-main textarea,#saleDiscount,#field-date").forEach(x=>x.disabled=x.name==="privateNotes"?!1:!0);
- let paid=se(prior.amount)-open;v("saleBalance")?.insertAdjacentHTML("beforebegin",`<p class="sale-paid-note">${p(ae("Önceden ödenen"))}: <b>${p(ce(paid/100))}</b>${open<=0?" · "+p(ae("Bu satışın borcu yok.")):""}</p>`);
+ let paid=se(prior.amount)-open;v("saleBalance")?.insertAdjacentHTML("beforebegin",`<p class="sale-paid-note">${p(ae("Önceden ödenen"))}: <b>${p(ce(paid/100))}</b>${open<=0?" · "+p(ae("Bu satışın borcu yok.")):""}</p>${open<=0&&se(prior.paid)>0?`<div class="sale-paid-note vz-paid-fix" data-ui-preserve><small>${p(ae("Bu satış kaydedilirken ödenmiş olarak girildi. Ödeme henüz alınmadıysa ilk tahsilatı iptal edin; tutar açık bakiyeye döner ve tahsilatı alındığı gün ayrıca girebilirsiniz."))}</small> ${Ot("initialPayments",prior)}</div>`:""}`);
  box?.insertAdjacentHTML("afterbegin",`<p class="wide vz-fixnote">${me("alert",16)} ${p(ae("Kayıtlı satışta kalemler, tutar ve tarih değişmez. Müşteri, hasta, ödeme yöntemi, fatura no ve notları düzeltebilir; kalan bakiyeye ayrı tarihli tahsilat ekleyebilirsiniz."))}</p>`);
  oe&&(oe.vzSnap=vzSaleSnap())}
 function vzItemsKey(list){return JSON.stringify(list.filter(nn).map(x=>[x.product||"",String(x.name||"").trim(),Number(x.quantity)||0,se(String(x.price??"0")),Number(x.vat||0),x.taxMode||"",se(String(x.discountAmount??"0"))]))}
