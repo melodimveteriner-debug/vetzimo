@@ -34,7 +34,7 @@ async function call(path, body) {
 
 function deviceInfo() {
   const ua = navigator.userAgent;
-  return {appVersion: window.VZ_APP_VERSION || desktop?.version || "", osVersion: (ua.match(/(Android [\d.]+|OS [\d_]+|Windows NT [\d.]+|Mac OS X [\d_]+)/) || [""])[0].replace(/_/g, "."), model: "", locale: (navigator.language || "tr").slice(0, 2)};
+  return {appVersion: window.VZ_APP_VERSION || (native && platform === "android" ? vzAndroidVersion() : "") || desktop?.version || "", osVersion: (ua.match(/(Android [\d.]+|OS [\d_]+|Windows NT [\d.]+|Mac OS X [\d_]+)/) || [""])[0].replace(/_/g, "."), model: "", locale: (navigator.language || "tr").slice(0, 2)};
 }
 
 // ── Bildirim izni: önce kısa açıklama, sonra işletim sisteminin gerçek izin penceresi.
@@ -83,8 +83,9 @@ async function registerNative(ask) {
   if (perm.receive !== "granted") return false;
   if (platform === "android") for (const [id, name, importance] of CHANNELS) {
     try { await Push.deleteChannel?.({id: "vz_" + id}); } catch {}
-    try { await Push.createChannel({id: "vzs_" + id, name: tr(name), importance, visibility: id === "security" || id === "system" ? 1 : 0, sound: cfg?.sound && cfg.sound !== "default" && cfg.sound !== "silent" ? cfg.sound : undefined, vibration: true, lights: true}); } catch {}
+    try { await Push.createChannel({id: "vzs_" + id, name: tr(name), importance, visibility: id === "security" || id === "system" ? 1 : 0, sound: cfg?.sound && cfg.sound !== "default" && cfg.sound !== "silent" && !soundChannels(cfg.sound) ? cfg.sound : undefined, vibration: true, lights: true}); } catch {}
   }
+  await ensureSoundChannels(Push);
   await Push.removeAllListeners?.();
   Push.addListener("registration", async t => {
     try { await call("/api/app/device", {platform, provider: platform === "ios" ? "apns" : "fcm", token: t.value, sound: cfg?.sound, ...deviceInfo()}); } catch {}
@@ -131,7 +132,27 @@ async function enablePushInner() {
   return registerWeb(true);
 }
 
-export function setSound(sound) { if (cfg) cfg.sound = sound; }
+export function setSound(sound) { if (cfg) cfg.sound = sound; if (native && platform === "android") ensureSoundChannels(P("PushNotifications")).catch(() => {}); }
+
+// Android kanal sesi kanal oluşturulduktan sonra değiştirilemez. Sesleri pakette bulunan uygulama sürümlerinde (1.2.0+)
+// seçilen her ses kendi kanallarını ("vzx_<ses>_<tür>") kullanır; sunucu da bu sürümlere aynı kanal kimliğini gönderir.
+// Eski sürümlerde hiçbir şey değişmez ("vzs_<tür>" kanalları ve sistem sesi).
+function vzAndroidVersion() { try { return String(window.VZAndroid?.appVersion?.() || ""); } catch { return ""; } }
+function soundChannels(sound) {
+  if (!native || platform !== "android" || !sound || sound === "default" || sound === "silent") return false;
+  try { return window.VZAndroid?.hasSound?.(sound) === true; } catch { return false; }
+}
+async function ensureSoundChannels(Push) {
+  if (!Push || !native || platform !== "android" || typeof window.VZAndroid?.hasSound !== "function") return;
+  const sound = cfg?.sound || "default", want = soundChannels(sound) ? "vzx_" + sound + "_" : "";
+  try {
+    const list = (await Push.listChannels?.())?.channels || [];
+    for (const c of list) if (String(c.id).startsWith("vzx_") && (!want || !String(c.id).startsWith(want))) { try { await Push.deleteChannel({id: c.id}); } catch {} }
+  } catch {}
+  if (want) for (const [id, name, importance] of CHANNELS) {
+    try { await Push.createChannel({id: want + id, name: tr(name), importance, visibility: id === "security" || id === "system" ? 1 : 0, sound, vibration: true, lights: true}); } catch {}
+  }
+}
 
 // ── Rozet: okunmamış bildirim sayısı simgede (destekleyen sistemlerde) ve uygulama içinde.
 let lastBadge = -1;
@@ -162,6 +183,13 @@ async function open(data) {
 let beepCtx = null;
 function beep() {
   if (cfg?.sound === "silent") return;
+  // Seçilen VetZimo sesi (kuş, kedi, köpek…) uygulama açıkken de aynen çalınır; çalınamazsa kısa sinyal sesi.
+  if (cfg?.sound && /^vz_[a-z]{2,16}$/.test(cfg.sound)) {
+    try { const a = new Audio("/sounds/" + cfg.sound + ".wav"); a.volume = .9; a.play().catch(tone); return; } catch {}
+  }
+  tone();
+}
+function tone() {
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext; if (!Ctx) return;
     beepCtx ||= new Ctx(); if (beepCtx.state === "suspended") beepCtx.resume().catch(() => {});

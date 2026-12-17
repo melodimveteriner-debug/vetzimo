@@ -65,3 +65,4 @@
 :root[data-clinic-palette=nebula] .sh-team-stat.ok b,:root[data-clinic-palette=nebula] .sh-team-server .ok,:root[data-clinic-palette=nebula] .sh-team-devs li.ok small,:root[data-clinic-palette=nebula] .sh-team-badge.ready,:root[data-clinic-palette=nebula] .sh-test-result li.ok span{color:#4ade80}
 :root[data-clinic-palette=nebula] .sh-team-stat.warn b,:root[data-clinic-palette=nebula] .sh-team-devs li.warn small,:root[data-clinic-palette=nebula] .sh-team-badge.none{color:#fbbf24}
 :root[data-clinic-palette=nebula] .sh-team-stat.bad b,:root[data-clinic-palette=nebula] .sh-team-server .bad,:root[data-clinic-palette=nebula] .sh-team-devs li.bad small,:root[data-clinic-palette=nebula] .sh-team-badge.problem,:root[data-clinic-palette=nebula] .sh-test-result li.bad span{color:#f87171}
+.sh-hint{display:block;margin:-4px 0 4px;color:var(--muted,#64748b);font-size:.82rem;line-height:1.45;max-width:72ch}

@@ -35,7 +35,9 @@ final class AppHub
     public const ROLES = ['center' => 'Merkez yöneticisi', 'dealer' => 'Bayi yöneticisi', 'branch' => 'Şube yöneticisi', 'staff' => 'Personel', 'customer' => 'Hasta sahibi'];
     public const PLATFORMS = ['android', 'ios', 'web', 'windows', 'macos', 'linux'];
     public const PROVIDERS = ['fcm', 'apns', 'webpush', 'desktop'];
-    public const SOUNDS = ['default', 'vz_chime', 'vz_soft', 'vz_alert', 'silent'];
+    public const SOUNDS = ['default', 'vz_chime', 'vz_soft', 'vz_alert', 'vz_bird', 'vz_cat', 'vz_dog', 'vz_drop', 'vz_marimba', 'vz_crystal', 'vz_paw', 'vz_tune', 'silent'];
+    /** Bu sesler uygulama paketine 1.2.0 sürümünde eklendi; daha eski Android sürümüne sistem sesiyle gider. */
+    public const SOUNDS_V12 = ['vz_bird', 'vz_cat', 'vz_dog', 'vz_drop', 'vz_marimba', 'vz_crystal', 'vz_paw', 'vz_tune'];
     private const CURSOR_ID = '00000000000000000000000000000004';
 
     public function __construct(private readonly PDO $db, private readonly array $config = []) {}

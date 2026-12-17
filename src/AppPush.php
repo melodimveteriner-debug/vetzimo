@@ -195,6 +195,12 @@ final class AppPush
      * Tek cihaza gönderir.
      * @return array{0:string,1:string} [sent|retry|invalid|skipped, hata]
      */
+    /** "1.2.0", "1.2.0 (4)" gibi sürüm yazısından sayısal sürüm; tanınmazsa "0". */
+    private static function ver(string $v): string
+    {
+        return preg_match('/\d+(?:\.\d+){0,3}/', $v, $m) ? $m[0] : '0';
+    }
+
     public function deliver(array $device, array $msg, int $now): array
     {
         $s = $this->settings();
@@ -203,9 +209,14 @@ final class AppPush
         switch ($device['provider']) {
             case 'fcm':
                 if (!$this->status()['fcm']) return ['skipped', 'Firebase ayarlanmadı'];
+                // 1.2.0+ Android uygulaması her ses için ayrı kanal açar ("vzx_<ses>_<tür>"): seçilen ses kapalı uygulamada da çalar.
+                // Eski sürümde yeni sesler pakette yoktur: sistem sesi kullanılır (sessiz kalma riski yok), kanal davranışı aynen sürer.
+                $v12 = version_compare(self::ver((string)($device['app_version'] ?? '')), '1.2.0', '>=');
+                if (!$v12 && in_array($sound, AppHub::SOUNDS_V12, true)) $sound = 'default';
+                $channel = $v12 && $sound !== 'default' && $sound !== 'silent' ? 'vzx_'.$sound.'_'.$msg['category'] : 'vzs_'.$msg['category'];
                 // Tüm bildirimler yüksek öncelikli ve sesli kanaldan gider (kanal "vzs_"; kanal henüz oluşmamışsa Android varsayılan sesli kanalı kullanır).
                 $android = ['priority' => 'HIGH', 'collapse_key' => $msg['category'], 'ttl' => '86400s',
-                    'notification' => ['channel_id' => 'vzs_'.$msg['category'], 'tag' => 'vz'.$msg['id'], 'notification_count' => $msg['badge'],
+                    'notification' => ['channel_id' => $channel, 'tag' => 'vz'.$msg['id'], 'notification_count' => $msg['badge'],
                         'visibility' => $msg['private'] ? 'PRIVATE' : 'PUBLIC', 'default_sound' => $sound === 'default'] + ($sound !== 'default' && $sound !== 'silent' ? ['sound' => $sound] : [])];
                 $body = json_encode(['message' => ['token' => $token, 'notification' => ['title' => $msg['title'], 'body' => $msg['body']],
                     'data' => ['id' => (string)$msg['id'], 'href' => $msg['href'], 'membership' => $msg['membership'], 'category' => $msg['category'], 'badge' => (string)$msg['badge']],
@@ -312,11 +323,17 @@ final class AppPush
         }
         // 2) Sıradaki gönderimler.
         $jobs = $this->q("SELECT x.notification_id,x.device_id,x.attempts,n.account_id,n.membership_id,n.category,n.title,n.body,n.href,n.read_at,n.cleared_at,
-                d.provider,d.token,d.sound,d.revoked_at,d.membership_id AS device_membership FROM app_push x JOIN app_notification n ON n.id=x.notification_id JOIN app_device d ON d.id=x.device_id
+                x.next_at AS due_at,d.provider,d.token,d.sound,d.app_version,d.revoked_at,d.membership_id AS device_membership FROM app_push x JOIN app_notification n ON n.id=x.notification_id JOIN app_device d ON d.id=x.device_id
             WHERE x.status IN ('queued','retry') AND x.next_at<=? ORDER BY x.next_at LIMIT ".(int)$limit, [$now])->fetchAll();
         $badge = [];
         $up = $this->db->prepare('UPDATE app_push SET status=?,attempts=attempts+1,next_at=?,error=?,sent_at=? WHERE notification_id=? AND device_id=?');
+        // Aynı anda birden çok işçi (zamanlanmış görev + "Deneme bildirimi" düğmesi) çalışabilir: her gönderim önce
+        // karşılaştır-ve-kap ile sahiplenilir; kapamayan işçi atlar (aynı bildirim bir cihaza iki kez gitmez).
+        // İşçi gönderim sırasında durursa iş 5 dakika sonra yeniden sıraya girer.
+        $claim = $this->db->prepare("UPDATE app_push SET next_at=? WHERE notification_id=? AND device_id=? AND status IN ('queued','retry') AND next_at=?");
         foreach ($jobs as $j) {
+            $claim->execute([$now + 300, $j['notification_id'], $j['device_id'], $j['due_at']]);
+            if ($claim->rowCount() !== 1) continue;
             if ($j['revoked_at'] !== null || $j['read_at'] !== null || $j['cleared_at'] !== null) { $up->execute(['skipped', $now, 'Okundu veya cihaz kapandı', null, $j['notification_id'], $j['device_id']]); $stat['skipped']++; continue; }
             [$label, $critical, $private] = AppHub::CATEGORIES[$j['category']] ?? ['Bildirim', false, true];
             $t = $templates[$j['category']] ?? ['title' => 'VetZimo', 'body' => ''];

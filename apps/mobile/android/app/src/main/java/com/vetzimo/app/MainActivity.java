@@ -147,6 +147,18 @@ public class MainActivity extends BridgeActivity {
             return getResources().getIdentifier("google_app_id", "string", getPackageName()) != 0;
         }
 
+        // Uygulama sürümü: sunucu, yeni bildirim seslerini (res/raw) yalnız bu sesleri içeren sürüme gönderir.
+        @JavascriptInterface
+        public String appVersion() {
+            try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return ""; }
+        }
+
+        // Pakette gömülü bildirim sesi var mı (ör. "vz_bird"). Yoksa kanal sesi atanmaz, sistem sesi çalar.
+        @JavascriptInterface
+        public boolean hasSound(String name) {
+            return name != null && name.matches("[a-z_]{2,24}") && getResources().getIdentifier(name, "raw", getPackageName()) != 0;
+        }
+
         @JavascriptInterface
         public void saveBase64(String base64, String mime, String name) {
             if (base64 == null || base64.length() > 140_000_000) { toast("Dosya çok büyük."); return; }

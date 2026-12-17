@@ -80,6 +80,7 @@ multi-clinic
 new-dealer-sms
 no-collisions
 notify-roles
+notify-sounds
 open-api
 owner-duplicates
 package-features
@@ -99,6 +100,7 @@ pet-listings
 phone-gateway
 pregnancy
 pregnancy-db
+product-import
 reminder-scan
 reminder-templates
 roles

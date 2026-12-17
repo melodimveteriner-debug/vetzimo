@@ -1,7 +1,7 @@
 // Ayarlar merkezi: dağınık ayar sayfaları tek yerde, kategorilere ayrılmış sekmelerde. Her kart yalnız kullanıcının
 // yetkili olduğu sayfayı gösterir; alt sayfalarda üstte "Ayarlar › kategori" şeridi ve kardeş sekmeler çıkar.
 // Uygulama bildirim tercihleri (kategori sessize alma, ses, sessiz saatler), cihazlar ve hesap silme burada çalışır.
-const STYLE = "/settings-hub.css?v=4";
+const STYLE = "/settings-hub.css?v=5";
 export const GROUPS = [
   ["klinik", "Klinik", [
     ["settings", "Genel ayarlar", "Klinik adı, logo, iletişim, çalışma saatleri ve varsayılanlar"],
@@ -153,7 +153,11 @@ async function json(ctx, path, body) {
   return d;
 }
 
-const SOUND = {default: "Sistem sesi", vz_chime: "VetZimo · çan", vz_soft: "VetZimo · yumuşak", vz_alert: "VetZimo · dikkat", silent: "Sessiz"};
+const SOUND = {default: "Sistem sesi", vz_chime: "VetZimo · çan", vz_soft: "VetZimo · yumuşak", vz_alert: "VetZimo · dikkat",
+  vz_bird: "Kuş cıvıltısı", vz_cat: "Kedi miyavı", vz_dog: "Köpek havlaması", vz_drop: "Su damlası", vz_marimba: "Marimba",
+  vz_crystal: "Kristal çan", vz_paw: "Pati dokunuşu", vz_tune: "Neşeli melodi", silent: "Sessiz"};
+const SOUND_GROUPS = [["Genel", ["default", "vz_chime", "vz_soft", "vz_alert"]], ["Hayvan sesleri", ["vz_bird", "vz_cat", "vz_dog"]],
+  ["Kısa melodiler", ["vz_drop", "vz_marimba", "vz_crystal", "vz_paw", "vz_tune"]], ["Diğer", ["silent"]]];
 
 export async function notificationPrefs(root, ctx) {
   const tr = ctx.tr || (s => s);
@@ -182,10 +186,26 @@ export async function notificationPrefs(root, ctx) {
     const l = h("label", "sh-switch"); const i = h("input", "", null, {type: "checkbox", name: "cat", value: c.key, checked: c.critical || !s.muted.includes(c.key), disabled: c.critical});
     l.append(i, h("span", "", tr(c.label)), c.critical ? h("small", "", tr("Kapatılamaz")) : ""); cats.append(l);
   });
-  const sound = h("select", "", null, {name: "sound"}); s.sounds.forEach(k => sound.append(new Option(tr(SOUND[k] || k), k, false, k === s.sound)));
+  const sound = h("select", "", null, {name: "sound"});
+  const placed = new Set();
+  for (const [label, keys] of SOUND_GROUPS) {
+    const own = keys.filter(k => s.sounds.includes(k)); if (!own.length) continue;
+    const g = document.createElement("optgroup"); g.label = tr(label);
+    own.forEach(k => { placed.add(k); g.append(new Option(tr(SOUND[k] || k), k, false, k === s.sound)); });
+    sound.append(g);
+  }
+  s.sounds.filter(k => !placed.has(k)).forEach(k => sound.append(new Option(tr(SOUND[k] || k), k, false, k === s.sound)));
+  let player = null;
+  const preview = () => {
+    try { player?.pause(); } catch {}
+    if (sound.value === "silent") return;
+    player = new Audio("/sounds/" + (sound.value === "default" ? "vz_chime" : sound.value) + ".wav"); player.play().catch(() => {});
+  };
   const try1 = h("button", "sh-btn", tr("Dinle"), {type: "button"});
-  try1.addEventListener("click", () => { if (sound.value !== "silent") new Audio("/sounds/" + (sound.value === "default" ? "vz_chime" : sound.value) + ".wav").play().catch(() => {}); });
+  try1.addEventListener("click", preview);
+  sound.addEventListener("change", preview);
   const soundRow = h("div", "sh-row"); soundRow.append(h("label", "sh-field", null), try1); soundRow.firstChild.append(h("span", "", tr("Bildirim sesi")), sound);
+  const soundNote = h("small", "sh-hint", tr("Telefonda uygulama kapalıyken yeni sesler (hayvan sesleri ve kısa melodiler) 1.2.0 ve üzeri uygulama sürümünde çalar; eski sürümde sistem sesi kullanılır. Uygulama açıkken ve bilgisayarda seçtiğiniz ses hemen çalar."));
   const quietOn = h("input", "", null, {type: "checkbox", checked: !!s.quiet?.on});
   const from = h("input", "", null, {type: "time", value: s.quiet?.from || "22:00"}), to = h("input", "", null, {type: "time", value: s.quiet?.to || "08:00"});
   const quiet = h("div", "sh-row"); const ql = h("label", "sh-switch"); ql.append(quietOn, h("span", "", tr("Sessiz saatler (kritik bildirimler yine gelir)")));
@@ -207,7 +227,7 @@ export async function notificationPrefs(root, ctx) {
     appPerm.replaceChildren(h("strong", "", tr("Uygulama izinleri")), list, b);
   };
   drawAppPerm();
-  form.append(permission, appPerm, cats, soundRow, quiet, h("button", "sh-btn primary", tr("Kaydet"), {type: "submit"}), status);
+  form.append(permission, appPerm, cats, soundRow, soundNote, quiet, h("button", "sh-btn primary", tr("Kaydet"), {type: "submit"}), status);
   form.addEventListener("submit", async e => {
     e.preventDefault();
     const muted = [...cats.querySelectorAll("input:not(:checked):not(:disabled)")].map(i => i.value);

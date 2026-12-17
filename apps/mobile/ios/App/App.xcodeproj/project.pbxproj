@@ -16,6 +16,17 @@
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
 		9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6822FE993A50072D4E8 /* SceneDelegate.swift */; };
+		1E3A4829575AC7022E7BB6EC /* vz_chime.wav in Resources */ = {isa = PBXBuildFile; fileRef = 7C497986143F43863B82D466 /* vz_chime.wav */; };
+		53217AE0D3AF464BE1E77603 /* vz_soft.wav in Resources */ = {isa = PBXBuildFile; fileRef = 1E6F2F4E634049FB605CD291 /* vz_soft.wav */; };
+		C1221625C248C172315963D4 /* vz_alert.wav in Resources */ = {isa = PBXBuildFile; fileRef = 1759E7CF5B59FCAE8430BA49 /* vz_alert.wav */; };
+		53D2853109E4B50CD18352C9 /* vz_bird.wav in Resources */ = {isa = PBXBuildFile; fileRef = 736D56A353D7AAB640A8EB44 /* vz_bird.wav */; };
+		DEA7C5E01A8FBAA6AFD76908 /* vz_cat.wav in Resources */ = {isa = PBXBuildFile; fileRef = E90CA42314AEF467D6EF6FD4 /* vz_cat.wav */; };
+		3E759E9BB4DF49CB667BA5BF /* vz_dog.wav in Resources */ = {isa = PBXBuildFile; fileRef = 72504AC3A5080A93432BA262 /* vz_dog.wav */; };
+		281603413B04BF4D5416FD09 /* vz_drop.wav in Resources */ = {isa = PBXBuildFile; fileRef = 03C2348A99104E0BC5894F02 /* vz_drop.wav */; };
+		D7CC77B2F6876667F79DE11A /* vz_marimba.wav in Resources */ = {isa = PBXBuildFile; fileRef = 710A1F42226FA5E358FEF573 /* vz_marimba.wav */; };
+		4AA5599D223BBC3C7F80F4FC /* vz_crystal.wav in Resources */ = {isa = PBXBuildFile; fileRef = 82E8339D65939FD5225CABAD /* vz_crystal.wav */; };
+		9E2D4D5511AB42DE86AB96C4 /* vz_paw.wav in Resources */ = {isa = PBXBuildFile; fileRef = 41A6BE1DBAF2C498EBCEEEB2 /* vz_paw.wav */; };
+		31347AB1B583B1A283FB19AC /* vz_tune.wav in Resources */ = {isa = PBXBuildFile; fileRef = B32207C7FA723F74901470B4 /* vz_tune.wav */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -30,6 +41,17 @@
 		50B271D01FEDC1A000F3C39B /* public */ = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
 		9582B6822FE993A50072D4E8 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
+		7C497986143F43863B82D466 /* vz_chime.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = vz_chime.wav; sourceTree = "<group>"; };
+		1E6F2F4E634049FB605CD291 /* vz_soft.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = vz_soft.wav; sourceTree = "<group>"; };
+		1759E7CF5B59FCAE8430BA49 /* vz_alert.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = vz_alert.wav; sourceTree = "<group>"; };
+		736D56A353D7AAB640A8EB44 /* vz_bird.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = vz_bird.wav; sourceTree = "<group>"; };
+		E90CA42314AEF467D6EF6FD4 /* vz_cat.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = vz_cat.wav; sourceTree = "<group>"; };
+		72504AC3A5080A93432BA262 /* vz_dog.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = vz_dog.wav; sourceTree = "<group>"; };
+		03C2348A99104E0BC5894F02 /* vz_drop.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = vz_drop.wav; sourceTree = "<group>"; };
+		710A1F42226FA5E358FEF573 /* vz_marimba.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = vz_marimba.wav; sourceTree = "<group>"; };
+		82E8339D65939FD5225CABAD /* vz_crystal.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = vz_crystal.wav; sourceTree = "<group>"; };
+		41A6BE1DBAF2C498EBCEEEB2 /* vz_paw.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = vz_paw.wav; sourceTree = "<group>"; };
+		B32207C7FA723F74901470B4 /* vz_tune.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = vz_tune.wav; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -73,6 +95,17 @@
 				504EC3131FED79650016851F /* Info.plist */,
 				2FAD9762203C412B000D30F8 /* config.xml */,
 				50B271D01FEDC1A000F3C39B /* public */,
+				7C497986143F43863B82D466 /* vz_chime.wav */,
+				1E6F2F4E634049FB605CD291 /* vz_soft.wav */,
+				1759E7CF5B59FCAE8430BA49 /* vz_alert.wav */,
+				736D56A353D7AAB640A8EB44 /* vz_bird.wav */,
+				E90CA42314AEF467D6EF6FD4 /* vz_cat.wav */,
+				72504AC3A5080A93432BA262 /* vz_dog.wav */,
+				03C2348A99104E0BC5894F02 /* vz_drop.wav */,
+				710A1F42226FA5E358FEF573 /* vz_marimba.wav */,
+				82E8339D65939FD5225CABAD /* vz_crystal.wav */,
+				41A6BE1DBAF2C498EBCEEEB2 /* vz_paw.wav */,
+				B32207C7FA723F74901470B4 /* vz_tune.wav */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -148,6 +181,17 @@
 				50379B232058CBB4000EE86E /* capacitor.config.json in Resources */,
 				504EC30D1FED79650016851F /* Main.storyboard in Resources */,
 				2FAD9763203C412B000D30F8 /* config.xml in Resources */,
+				1E3A4829575AC7022E7BB6EC /* vz_chime.wav in Resources */,
+				53217AE0D3AF464BE1E77603 /* vz_soft.wav in Resources */,
+				C1221625C248C172315963D4 /* vz_alert.wav in Resources */,
+				53D2853109E4B50CD18352C9 /* vz_bird.wav in Resources */,
+				DEA7C5E01A8FBAA6AFD76908 /* vz_cat.wav in Resources */,
+				3E759E9BB4DF49CB667BA5BF /* vz_dog.wav in Resources */,
+				281603413B04BF4D5416FD09 /* vz_drop.wav in Resources */,
+				D7CC77B2F6876667F79DE11A /* vz_marimba.wav in Resources */,
+				4AA5599D223BBC3C7F80F4FC /* vz_crystal.wav in Resources */,
+				9E2D4D5511AB42DE86AB96C4 /* vz_paw.wav in Resources */,
+				31347AB1B583B1A283FB19AC /* vz_tune.wav in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -300,14 +344,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.2;
 				OTHER_SWIFT_FLAGS = "$(inherited) \"-D\" \"COCOAPODS\" \"-DDEBUG\"";
 				PRODUCT_BUNDLE_IDENTIFIER = com.vetzimo.app;
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
@@ -323,14 +367,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.vetzimo.app;
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				PRODUCT_NAME = "$(TARGET_NAME)";

@@ -1,0 +1,59 @@
+/* Ürün ve Hizmetler · Excel'den içe aktarma — tema değişkenleriyle (açık/koyu, tüm temalar) uyumlu, telefon genişliğinde tek sütun. */
+.pi-page{display:grid;gap:14px;min-width:0}
+.pi-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
+.pi-head h1{margin:0 0 4px}
+.pi-head p{margin:0;color:var(--muted);max-width:70ch}
+.pi-tools{display:flex;gap:8px;flex-wrap:wrap}
+.pi-branch{margin:0;font-size:.86rem;color:var(--muted)}
+.pi-card{display:grid;gap:12px;padding:16px;border:1px solid var(--line);border-radius:16px;background:var(--paper);box-shadow:var(--soft-shadow,0 1px 3px rgba(0,0,0,.06));min-width:0}
+.pi-card h2{margin:0;font-size:1.05rem}
+.pi-steps{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+.pi-step{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;align-items:start}
+.pi-step .pi-num{grid-row:span 2;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;font-weight:800;color:#fff;background:var(--accent,#5b43c2)}
+.pi-step span{color:var(--muted);font-size:.86rem;line-height:1.4}
+.pi-drop{position:relative;display:grid;justify-items:center;gap:6px;padding:26px 16px;border:2px dashed color-mix(in srgb,var(--accent,#5b43c2) 45%,var(--line));border-radius:14px;text-align:center;cursor:pointer;
+  background:color-mix(in srgb,var(--accent,#5b43c2) 5%,var(--paper));transition:background .15s,border-color .15s}
+.pi-drop:hover,.pi-drop.over{background:color-mix(in srgb,var(--accent,#5b43c2) 12%,var(--paper));border-color:var(--accent,#5b43c2)}
+.pi-drop.busy{opacity:.6;pointer-events:none}
+.pi-drop input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.pi-drop-icon{font-size:1.8rem;line-height:1;color:var(--accent,#5b43c2)}
+.pi-drop small{color:var(--muted)}
+.pi-options{display:grid;gap:6px}
+.pi-check{display:flex;gap:8px;align-items:flex-start;font-size:.9rem;line-height:1.4}
+.pi-check input{margin-top:3px;flex:none}
+.pi-error{margin:0;padding:9px 12px;border-radius:10px;color:#b42318;background:color-mix(in srgb,#d92d20 12%,var(--paper))}
+.pi-ok{margin:0;padding:9px 12px;border-radius:10px;background:color-mix(in srgb,#12b76a 14%,var(--paper))}
+.pi-note{margin:0;padding:8px 12px;border-radius:10px;background:color-mix(in srgb,#d97706 13%,var(--paper));font-size:.88rem}
+.pi-muted{margin:0;color:var(--muted);font-size:.86rem}
+.pi-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px}
+.pi-tile{display:grid;gap:2px;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:inherit;cursor:pointer;font:inherit}
+.pi-tile strong{font-size:1.45rem;line-height:1.1}
+.pi-tile span{font-size:.82rem;color:var(--muted)}
+.pi-tile.on{outline:2px solid var(--accent,#5b43c2);outline-offset:-1px}
+.pi-tile.up strong{color:#1570ef}.pi-tile.new strong{color:#12b76a}.pi-tile.cnt strong{color:#b54708}.pi-tile.err strong{color:#d92d20}
+.pi-table{overflow:auto;max-height:520px;border:1px solid var(--line);border-radius:12px;-webkit-overflow-scrolling:touch}
+.pi-table table{width:100%;border-collapse:collapse;font-size:.88rem}
+.pi-table th{position:sticky;top:0;z-index:1;background:var(--paper);text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);font-size:.8rem;color:var(--muted)}
+.pi-table td{padding:8px 10px;border-bottom:1px solid color-mix(in srgb,var(--line) 70%,transparent);vertical-align:top}
+.pi-table tr.off td{opacity:.45}
+.pi-line{color:var(--muted);font-variant-numeric:tabular-nums}
+.pi-name strong{display:block}.pi-name small{color:var(--muted)}
+.pi-changes{display:flex;flex-wrap:wrap;gap:6px;min-width:220px}
+.pi-chip{display:inline-flex;gap:5px;align-items:baseline;padding:3px 8px;border-radius:999px;background:color-mix(in srgb,#1570ef 10%,var(--paper));font-size:.8rem;white-space:nowrap}
+.pi-chip.note{white-space:normal;background:color-mix(in srgb,#f79009 14%,var(--paper))}
+.pi-chip em{font-style:normal;color:var(--muted)}
+.pi-chip s{opacity:.65}
+.pi-chip.new{background:color-mix(in srgb,#12b76a 13%,var(--paper))}
+.pi-chip.cnt{background:color-mix(in srgb,#d97706 14%,var(--paper))}
+.pi-err{color:#d92d20;font-size:.84rem;white-space:normal}
+.pi-badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.76rem;font-weight:700;white-space:nowrap}
+.pi-badge.update{color:#1570ef;background:color-mix(in srgb,#1570ef 12%,transparent)}
+.pi-badge.new{color:#067647;background:color-mix(in srgb,#12b76a 15%,transparent)}
+.pi-badge.error{color:#b42318;background:color-mix(in srgb,#d92d20 13%,transparent)}
+.pi-badge.same{color:var(--muted);background:color-mix(in srgb,var(--muted) 12%,transparent)}
+.pi-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+@media (prefers-color-scheme:dark){.pi-error{color:#fda29b}.pi-badge.new{color:#6ce9a6}.pi-badge.error{color:#fda29b}.pi-badge.update{color:#84caff}}
+:root[data-theme="dark"] .pi-error,:root[data-theme="dark"] .pi-badge.error{color:#fda29b}
+:root[data-theme="dark"] .pi-badge.new{color:#6ce9a6}
+:root[data-theme="dark"] .pi-badge.update{color:#84caff}
+@media (max-width:640px){.pi-card{padding:12px}.pi-changes{min-width:160px}.pi-head h1{font-size:1.25rem}}
