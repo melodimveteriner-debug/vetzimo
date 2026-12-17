@@ -18,7 +18,7 @@ const showStartError=(text)=>{
   main.replaceChildren(message,detail,retry);
 };
 try {
-  await import("./app.js?v=20261217-r369");
+  await import("./app.js?v=20261218-r370");
   setTimeout(()=>{
     const main=document.getElementById("main");
     if(main&&/Klinik paneli yükleniyor/.test(main.textContent||"")&&!document.querySelector("#nav .nav-item"))showStartError("Klinik paneli açılamadı. Sayfayı yenileyerek tekrar deneyin.");

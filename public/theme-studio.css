@@ -161,3 +161,37 @@
   :root :is(body[data-clinic-palette=prizma],body[data-clinic-palette=nebula]):has(#main) .kv-welcome{background:none;color:#000;box-shadow:none}
   :root :is(body[data-clinic-palette=prizma],body[data-clinic-palette=nebula]):has(#main) main .kv-welcome :is(h1,.eyebrow,p){color:#000;text-shadow:none}
 }
+
+/* ── Tablo okunurluğu ve satır işlem düğmeleri (tüm tablolar, tüm temalar) ── */
+body{font-feature-settings:"cv11","ss01";-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}
+main table td{font-variant-numeric:tabular-nums}
+main table td>strong:first-child{display:block;font-weight:600;font-size:.94rem;line-height:1.38;letter-spacing:-.003em;color:var(--ink)}
+main table td>.kv-cell-note{display:block;margin-top:3px;font-size:.79rem;font-weight:450;line-height:1.35;color:var(--muted)}
+main table th{letter-spacing:.02em}
+:is(body:has(#main),body) td.row-actions{display:table-cell;text-align:right;white-space:normal;vertical-align:middle;min-width:230px;max-width:none;line-height:0;padding-top:7px;padding-bottom:7px}
+:is(body:has(#main),body) td.row-actions>*{line-height:normal}
+:is(body:has(#main),body) td.row-actions .button+.button,:is(body:has(#main),body) td.row-actions button+button{margin-left:0}
+:is(body:has(#main),body) td.row-actions .button.small{--rb:var(--muted,#64748b);--rb-bg:var(--paper,#fff);--rb-line:var(--line,#e2e8f0);--rb-ink:var(--ink,#1e293b);
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;min-height:32px;margin:3px 0 3px 6px;padding:0 11px;
+  font:inherit;font-size:.8rem;font-weight:600;letter-spacing:.005em;white-space:nowrap;vertical-align:middle;text-decoration:none;
+  border:1px solid var(--rb-line);border-radius:9px;background:var(--rb-bg);color:var(--rb-ink);
+  box-shadow:0 1px 2px rgba(15,12,40,.06);cursor:pointer;transition:background-color .16s,border-color .16s,box-shadow .16s,transform .16s}
+:is(body:has(#main),body) td.row-actions .button.small svg{width:15px;height:15px;flex:none;color:var(--rb)}
+:is(body:has(#main),body) td.row-actions .button.small:hover{transform:translateY(-1px);background:color-mix(in srgb,var(--rb) 14%,var(--paper,#fff));border-color:color-mix(in srgb,var(--rb) 45%,var(--paper,#fff));box-shadow:0 4px 10px color-mix(in srgb,var(--rb) 22%,transparent)}
+:is(body:has(#main),body) td.row-actions .button.small:active{transform:none;box-shadow:none}
+:is(body:has(#main),body) td.row-actions .button.small:focus-visible{outline:2px solid var(--rb);outline-offset:2px}
+:is(body:has(#main),body) td.row-actions .button.small.act-open,:is(body:has(#main),body) td.row-actions .button.small.act-pay,:is(body:has(#main),body) td.row-actions .button.small.act-doc,:is(body:has(#main),body) td.row-actions .button.small.act-print,:is(body:has(#main),body) td.row-actions .button.small.act-ok,:is(body:has(#main),body) td.row-actions .button.small.danger-outline{
+  --rb-bg:color-mix(in srgb,var(--rb) 9%,var(--paper,#fff));--rb-line:color-mix(in srgb,var(--rb) 30%,var(--paper,#fff));--rb-ink:color-mix(in srgb,var(--rb) 78%,var(--ink,#111))}
+:is(body:has(#main),body) td.row-actions .button.small.act-open{--rb:#6d4aff}
+:is(body:has(#main),body) td.row-actions .button.small.act-pay{--rb:#16a34a}
+:is(body:has(#main),body) td.row-actions .button.small.act-ok{--rb:#0d9488}
+:is(body:has(#main),body) td.row-actions .button.small.act-doc{--rb:#0284c7}
+:is(body:has(#main),body) td.row-actions .button.small.act-print{--rb:#64748b}
+:is(body:has(#main),body) td.row-actions .button.small.danger-outline{--rb:#dc2626}
+:is(body:has(#main),body) td.row-actions .button.small.act-pay{--rb-bg:#16a34a;--rb-line:#15803d;--rb-ink:#fff}
+:is(body:has(#main),body) td.row-actions .button.small.act-pay svg{color:#fff}
+:is(body:has(#main),body) td.row-actions .button.small.act-pay:hover{background:#15803d;border-color:#166534}
+@media (max-width:760px){
+  :is(body:has(#main),body) td.row-actions{min-width:300px;text-align:left}
+  :is(body:has(#main),body) td.row-actions .button.small{height:38px;min-height:38px;margin:3px 6px 3px 0;font-size:.82rem}
+}
