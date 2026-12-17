@@ -148,4 +148,28 @@ ok($g['queued']===2 && $g['healed']===1 && $g['waiting']===1,'Onarım sonrası t
 // Aynı onarım ikinci çalışmada tekrar kuyruğa almaz
 (new AppointmentReminders($db))->run([],$now+15,null,$good);
 $q->execute([$good]); ok((int)$q->fetchColumn()===3,'Onarılan hatırlatma iki kez kuyruğa girdi');
-echo "Hatırlatma taraması: eşdeğer ($total hatırlatma, 9 gün), 64 MB'de tamam (hafif {$mb} MB / tam {$fullMb} MB), 6 eşzamanlı süreç, bayi yalıtımı, parazit/kontrol hatırlatmaları, takılı kayıt onarımı ve tekillik tamam\n";
+// ── 6) Teknik hata (veritabanı/sunucu, kod 0) hatırlatmayı kalıcı kapatmaz: nedeni ekranda görünür, sonraki taramada yeniden
+//     denenir; kalıcı ret (422: geçersiz numara) yeniden denenmez; 6 eşzamanlı tarama mükerrer kuyruk açmaz.
+$rt=md5('rem-retry'); $mk($rt,false);
+$db->exec("DROP TRIGGER IF EXISTS vz_test_outbox_fail");
+$db->exec("CREATE TRIGGER vz_test_outbox_fail BEFORE INSERT ON phone_outbox FOR EACH ROW BEGIN IF NEW.partner_id='$rt' THEN SIGNAL SQLSTATE 'HY000' SET MESSAGE_TEXT='test sunucu hatasi'; END IF; END");
+try {
+    (new AppointmentReminders($db))->run([],$now,null,$rt);
+} finally { $db->exec("DROP TRIGGER IF EXISTS vz_test_outbox_fail"); }
+$q->execute([$rt]); ok((int)$q->fetchColumn()===0,'Hata varken kuyruğa mesaj girdi');
+$r=AppointmentReminders::lastScan($db,$rt);
+ok(($r['failed'] ?? 0)===3 && str_contains($r['why'] ?? '','test sunucu hatasi') && $r['rejected']===0,'Teknik hata nedeni kaydedilmedi: '.json_encode($r,JSON_UNESCAPED_UNICODE));
+// Biri kalıcı ret olarak işaretlenir (geçersiz numara): o yeniden denenmez, diğer ikisi denenir.
+$keys=$db->query("SELECT dispatch_key FROM clinic_appointment_reminder WHERE provider_reference='err:0' ORDER BY dispatch_key")->fetchAll(PDO::FETCH_COLUMN);
+ok(count($keys)>=3,'Teknik hata kayıtları bulunamadı');
+$db->prepare("UPDATE clinic_appointment_reminder SET provider_reference='err:422' WHERE dispatch_key=?")->execute([$keys[0]]);
+$kids=[];
+for ($i=0;$i<6;$i++) $kids[]=proc_open([PHP_BINARY,'-r','foreach (glob('.var_export($root.'/src/*.php',true).') as $f) require_once $f; (new VetNet\Cpanel\AppointmentReminders(VetNet\Cpanel\Database::connect((string)getenv("VETNET_TEST_DSN"),"root","")))->run([],'.($now+20).',null,'.var_export($rt,true).');'],[1=>['pipe','w'],2=>['pipe','w']],$pp);
+foreach ($kids as $k) proc_close($k);
+(new AppointmentReminders($db))->run([],$now+25,null,$rt);
+$q->execute([$rt]); $n=(int)$q->fetchColumn();
+$all=$db->prepare("SELECT COUNT(*) FROM phone_outbox WHERE partner_id=? AND source='reminder'"); $all->execute([$rt]);
+ok($n===2 && (int)$all->fetchColumn()===2,"Teknik hata sonrası yeniden deneme yanlış (beklenen 2 kuyruk, kalıcı ret hariç): $n");
+$r=AppointmentReminders::lastScan($db,$rt);
+ok(($r['failed'] ?? 0)===0 && $r['closed']===1,'Yeniden deneme sonrası tarama sonucu yanlış: '.json_encode($r,JSON_UNESCAPED_UNICODE));
+echo "Hatırlatma taraması: eşdeğer ($total hatırlatma, 9 gün), 64 MB'de tamam (hafif {$mb} MB / tam {$fullMb} MB), 6 eşzamanlı süreç, bayi yalıtımı, parazit/kontrol hatırlatmaları, takılı kayıt onarımı, teknik hatada yeniden deneme ve tekillik tamam\n";

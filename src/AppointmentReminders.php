@@ -196,7 +196,9 @@ final class AppointmentReminders
     {
         if (($prev['status'] ?? '') !== 'rejected') return '';
         $reference = (string)($prev['provider_reference'] ?? '');
-        if (str_starts_with($reference, 'err:')) return '';
+        // Yalnız kalıcı ret (422: geçersiz/demo numara, geçersiz mesaj) yeniden denenmez. Teknik hata (veritabanı, sunucu, eksik
+        // tablo vb.) kalıcı sayılmaz: hatırlatma saati geçmediyse sonraki taramada yeniden kuyruğa alınır.
+        if ($reference === 'err:422') return '';
         $q = $this->db->prepare("SELECT source_ref,status,error FROM phone_outbox WHERE partner_id=? AND source='reminder' AND (source_ref=? OR source_ref LIKE CONCAT(?,':r%')) ORDER BY id");
         $q->execute([$partner, $key, $key]);
         $rows = $q->fetchAll(PDO::FETCH_ASSOC);
@@ -254,7 +256,7 @@ final class AppointmentReminders
             $records = new ClinicRecords($this->db);
             foreach ($connections as $partner => $settings) {
               // Bir bayideki beklenmedik hata (bozuk kayıt vb.) diğer bayilerin hatırlatmalarını durdurmaz; sonucu kaydedilir.
-              $scan = ['due'=>0, 'queued'=>0, 'already'=>0, 'credit'=>0, 'rejected'=>0, 'sent'=>0, 'waiting'=>0, 'closed'=>0, 'healed'=>0];
+              $scan = ['due'=>0, 'queued'=>0, 'already'=>0, 'credit'=>0, 'rejected'=>0, 'sent'=>0, 'waiting'=>0, 'closed'=>0, 'healed'=>0, 'failed'=>0, 'why'=>''];
               try {
                 $read->execute([$partner]);
                 $row = $read->fetch();
@@ -352,8 +354,13 @@ final class AppointmentReminders
                                 $scan['credit']++;
                                 continue;
                             }
-                            // Kalıcı ret (ör. geçersiz numara) nedeniyle kaydedilir; bu kayıt yeniden denenmez.
-                            $finish->execute(['rejected', 'err:'.(int)$failure->getCode(), $key]); $stats['rejected']++; $scan['rejected']++;
+                            $code = (int)$failure->getCode();
+                            $finish->execute(['rejected', 'err:'.$code, $key]); $stats['rejected']++;
+                            if ($code === 422) { $scan['rejected']++; continue; } // kalıcı ret (geçersiz numara vb.): yeniden denenmez
+                            // Teknik hata: nedeni kaydedilir (ekranda görünür) ve hatırlatma sonraki taramada yeniden denenir.
+                            $scan['failed']++;
+                            $scan['why'] = mb_substr(get_class($failure).': '.$failure->getMessage(), 0, 110);
+                            error_log('VetZimo hatırlatma kuyruğu ('.$partner.'): '.$scan['why']);
                         }
                         continue;
                     }
@@ -427,7 +434,9 @@ final class AppointmentReminders
                 try { $db->exec("ALTER TABLE clinic_reminder_scan ADD COLUMN detail VARCHAR(200) NOT NULL DEFAULT ''"); } catch (\PDOException) {}
                 self::$scanTable = true;
             }
-            $detail = json_encode(['sent'=>$scan['sent'] ?? 0, 'waiting'=>$scan['waiting'] ?? 0, 'closed'=>$scan['closed'] ?? 0, 'healed'=>$scan['healed'] ?? 0]);
+            $detail = json_encode(['sent'=>$scan['sent'] ?? 0, 'waiting'=>$scan['waiting'] ?? 0, 'closed'=>$scan['closed'] ?? 0, 'healed'=>$scan['healed'] ?? 0]
+                + (!empty($scan['failed']) ? ['failed'=>$scan['failed'], 'why'=>mb_substr((string)$scan['why'], 0, 110)] : []), JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);
+            if (mb_strlen((string)$detail) > 200) $detail = json_encode(['sent'=>$scan['sent'] ?? 0, 'waiting'=>$scan['waiting'] ?? 0, 'closed'=>$scan['closed'] ?? 0, 'healed'=>$scan['healed'] ?? 0, 'failed'=>$scan['failed'] ?? 0]);
             $db->prepare('INSERT INTO clinic_reminder_scan (partner_id,scanned_at,due,queued,already,credit,rejected,error,last_queued_at,detail) VALUES (?,?,?,?,?,?,?,?,?,?)
                 ON DUPLICATE KEY UPDATE scanned_at=VALUES(scanned_at),due=VALUES(due),queued=VALUES(queued),already=VALUES(already),credit=VALUES(credit),
                 rejected=VALUES(rejected),error=VALUES(error),last_queued_at=IF(VALUES(queued)>0,VALUES(scanned_at),last_queued_at),detail=VALUES(detail)')
@@ -444,9 +453,11 @@ final class AppointmentReminders
             $r = $q->fetch(PDO::FETCH_ASSOC);
         } catch (\PDOException) { return null; }
         if (!$r) return null;
+        $detail = (array)json_decode((string)($r['detail'] ?? ''), true);
         return ['at'=>(int)$r['scanned_at'], 'due'=>(int)$r['due'], 'queued'=>(int)$r['queued'], 'already'=>(int)$r['already'],
             'credit'=>(int)$r['credit'], 'rejected'=>(int)$r['rejected'], 'error'=>$r['error'] !== '' ? 'error' : '', 'lastQueued'=>(int)$r['last_queued_at']]
-            + array_map('intval', array_intersect_key((array)json_decode((string)($r['detail'] ?? ''), true), ['sent'=>1, 'waiting'=>1, 'closed'=>1, 'healed'=>1]));
+            + array_map('intval', array_intersect_key($detail, ['sent'=>1, 'waiting'=>1, 'closed'=>1, 'healed'=>1, 'failed'=>1]))
+            + (isset($detail['why']) ? ['why'=>mb_substr((string)$detail['why'], 0, 110)] : []);
     }
 
     public static function request(array $provider, array $job, string $key): ?array

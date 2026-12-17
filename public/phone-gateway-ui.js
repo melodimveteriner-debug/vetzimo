@@ -52,7 +52,9 @@ export function mountPhoneGateway(root,api){
   }else parts.push(tr("zaten sırada")+" "+r.already);
   if(r.credit)parts.push(tr("kredi bekliyor")+" "+r.credit);
   if(r.rejected)parts.push(tr("gönderilemez")+" "+r.rejected);
-  return pill(r.credit||min>20?"warn":"ok",parts.join(" · "));
+  // Teknik hata (sunucu/veritabanı): hatırlatma kapanmaz, sonraki taramada yeniden denenir; neden destek için görünür.
+  if(r.failed)parts.push(tr("teknik hata, yeniden denenecek")+" "+r.failed+(r.why?" ("+r.why+")":""));
+  return pill(r.credit||r.failed||min>20?"warn":"ok",parts.join(" · "));
  }
  // Otomatik gönderimin (hatırlatma, toplu mesaj, KVKK kampanyası) en son ne zaman çalıştığı: zamanlanmış görev ya da açık uygulama.
  function autoPill(pill){
