@@ -127,6 +127,7 @@ ok($r['fails'] === [], 'İçe aktarma planı hatalı: '.implode(' | ', $r['fails
 ok(str_contains($app, 'function vzImportOk(){try{return vzTeamMgr()&&Ne!=="readonly"&&!S.subscriptionRestricted&&H("products")&&ne(S,Fe("products"),!0)}catch{return!1}}'), 'Yetki denetimi (yalnız bayi yöneticisi) yok');
 ok(str_contains($app, 'if(e==="urun-ice-aktar")return vzImportOk();'), 'Sayfa yetkisi yok');
 ok(str_contains($app, 'e==="products"&&vzImportOk()?R("Excel\'den içe aktar"'), 'Ürün listesinde içe aktar düğmesi yok');
+ok(str_contains($app, 'if(t==="products"&&(De(a.sku)!==De(i?.sku||"")&&c("products","sku",a.sku)||De(a.barcode)!==De(i?.barcode||"")&&c("products","barcode",a.barcode)))throw Error("Bu stok veya barkod kodu şubede zaten kullanılıyor.")'), 'Ürün kaydında kod tekilliği: yeni/değişen kod denetlenmeli, kayıtta zaten olan ortak kod kaydı engellememeli');
 ok(str_contains($app, 'async save(changes,action){if(!vzImportOk())throw Error('), 'Kayıtta yetki yeniden denetlenmiyor');
 ok(str_contains($app, 'throw Error(We("Ürün başka bir yerde değişti; sayfayı yenileyip tekrar deneyin."))'), 'Kayıt öncesi çakışma denetimi yok');
 ok(str_contains($app, 'import("./product-import.js?v=') && is_file($root.'/public/product-import.css'), 'İçe aktarma dosyaları bağlı değil');
