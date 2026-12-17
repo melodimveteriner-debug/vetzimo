@@ -21,7 +21,7 @@ final class PhoneGateway
     // Varsayılanlar araştırmaya dayanır: Android 30 dakikada 30'dan fazla SMS'te kullanıcı onayı ister (SMS arası ≥ 60 sn);
     // WhatsApp için resmi sınır yoktur, sabit değil rastgele aralık ve saatte 30'un altı önerilir (120 sn ±%20 ≈ saatte 30).
     public const DEFAULTS = ['sms' => false, 'simSlot' => '', 'smsInterval' => 75, 'smsPerDay' => 150,
-        'whatsapp' => 'off', 'waRiskAccepted' => false, 'waInterval' => 120, 'waPerDay' => 100, 'sendStart' => '10:00', 'sendHours' => 9, 'both' => false, 'smsAscii' => true, 'apps' => false, 'smsVia' => 'vetzimo', 'smsViaSet' => false, 'smsVzOnly' => false];
+        'whatsapp' => 'off', 'waRiskAccepted' => false, 'waInterval' => 120, 'waPerDay' => 100, 'sendStart' => '10:00', 'sendHours' => 9, 'both' => false, 'smsAscii' => false, 'smsAsciiSet' => false, 'apps' => false, 'smsVia' => 'vetzimo', 'smsViaSet' => false, 'smsVzOnly' => false];
     /** Günlük SMS sınırının üst değeri (VetZimo SMS); telefon hattında ayrıca Android sınırı ve aralık uygulanır. */
     public const MAX_PER_DAY = 50000;
     private const STALE = 900; // sonuç bildirilmeyen işler 15 dakika sonra "belirsiz" olur, tekrar gönderilmez
@@ -53,6 +53,9 @@ final class PhoneGateway
         // SMS'in varsayılan yolu VetZimo SMS'tir (Netgsm). Bu seçim eklenmeden kaydedilmiş 'phone' değeri eski varsayılandır;
         // klinik Telefon Bağlantısı › Ayarlar'da telefon hattını açıkça seçip kaydederse (smsViaSet) o geçerli olur.
         if (!$s['smsViaSet']) $s['smsVia'] = 'vetzimo';
+        // SMS'ler varsayılan olarak Türkçe karakterle gider (demo, yeni ve mevcut tüm bayiler; bozuk yazım güven ve teslim oranını düşürür).
+        // Eski kayıtlardaki işaret bayinin kendi seçimi değildir; bayi ayarı bu sürümden sonra kaydederse (smsAsciiSet) onun seçimi geçerli olur.
+        if (!$s['smsAsciiSet']) $s['smsAscii'] = false;
         return $s;
     }
 
@@ -150,6 +153,7 @@ final class PhoneGateway
         $s['sendHours'] = $int($input->sendHours ?? $s['sendHours'], 1, 16, 'Gönderim süresi (saat)');
         $s['both'] = !empty($input->both);
         $s['smsAscii'] = !empty($input->smsAscii);
+        $s['smsAsciiSet'] = true;
         $s['apps'] = !empty($input->apps);
         $prevVia = $this->smsVia($actor['partner_id']);
         $chosen = isset($input->smsVia);

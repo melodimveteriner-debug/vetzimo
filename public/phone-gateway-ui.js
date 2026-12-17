@@ -176,7 +176,7 @@ export function mountPhoneGateway(root,api){
    section("✉️","SMS gönderim yolu","SMS'lerin hangi hattan gideceğini seçin.",
     h("div",{class:"pgw-choices"},choice("vetzimo","🏢","VetZimo SMS","Kurumsal başlık, telefon gerekmez, krediyle çalışır.",!vzOk),choice("phone","📱","Kliniğin telefonu","SIM karttan gider, VetZimo kredisi düşmez.")),
     vzPanel,phonePanel,
-    h("label",{class:"pgw-check pgw-check-box"},f.ascii,h("span",{},h("b",{text:tr("Türkçe karakterleri sadeleştir")}),h("small",{class:"pgw-muted",text:" (ş→s, ğ→g, ı→i) · "+tr("mesaj 160 karakterlik tek SMS'e sığar; Türkçe karakterli SMS 70 karakterde bölünür ve daha çok kredi harcar.")})))),
+    h("label",{class:"pgw-check pgw-check-box"},f.ascii,h("span",{},h("b",{text:tr("Türkçe karakterleri sadeleştir")}),h("small",{class:"pgw-muted",text:" (ş→s, ğ→g, ı→i) · "+tr("Önerilen: kapalı. Kapalıyken mesaj Türkçe karakterlerle gider ve VetZimo SMS'te 155 karakterlik tek SMS'e sığar (ş, ğ, ı, İ, ç 2 karakter sayılır). Açarsanız 160 karaktere sığar ama yazım bozulur.")})))),
    section("💬","WhatsApp","Hatırlatmaların WhatsApp'tan nasıl gideceğini seçin.",modes,riskBox,waGrid,
     h("label",{class:"pgw-check"},f.both,h("span",{text:tr("Hatırlatmaları SMS ve WhatsApp'tan aynı anda gönder (müşterinin iki kanalda da izni varsa)")}))),
    section("📥","Instagram, Facebook, Telegram ve WhatsApp mesajları","Telefona gelen uygulama mesajları Sohbet'e aktarılır.",

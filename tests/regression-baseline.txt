@@ -127,6 +127,7 @@ sms-pump
 sms-report
 sms-spam-guard
 sms-switch-queue
+sms-turkish
 staff-booking
 staff-booking-branches
 staff-branch-move
