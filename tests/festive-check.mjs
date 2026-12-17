@@ -2,7 +2,7 @@
 // Kullanım: node tests/festive-check.mjs <diller,virgüllü> <başlangıç-yılı> <bitiş-yılı>
 import { pickTheme, yearPlan, _test } from '../public/festive.js';
 
-const [langs, y0, y1] = [process.argv[2].split(','), +process.argv[3], +process.argv[4]];
+const [langs, y0, y1] = process.argv[2] ? [process.argv[2].split(','), +process.argv[3], +process.argv[4]] : [['tr', 'en', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'ru', 'ja', 'ko', 'zh', 'id', 'fa'], 2026, 2028];
 const err = [];
 const fail = m => { if (err.length < 40) err.push(m); };
 const art = _test.art;
@@ -62,3 +62,4 @@ if (langs.includes('tr')) for (const d of ['2026-12-25', '2026-07-14', '2026-10-
 if (langs.includes('tr')) for (let y = y0; y <= y1; y++) for (const id of ['tr-ramazan-bayrami', 'tr-kurban-bayrami']) if (!yearPlan(y, 'tr').some(p => p.id === id)) fail(`tr ${y}: ${id} hesaplanamadı`);
 
 console.log(JSON.stringify({ ok: err.length === 0, days, themed, themes: [...seen].filter(s => !s.startsWith('art:')).length, err }));
+if (err.length) process.exitCode = 1;

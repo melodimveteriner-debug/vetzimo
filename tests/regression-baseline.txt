@@ -50,6 +50,8 @@ expense-book
 external-import
 family-photos
 farm-pages
+festive
+festive-check
 finance
 finance-ops
 home-visit
