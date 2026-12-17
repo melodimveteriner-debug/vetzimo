@@ -211,7 +211,9 @@ final class AppPush
                 if (!$this->status()['fcm']) return ['skipped', 'Firebase ayarlanmadı'];
                 // 1.2.0+ Android uygulaması her ses için ayrı kanal açar ("vzx_<ses>_<tür>"): seçilen ses kapalı uygulamada da çalar.
                 // Eski sürümde yeni sesler pakette yoktur: sistem sesi kullanılır (sessiz kalma riski yok), kanal davranışı aynen sürer.
-                $v12 = version_compare(self::ver((string)($device['app_version'] ?? '')), '1.2.0', '>=');
+                // Yeni sesler 1.2.0+ sürümlerde ya da görünen sürümü aynı kalan 4+ numaralı Android derlemelerinde ("1.1.1 (4)") bulunur.
+                $av = (string)($device['app_version'] ?? '');
+                $v12 = version_compare(self::ver($av), '1.2.0', '>=') || (preg_match('/\((\d+)\)/', $av, $bm) && (int)$bm[1] >= 4);
                 if (!$v12 && in_array($sound, AppHub::SOUNDS_V12, true)) $sound = 'default';
                 $channel = $v12 && $sound !== 'default' && $sound !== 'silent' ? 'vzx_'.$sound.'_'.$msg['category'] : 'vzs_'.$msg['category'];
                 // Tüm bildirimler yüksek öncelikli ve sesli kanaldan gider (kanal "vzs_"; kanal henüz oluşmamışsa Android varsayılan sesli kanalı kullanır).

@@ -19,6 +19,8 @@ foreach ([$out, $agents] as $d) if (!is_dir($d) && !mkdir($d, 0755, true)) { fwr
 
 $desktop = json_decode((string)file_get_contents($root.'/apps/desktop/package.json'), true)['version'] ?? '1.0.0';
 $mobile = preg_match('~versionName\s+"([^"]+)"~', (string)@file_get_contents($root.'/apps/mobile/android/app/build.gradle'), $m) ? $m[1] : '1.0.0';
+// Gizli derleme numarası (versionCode): görünen sürüm aynı kalsa da kurulu uygulamalar yeni paketi bununla tanır.
+$mobileBuild = preg_match('~versionCode\s+(\d+)~', (string)@file_get_contents($root.'/apps/mobile/android/app/build.gradle'), $m) ? (int)$m[1] : 0;
 $agentVersion = preg_match('~const VERSION\s*=\s*"([^"]+)"~', (string)file_get_contents($root.'/bridge-agent/agent.mjs'), $m) ? $m[1] : '';
 $dist = $root.'/apps/desktop/dist';
 
@@ -42,7 +44,7 @@ foreach ($items as [$key, $name, $src, $version]) {
     if (!is_file($src)) continue;
     $dst = $out.'/'.$name;
     if (!is_file($dst) || filesize($dst) !== filesize($src) || filemtime($dst) < filemtime($src)) copy($src, $dst);
-    $files[$key] = ['file' => $name, 'version' => $version];
+    $files[$key] = ['file' => $name, 'version' => $version] + (str_starts_with($key, 'android') && $mobileBuild ? ['build' => $mobileBuild] : []);
     $keep[] = $name;
 }
 

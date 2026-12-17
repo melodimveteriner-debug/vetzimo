@@ -46,16 +46,18 @@
         "android": {
             "file": "VetZimo-1.1.1.apk",
             "version": "1.1.1",
-            "size": 9114273,
-            "sha256": "d5d6133e5f4858d5aa1aceb71c28d6dcf7469d9177fdc38706b28c8d5c27960b",
-            "date": "2026-12-12"
+            "size": 9654569,
+            "sha256": "38018a1fdabbeef7429192323687866c104eda5fcffa188e9af453df7e5e6c75",
+            "date": "2026-12-17",
+            "build": 4
         },
         "android-aab": {
             "file": "VetZimo-1.1.1.aab",
             "version": "1.1.1",
-            "size": 7966460,
-            "sha256": "ff32a2c125bf4730548ba0e4338f8ea9d82181acab75a1fa722f9eb551cf9d64",
-            "date": "2026-12-12"
+            "size": 8437122,
+            "sha256": "328456e19c3b822b41e1e21f1114e6b1ef00995d825f948c6d1aa3f9ed3e85e9",
+            "date": "2026-12-17",
+            "build": 4
         },
         "ios": {
             "file": "VetZimo-iOS.mobileconfig",

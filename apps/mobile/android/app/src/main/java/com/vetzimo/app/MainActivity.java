@@ -147,10 +147,14 @@ public class MainActivity extends BridgeActivity {
             return getResources().getIdentifier("google_app_id", "string", getPackageName()) != 0;
         }
 
-        // Uygulama sürümü: sunucu, yeni bildirim seslerini (res/raw) yalnız bu sesleri içeren sürüme gönderir.
+        // Uygulama sürümü ve derleme numarası ("1.1.1 (4)"): sunucu, yeni bildirim seslerini (res/raw) yalnız bu sesleri içeren derlemeye gönderir.
         @JavascriptInterface
         public String appVersion() {
-            try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return ""; }
+            try {
+                android.content.pm.PackageInfo i = getPackageManager().getPackageInfo(getPackageName(), 0);
+                long code = android.os.Build.VERSION.SDK_INT >= 28 ? i.getLongVersionCode() : i.versionCode;
+                return i.versionName + " (" + code + ")";
+            } catch (Exception e) { return ""; }
         }
 
         // Pakette gömülü bildirim sesi var mı (ör. "vz_bird"). Yoksa kanal sesi atanmaz, sistem sesi çalar.

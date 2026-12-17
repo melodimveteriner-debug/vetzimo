@@ -47,11 +47,14 @@ $l=(new DealerLogin($db,str_repeat('u',32)))->signIn('05551000188','Ses-test-sec
 $cookies=[VetNet\Cpanel\SessionRepository::SESSION_COOKIE=>$l['token'],VetNet\Cpanel\SessionRepository::DEVICE_COOKIE=>$l['device']];
 $actor=(new IdentityApi($db))->actor($cookies,$now);
 $hub=new AppHub($db,$config);
-$tok=['old'=>str_repeat('a',140),'new'=>str_repeat('b',140),'ios'=>str_repeat('c',64),'nw2'=>str_repeat('d',140)];
+$tok=['old'=>str_repeat('a',140),'new'=>str_repeat('b',140),'ios'=>str_repeat('c',64),'nw2'=>str_repeat('d',140),'b4'=>str_repeat('e',140),'b3'=>str_repeat('f',140)];
 $hub->register($actor,'s-old',(object)['platform'=>'android','provider'=>'fcm','token'=>$tok['old']],$now);                         // eski uygulama: sürüm bildirmez
 $hub->register($actor,'s-new',(object)['platform'=>'android','provider'=>'fcm','token'=>$tok['new'],'appVersion'=>'1.2.0'],$now);
 $hub->register($actor,'s-ios',(object)['platform'=>'ios','provider'=>'apns','token'=>$tok['ios'],'appVersion'=>''],$now);
 $hub->register($actor,'s-nw2',(object)['platform'=>'android','provider'=>'fcm','token'=>$tok['nw2'],'appVersion'=>'1.10.3'],$now);
+// Görünen sürümü aynı kalan yeni derleme ("1.1.1 (4)") yeni sesleri alır; eski derleme (3) almaz.
+$hub->register($actor,'s-b4',(object)['platform'=>'android','provider'=>'fcm','token'=>$tok['b4'],'appVersion'=>'1.1.1 (4)'],$now);
+$hub->register($actor,'s-b3',(object)['platform'=>'android','provider'=>'fcm','token'=>$tok['b3'],'appVersion'=>'1.1.1 (3)'],$now);
 $c=openssl_pkey_new(['private_key_bits'=>2048,'private_key_type'=>OPENSSL_KEYTYPE_RSA]); openssl_pkey_export($c,$pem);
 $e=openssl_pkey_new(['curve_name'=>'prime256v1','private_key_type'=>OPENSSL_KEYTYPE_EC]); openssl_pkey_export($e,$p8);
 (new AppPush($db,$config))->saveSettings((object)['fcmCredential'=>json_encode(['type'=>'service_account','project_id'=>'vz-test','private_key'=>$pem,'client_email'=>'x@vz-test.iam.gserviceaccount.com']),
@@ -76,18 +79,20 @@ $aps=function(array $c){ return json_decode($c[2],true)['aps']; };
 
 // 1) Yeni ses (kedi), 6 eşzamanlı işçi
 $calls=$round('vz_cat','appointments',6);
-ok(count($calls)===4,'6 işçide gönderim sayısı yanlış (çift ya da eksik): '.count($calls));
+ok(count($calls)===count($tok),'6 işçide gönderim sayısı yanlış (çift ya da eksik): '.count($calls));
 foreach ($tok as $k=>$t) ok(count($by($calls,$t))===1,"Cihaza tam bir bildirim gitmedi: $k");
 $o=$android($by($calls,$tok['old'])[0]); $n=$android($by($calls,$tok['new'])[0]); $n2=$android($by($calls,$tok['nw2'])[0]); $i=$aps($by($calls,$tok['ios'])[0]);
 ok($o['channel_id']==='vzs_appointments' && $o['default_sound']===true && !isset($o['sound']),'Eski Android sürümüne yeni ses gönderildi (sessiz kalma riski): '.json_encode($o));
 ok($n['channel_id']==='vzx_vz_cat_appointments' && $n['sound']==='vz_cat' && $n['default_sound']===false,'1.2.0 Android cihaza kedi sesi/kanalı gitmedi: '.json_encode($n));
 ok($n2['channel_id']==='vzx_vz_cat_appointments','1.10.3 sürümü 1.2.0\'dan eski sayıldı');
+ok($android($by($calls,$tok['b4'])[0])['channel_id']==='vzx_vz_cat_appointments','1.1.1 (4) derlemesine kedi sesi/kanalı gitmedi');
+ok($android($by($calls,$tok['b3'])[0])['channel_id']==='vzs_appointments','1.1.1 (3) eski derlemesine yeni ses gönderildi');
 ok(($i['sound']??'')==='vz_cat.wav' && ($i['alert']['title']??'')!=='','iPhone\'a kedi sesi gitmedi: '.json_encode($i));
 
 // 2) Her yeni ses ve tür için kanal kimliği
 foreach (['vz_bird'=>'vaccines','vz_dog'=>'payments','vz_tune'=>'security'] as $s=>$cat) {
     $calls=$round($s,$cat,2);
-    ok(count($calls)===4,"Gönderim sayısı yanlış: $s");
+    ok(count($calls)===count($tok),"Gönderim sayısı yanlış: $s");
     ok($android($by($calls,$tok['new'])[0])['channel_id']==="vzx_{$s}_$cat" && $android($by($calls,$tok['old'])[0])['channel_id']==="vzs_$cat","Kanal yanlış: $s");
     ok($aps($by($calls,$tok['ios'])[0])['sound']==="$s.wav","iPhone sesi yanlış: $s");
 }
@@ -98,7 +103,7 @@ ok($o['channel_id']==='vzs_stock' && $o['sound']==='vz_chime' && $o['default_sou
 ok($n['channel_id']==='vzx_vz_chime_stock' && $n['sound']==='vz_chime','Yeni sürümde çan sesi kanalı yanlış');
 // 4) Sistem sesi ve sessiz
 $calls=$round('default','labs');
-foreach (['old','new','nw2'] as $k) { $x=$android($by($calls,$tok[$k])[0]); ok($x['channel_id']==='vzs_labs' && $x['default_sound']===true && !isset($x['sound']),"Sistem sesi yanlış: $k"); }
+foreach (['old','new','nw2','b4','b3'] as $k) { $x=$android($by($calls,$tok[$k])[0]); ok($x['channel_id']==='vzs_labs' && $x['default_sound']===true && !isset($x['sound']),"Sistem sesi yanlış: $k"); }
 ok($aps($by($calls,$tok['ios'])[0])['sound']==='default','iPhone sistem sesi yanlış');
 $calls=$round('silent','messages');
 ok(!isset($aps($by($calls,$tok['ios'])[0])['sound']) && isset($aps($by($calls,$tok['ios'])[0])['alert']),'Sessizde iPhone\'a ses gitti ya da bildirim düşmedi');
@@ -109,5 +114,10 @@ $nb=file_get_contents($root.'/public/native-bridge.js');
 ok(str_contains($nb,'"vzx_" + sound + "_"') && str_contains($nb,'window.VZAndroid?.hasSound?.(sound) === true') && str_contains($nb,'id: "vzs_" + id'),'Android kanal kodu eksik');
 $ma=file_get_contents($root.'/apps/mobile/android/app/src/main/java/com/vetzimo/app/MainActivity.java');
 ok(str_contains($ma,'public String appVersion()') && str_contains($ma,'public boolean hasSound(String name)'),'Android uygulama sürüm/ses köprüsü eksik');
-ok(preg_match('/versionName "1\.2\.0"/',file_get_contents($root.'/apps/mobile/android/app/build.gradle'))===1,'Android sürümü 1.2.0 değil');
+$bg=file_get_contents($root.'/apps/mobile/android/app/build.gradle');
+ok(preg_match('/versionName "1\.1\.1"/',$bg)===1 && preg_match('/versionCode (\d+)/',$bg,$vc) && (int)$vc[1]>=4,'Android görünen sürüm 1.1.1 / derleme 4+ değil');
+ok(str_contains($ma,'versionName + " (" + code + ")"'),'Android sürüm köprüsü derleme numarasını bildirmiyor');
+ok(str_contains($nb,'Number(f.build) > b') && str_contains($nb,'store.get("apk-skip") !== skip'),'Aynı sürümde derleme numarasıyla güncelleme uyarısı yok');
+$mf=json_decode((string)@file_get_contents($root.'/public/download/manifest.json'),true)['files']['android']??null;
+if ($mf) ok($mf['file']==='VetZimo-1.1.1.apk' && $mf['version']==='1.1.1' && (int)($mf['build']??0)===(int)$vc[1],'İndirme merkezi manifestinde Android derleme numarası yanlış');
 echo "PASS notify-sounds: 11 ses × 3 paket geçerli, eski/yeni sürüm kanalları doğru, 6 eşzamanlı işçide çift/eksik yok\n";

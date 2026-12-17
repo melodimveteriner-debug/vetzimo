@@ -135,7 +135,7 @@ async function enablePushInner() {
 export function setSound(sound) { if (cfg) cfg.sound = sound; if (native && platform === "android") ensureSoundChannels(P("PushNotifications")).catch(() => {}); }
 
 // Android kanal sesi kanal oluşturulduktan sonra değiştirilemez. Sesleri pakette bulunan uygulama sürümlerinde (1.2.0+)
-// seçilen her ses kendi kanallarını ("vzx_<ses>_<tür>") kullanır; sunucu da bu sürümlere aynı kanal kimliğini gönderir.
+// (görünen sürüm 1.1.1 kalan 4+ derlemeler dahil) seçilen her ses kendi kanallarını ("vzx_<ses>_<tür>") kullanır; sunucu da bu sürümlere aynı kanal kimliğini gönderir.
 // Eski sürümlerde hiçbir şey değişmez ("vzs_<tür>" kanalları ve sistem sesi).
 function vzAndroidVersion() { try { return String(window.VZAndroid?.appVersion?.() || ""); } catch { return ""; } }
 function soundChannels(sound) {
@@ -274,15 +274,17 @@ async function checkRelease() {
   // Android paketi mağaza dışından (indirme merkezi) kurulur: indirme merkezindeki sürümle karşılaştırılır.
   if (platform === "android") {
     try {
-      const v = (await P("App").getInfo()).version || "0";
+      const info = await P("App").getInfo(), v = info.version || "0", b = Number(info.build) || 0;
       const f = ((await (await fetch("/download/manifest.json", {credentials: "same-origin", cache: "no-store"})).json()).files || {}).android;
       const cmp = (a, b) => { const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
-      if (f?.version && cmp(f.version, v) > 0 && store.get("apk-skip") !== f.version) {
+      // Görünen sürüm aynı kalsa da gizli derleme numarası (build) büyükse yeni paket vardır.
+      const d = f?.version ? cmp(f.version, v) : 0, skip = f ? f.version + (f.build ? "+" + f.build : "") : "";
+      if (f?.version && (d > 0 || (d === 0 && Number(f.build) > b)) && store.get("apk-skip") !== skip) {
         const bar = document.createElement("div"); bar.className = "vz-update";
         bar.innerHTML = "<span></span><a target='_blank' rel='noopener'></a><button type='button' aria-label='Kapat'>×</button>";
         bar.querySelector("span").textContent = tr("Yeni VetZimo sürümü hazır") + " (" + f.version + ")";
         const a = bar.querySelector("a"); a.textContent = tr("Güncelle"); a.href = location.origin + (f.url || "/download/android");
-        bar.querySelector("button").addEventListener("click", () => { store.set("apk-skip", f.version); bar.remove(); });
+        bar.querySelector("button").addEventListener("click", () => { store.set("apk-skip", skip); bar.remove(); });
         document.body.append(bar);
       }
     } catch {}
