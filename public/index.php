@@ -1141,6 +1141,13 @@ try {
         $workspaces->actor($_COOKIE,$now);
         $management=new VetNet\Cpanel\CenterManagement($db,new Center($db,$config));
         $rows=$management->rows('releases');
+        // Yıl Özeti: ?year=YYYY o yılın tüm notlarını (en çok 300) tek sayfada verir; her yıl yönetici notlarıyla kendiliğinden yenilenir.
+        if (isset($_GET['year'])) {
+            $year=(string)(int)$_GET['year'];
+            $rows=array_values(array_filter($rows,static fn($row)=>strncmp((string)$row['updated'],$year,4)===0));
+            reply(['pages'=>1,'year'=>(int)$year,'items'=>array_map(static fn($row)=>['title'=>$row['title'],'body'=>$row['text'],
+                'version'=>'VetZimo','kind'=>'update','updated_at'=>str_replace(' ','T',$row['updated']).'Z'],$rows)]);
+        }
         $pages=max(1,(int)ceil(count($rows)/20));
         $page=min($pages,max(1,(int)($_GET['page'] ?? 1)));
         reply(['pages'=>$pages,'items'=>array_map(static fn($row)=>['title'=>$row['title'],'body'=>$row['text'],

@@ -301,6 +301,7 @@ async function rationDetail(h, id) {
       <button type="button" class="button" data-print>${T("Karma çizelgesini yazdır")}</button></div>
     <div class="lv-alert warn hz-noprint"><b>!</b><div>${esc(T(d.note))}</div></div>
     <div class="hz-tiles hz-noprint">${tile(T("Maliyet / baş / gün"), `<b>${money(r.cost_head)}</b>`)}${tile(T("Kuru madde"), N(res.got?.dmi, 1), "", "kg/" + T("gün"))}${tile(T("Enerji (NEL)"), N(res.got?.nel, 1), "", "Mcal")}${tile(T("Şimdiki baş sayısı"), N(r.headNow))}</div>
+    <div class="hz-noprint">${healthPanel({...h, stageName: d.stages[r.stage]}, res.health)}</div>
     <div class="lv-cols hz-noprint"><div class="lv-card"><header><h2>${T("Yemler (baş / gün)")}</h2></header>${lines(h, res.lines || [])}</div><div class="lv-card"><header><h2>${T("Hedef kontrolü")}</h2></header>${checks(h, res)}</div></div>
     <article class="lv-card" data-mix><header><div><h2>${T("Karma (TMR) yükleme çizelgesi")}</h2><p>${esc(r.farm)} · ${esc(r.name)} · ${esc(r.grp || T("Tüm hayvanlar"))} · ${r.mixing.head} ${T("baş")}</p></div><b>${h.fmtD(h.today())}</b></header>
       ${table(h, [["Sıra", (x, i) => i + 1], ["Yem", x => esc(x.name)], ["Baş başına kg", x => fmt(x.perHead, 2)], ["Grup toplamı kg", x => `<b>${fmt(x.total, 1)}</b>`], ["Kümülatif kg (kantar)", x => fmt(x.cumulative, 1)]], r.mixing.rows)}
@@ -322,29 +323,101 @@ function checks(h, res) {
     ${(res.warnings || []).map(w => `<div class="lv-alert warn"><b>!</b><div>${esc(T(w))}</div></div>`).join("")}
     <p class="lv-muted">${T("Ca:P")} ${fmt(res.got?.caP, 2)} · ${T("Enerji yoğunluğu")} ${fmt(res.got?.nelDensity, 2)} Mcal/kg KM · ${T("Kaba yem")} %${fmt(res.got?.forage, 1)}</p>`;
 }
+/* ---------------- rasyon hedefleri ve sağlık karnesi ---------------- */
+const GOALS = [
+  ["denge", "Dengeli", "Hedefleri karşılayan en ucuz rasyon", "M4 19h16M12 5v14M6 9l-3 6h6zM18 9l-3 6h6zM6 9h12"],
+  ["ureme", "Üreme ve döl verimi", "Negatif enerji dengesi ve fazla proteinden korur; kızgınlığı ve gebe kalmayı destekler", "M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"],
+  ["sut", "Süt verimi", "Daha çok süt; süt yağı ve proteini korunur", "M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11zM9 14a3 3 0 0 0 3 3"],
+  ["besi", "Besi: günlük kilo artışı", "Hedef günlük canlı ağırlık artışı, yem dönüşümü ve kesime kalan gün", "M3 17l6-6 4 4 8-8M15 7h6v6"],
+];
+const RX = {
+  asidoz: ["Asidoz (rumen asidozu)", "Rumen pH'sı dengede kalır: ishal, yem seçme, tüketimde dalgalanma ve rumen asidozu beklenmez.", "Kaba yemi artırın, kesif yemi öğünlere bölün veya karma (TMR) olarak verin; tampon (sodyum bikarbonat) ekleyin ve rasyon değişikliğini 2–3 haftaya yayın."],
+  deplasman: ["Şirden kayması (abomazum deplasmanı)", "Rumen dolgunluğu ve fiziksel lif yeterli: doğum sonrası şirden kayması riski düşüktür.", "Uzun saplı kuru ot ile fiziksel lifi artırın, doğum sonrası yem tüketimini günlük izleyin ve ani rasyon değişikliğinden kaçının."],
+  ayak: ["Ayak sorunları (laminitis, taban ülseri)", "Asidoza bağlı laminitis, taban ülseri ve topallık riski düşüktür.", "Asidoz riskini azaltın; biyotin ve çinko takviyesi, düzenli tırnak bakımı ve ayak banyosu uygulayın."],
+  dol: ["Döl problemleri (kızgınlık, gebe kalma, embriyo kaybı)", "Enerji ve protein dengeli: sessiz kızgınlık, tekrar tohumlama ve erken embriyo kaybı riski düşüktür.", "Enerji açığını kapatın, ham proteini %17'nin üzerine çıkarmayın (yüksek süt üresi), fosforu ve Ca:P oranını düzeltin; vücut kondisyonunu izleyin."],
+  sutDusus: ["Süt verimi düşüşü", "Enerji, protein ve yem tüketimi hedefi karşılıyor: hedeflenen süt verimi korunur.", "Enerji ve proteini hedefe getirin; yemliğin boş kalmamasını ve temiz suya sürekli erişimi sağlayın."],
+  sutYag: ["Süt yağı düşüşü", "Kaba yem ve fiziksel lif yeterli: süt yağı oranı korunur.", "Kaba yem payını %45'in, kaba yemden gelen NDF'yi %20'nin üzerine çıkarın; nişasta ve şeker yükünü azaltın."],
+  sutProtein: ["Süt proteini düşüşü", "Rumen enerjisi ve protein yeterli: süt proteini oranı korunur.", "Enerjiyi ve kaliteli proteini artırın; nişasta + şeker (NFC) %30'un altına düşmesin."],
+  ketozis: ["Ketozis / gebelik toksemisi", "Enerji dengesi uygun: ketozis ve karaciğer yağlanması riski düşüktür.", "Enerji açığını kapatın (kuru dönemde ise fazla enerjiyi azaltın); doğum sonrası ilk 3 haftada keton testi yapın, destek tedavisini hekiminizle planlayın."],
+  sutHummasi: ["Süt humması (doğum felci)", "Doğum öncesi kalsiyum ve fosfor uygun: süt humması ve buna bağlı son atamama (retensiyo) riski düşüktür.", "Doğum öncesi kalsiyumu %0,5'in, fosforu %0,4'ün altına indirin; anyonik tuz (DCAD) programını hekiminizle planlayın."],
+  yaglanma: ["Aşırı kondisyon (yağlanma)", "Enerji ihtiyaç kadar: aşırı yağlanma ve doğum güçlüğü riski düşüktür.", "Enerji yoğunluğunu azaltın (saman gibi düşük enerjili kaba yem ekleyin); vücut kondisyon puanını 3,0–3,5 arasında tutun."],
+  gelisim: ["Gelişme ve günlük kilo artışı", "Enerji ve protein hedef büyümeyi karşılıyor: hedeflenen günlük kilo artışı beklenir.", "Enerji ve proteini hedefe getirin; iki haftada bir tartımla gerçek artışı kontrol edin."],
+  sisme: ["Şişkinlik ve karaciğer apsesi", "Kaba yem ve nişasta dengeli: şişkinlik ve karaciğer apsesi riski düşüktür.", "Kaba yemi en az %12–15 tutun, tahılı çok ince öğütmeyin ve kesif yemi kademeli artırın."],
+  idrarTasi: ["İdrar taşı (ürolitiyazis)", "Ca:P oranı uygun: erkek besi hayvanlarında idrar taşı riski düşüktür.", "Ca:P oranını en az 2:1'e getirin (kireç taşı ekleyin), tuz ve temiz su erişimini artırın; idrar asitleştirici için hekime danışın."],
+};
+const WHY = {forage: ["Kaba yem payı %{v} (öneri ≥ %{t})", 1], nfc: ["Nişasta + şeker (NFC) %{v} (öneri ≤ %{t})", -1], nfcLow: ["Nişasta + şeker (NFC) %{v} (öneri ≥ %{t})", 1],
+  fndf: ["Kaba yemden gelen NDF %{v} (öneri ≥ %{t})", 1], ndf: ["Toplam NDF %{v} (öneri ≥ %{t})", 1], dmi: ["Kuru madde karşılama %{v} (öneri ≥ %{t})", 1],
+  dens: ["Enerji yoğunluğu {v} Mcal/kg KM (öneri ≤ {t})", -1], energy: ["Enerji karşılama %{v} (öneri ≥ %{t})", 1], energyHigh: ["Enerji karşılama %{v} (öneri ≤ %{t})", -1],
+  protein: ["Protein karşılama %{v} (öneri ≥ %{t})", 1], cpHigh: ["Ham protein %{v} (öneri ≤ %{t})", -1], p: ["Fosfor %{v} (öneri ≥ %{t})", 1], pHigh: ["Fosfor %{v} (öneri ≤ %{t})", -1],
+  caHigh: ["Kalsiyum %{v} (öneri ≤ %{t})", -1], caP: ["Ca:P oranı {v}:1 (öneri ≥ {t}:1)", 1], milk: ["Beklenen süt {v} L/gün (hedef {t} L)", 1], adg: ["Beklenen artış {v} kg/gün (hedef {t} kg)", 1]};
+const LEVEL = [["Düşük risk", "ok"], ["Orta risk", "warn"], ["Yüksek risk", "bad"]];
+function healthPanel(h, hl) {
+  const {T, esc} = h;
+  if (!hl || !Array.isArray(hl.risks)) return "";
+  const g = GOALS.find(x => x[0] === hl.goal) || GOALS[0], pf = hl.perf || {};
+  const cnt = [0, 1, 2].map(l => hl.risks.filter(r => r.level === l).length);
+  const sc = Math.max(0, Math.min(100, +hl.score || 0)), tone = cnt[2] > 1 || sc < 55 ? "bad" : cnt[2] || sc < 80 ? "warn" : "ok";
+  const fill = (s, v, t, d) => T(s).replace("{v}", fmt(v, d)).replace("{t}", fmt(t, d));
+  const kpi = (label, val, unit = "", sub = "") => `<div class="rx-kpi"><span>${T(label)}</span><b>${val}<small>${unit ? " " + esc(T(unit)) : ""}</small></b>${sub ? `<em>${sub}</em>` : ""}</div>`;
+  const kp = [];
+  if (pf.milkExpected != null) {
+    const pct = pf.milkTarget > 0 ? Math.min(130, pf.milkExpected / pf.milkTarget * 100) : 100;
+    kp.push(`<div class="rx-kpi rx-wide"><span>${T("Beklenen süt")}</span><b>${N(pf.milkExpected, 1)}<small> L/${T("gün")}</small></b>
+      <div class="rx-meter"><i style="--w:${Math.round(Math.min(100, pct / 1.3))}%"></i>${pf.milkTarget > 0 ? `<u style="--w:${Math.round(100 / 1.3)}%" title="${T("Hedef")}"></u>` : ""}</div>
+      <em>${T("Enerjiye göre")} ${fmt(pf.milkEnergy, 1)} L · ${T("Proteine göre")} ${fmt(pf.milkProtein, 1)} L · ${T("Sınırlayan")}: <b>${T(pf.milkLimit === "protein" ? "Protein" : "Enerji")}</b>${pf.milkTarget > 0 ? ` · ${T("Hedef")} ${fmt(pf.milkTarget, 1)} L` : ""}</em></div>`);
+  }
+  if (pf.adgExpected != null) {
+    kp.push(kpi("Beklenen günlük kilo artışı", N(pf.adgExpected, 2), "kg/gün", pf.adgTarget > 0 ? `${T("Hedef")} ${fmt(pf.adgTarget, 2)} kg` : ""));
+    if (pf.fcr != null) kp.push(kpi("Yem dönüşümü", N(pf.fcr, 1), "kg KM / kg artış"));
+    if (pf.costPerKg != null) kp.push(kpi("1 kg artışın yem maliyeti", `<b>${money(pf.costPerKg)}</b>`));
+    if (pf.daysToTarget != null) kp.push(kpi("Hedef ağırlığa kalan", N(pf.daysToTarget), "gün", `${T("Hedef")} ${fmt(pf.targetBw, 0)} kg`));
+  }
+  kp.push(kpi("Enerji dengesi", `<b class="${pf.energyBalance < -0.3 ? "rx-neg" : ""}">${pf.energyBalance > 0 ? "+" : ""}${fmt(pf.energyBalance, 1)}</b>`, "Mcal/gün", `${T("Enerji karşılama")} %${fmt(pf.energyPct, 0)} · ${T("Protein karşılama")} %${fmt(pf.proteinPct, 0)}`));
+  const cards = hl.risks.slice().sort((a, b) => b.level - a.level).map(r => {
+    const d = RX[r.key]; if (!d) return "";
+    const why = (r.why || []).filter(([c, v, t]) => WHY[c] && v != null && !(["milk", "adg"].includes(c) && !(t > 0)))
+      .map(([c, v, t]) => { const ok = WHY[c][1] > 0 ? v >= t * 0.999 : v <= t * 1.001; return `<li class="${ok ? "is-ok" : "is-bad"}">${esc(fill(WHY[c][0], v, t, ["dens", "caP", "p", "pHigh", "caHigh", "adg"].includes(c) ? 2 : 1))}</li>`; }).join("");
+    const [lab, cls] = LEVEL[r.level] || LEVEL[0];
+    return `<article class="rx-risk rx-${cls}"><header><span class="rx-dot" aria-hidden="true"></span><h3>${T(d[0])}</h3><em>${T(lab)}</em></header>
+      ${why ? `<ul>${why}</ul>` : ""}<p>${r.level === 0 ? `<b>${T("Bu rasyonla")}:</b> ${T(d[1])}` : `<b>${T("Ne yapmalı")}:</b> ${T(d[2])}`}</p></article>`;
+  }).join("");
+  const safe = hl.risks.filter(r => r.level === 0 && RX[r.key]).map(r => T(RX[r.key][0]));
+  return `<section class="lv-card rx-health" data-rx-health>
+    <header><div><h2>${T("Rasyon sağlık ve verim karnesi")}</h2><p class="lv-muted">${T("Hedef")}: <b>${T(g[1])}</b> · ${T(h.stageName || "")}</p></div></header>
+    <div class="rx-top"><div class="rx-ring rx-${tone}" style="--p:${sc}" role="img" aria-label="${T("Rasyon sağlık puanı")} ${sc}/100"><b>${sc}</b><small>/100</small></div>
+      <div class="rx-sum"><b>${T(tone === "ok" ? "Güvenli ve dengeli rasyon" : tone === "warn" ? "Dikkat gerektiren noktalar var" : "Bu rasyon sağlık sorunlarına yol açabilir")}</b>
+        <div class="rx-pills"><span class="rx-pill ok">${cnt[0]} ${T("düşük")}</span><span class="rx-pill warn">${cnt[1]} ${T("orta")}</span><span class="rx-pill bad">${cnt[2]} ${T("yüksek")}</span></div>
+        ${safe.length ? `<p class="rx-safe"><b>${T("Bu rasyonla şu sorunları yaşamazsınız")}:</b> ${safe.join(" · ")}</p>` : ""}</div>
+      <div class="rx-kpis">${kp.join("")}</div></div>
+    <div class="rx-grid">${cards}</div>
+    <p class="lv-muted rx-note">${T("Risk değerlendirmesi NRC yaklaşımı ve yaygın saha eşiklerine dayanır; yem analizi, vücut kondisyonu ve sürü gözlemiyle birlikte hekim / zooteknist tarafından yorumlanmalıdır.")}</p></section>`;
+}
 async function builder(h, d, editId) {
   const {T, esc, box, get, post, toast, farm} = h;
   const lib = (await get({view: "ext.feed.library"})).feeds.filter(f => !f.archived);
-  let base = {species: "sigir", stage: "sagmal", group: "", params: {bw: 650, milk: 30, fat: 3.7}, items: [], name: "", head: "", deduct: true};
+  let base = {species: "sigir", stage: "sagmal", group: "", params: {bw: 650, milk: 30, fat: 3.7}, items: [], name: "", head: "", deduct: true, goal: "denge"};
   if (editId) {
     const r = (await get({view: "ext.feed.ration", id: editId})).ration;
-    base = {species: r.species, stage: r.stage, group: r.grp, params: r.params || {}, items: (r.items || []).map(i => ({feed: i.feed, min: i.min, max: i.max, price: i.price})), name: r.name, head: r.head || "", deduct: r.deduct == 1};
+    base = {species: r.species, stage: r.stage, group: r.grp, params: r.params || {}, items: (r.items || []).map(i => ({feed: i.feed, min: i.min, max: i.max, price: i.price})), name: r.name, head: r.head || "", deduct: r.deduct == 1, goal: r.targets?.goal || "denge"};
   } else {
     const pick = k => lib.filter(f => f.kind === k);
     base.items = [...pick("kaba").slice(0, 3), ...pick("kesif").slice(0, 3), ...pick("mineral").slice(0, 1)].map(f => ({feed: f.id, price: f.price || "", min: "", max: ""}));
   }
   const small = sp => ["koyun", "keci"].includes(sp);
-  const PARAMS = [["bw", "Canlı ağırlık (kg)"], ["milk", "Süt (L/gün)"], ["fat", "Süt yağı (%)"], ["protein", "Süt proteini (%)"], ["adg", "Günlük canlı ağırlık artışı (kg)"], ["pregDays", "Gebelik günü"]];
+  const PARAMS = [["bw", "Canlı ağırlık (kg)"], ["milk", "Süt (L/gün)"], ["fat", "Süt yağı (%)"], ["protein", "Süt proteini (%)"], ["adg", "Günlük canlı ağırlık artışı (kg)"], ["targetBw", "Hedef kesim ağırlığı (kg)"], ["pregDays", "Gebelik günü"]];
+  const SHOW = {milk: ["sagmal", "kucuk_sagmal"], fat: ["sagmal", "kucuk_sagmal"], protein: ["sagmal", "kucuk_sagmal"], adg: ["besi", "kuzu_besi", "duve", "buzagi"], targetBw: ["besi", "kuzu_besi"], pregDays: ["sagmal", "kuru", "yakin", "duve", "kucuk_bakim"]};
+  let goal = GOALS.some(g => g[0] === base.goal) ? base.goal : "denge";
   const feedOpt = sel => `<option value="">—</option>${["kaba", "kesif", "yan", "mineral"].map(k => `<optgroup label="${T({kaba: "Kaba yem", kesif: "Kesif yem", yan: "Yan ürün", mineral: "Mineral / katkı"}[k])}">${lib.filter(f => f.kind === k).map(f => `<option value="${esc(f.id)}" ${f.id === sel ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</optgroup>`).join("")}`;
   const row = it => `<tr><td><select data-feed>${feedOpt(it.feed)}</select></td><td><input type="number" step="0.01" min="0" inputmode="decimal" data-price value="${esc(it.price ?? "")}" placeholder="₺/kg"></td>
     <td><input type="number" step="0.1" min="0" inputmode="decimal" data-min value="${esc(it.min ?? "")}"></td><td><input type="number" step="0.1" min="0" inputmode="decimal" data-max value="${esc(it.max ?? "")}"></td><td><button type="button" class="lv-x" data-del aria-label="${T("Sil")}">×</button></td></tr>`;
   box.innerHTML = `<div class="lv-toolbar"><button type="button" class="button" data-back>← ${T("Rasyonlar")}</button></div>
     <div class="lv-alert warn"><b>!</b><div>${esc(T(d.note))}</div></div>
     <div class="lv-card"><header><h2>${editId ? T("Rasyonu düzenle") : T("Yeni rasyon")}</h2></header>
+      <div class="rx-goals" role="radiogroup" aria-label="${T("Rasyon hedefi")}">${GOALS.map(([k, l, dsc, ic]) => `<button type="button" role="radio" class="rx-goal rx-g-${k}" data-goal="${k}" aria-checked="${k === goal}"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ic}"/></svg><b>${T(l)}</b><small>${T(dsc)}</small></button>`).join("")}</div>
       <div class="lv-grid"><label class="lv-f"><span>${T("Tür")}</span><select data-sp>${Object.entries(h.SPECIES).map(([k, l]) => `<option value="${k}" ${k === base.species ? "selected" : ""}>${esc(T(l))}</option>`).join("")}</select></label>
         <label class="lv-f"><span>${T("Dönem")}</span><select data-stage>${Object.entries(d.stages).map(([k, l]) => `<option value="${k}" ${k === base.stage ? "selected" : ""}>${esc(T(l))}</option>`).join("")}</select></label>
         <label class="lv-f"><span>${T("Grup")}</span><select data-grp><option value="">${T("Tüm hayvanlar")}</option>${[...new Set(d.groups.map(g => g.grp).filter(Boolean))].map(g => `<option ${g === base.group ? "selected" : ""}>${esc(g)}</option>`).join("")}</select></label>
-        ${PARAMS.map(([k, l]) => `<label class="lv-f"><span>${T(l)}</span><input type="number" step="0.01" min="0" inputmode="decimal" data-p="${k}" value="${esc(base.params[k] ?? "")}"></label>`).join("")}</div>
+        ${PARAMS.map(([k, l]) => `<label class="lv-f" data-pw="${k}"><span>${T(l)}</span><input type="number" step="0.01" min="0" inputmode="decimal" data-p="${k}" value="${esc(base.params[k] ?? "")}"></label>`).join("")}</div>
       <div class="lv-toolbar"><button type="button" class="button" data-needs>${T("Hedefleri göster")}</button><span class="lv-muted" data-needs-out></span></div></div>
     <div class="lv-card"><header><h2>${T("Kullanılacak yemler")}</h2><button type="button" class="button" data-add>${T("Yem ekle")}</button></header>
       <p class="lv-muted">${T("Fiyatı yaş ağırlık kilogramı başına girin (₺/kg). Fiyat girilmeyen yemin maliyeti 0 sayılır ve program onu ucuz sanıp fazla kullanabilir. En az / en çok sınırları kg (yaş) / baş / gündür; boş bırakılabilir.")}</p>
@@ -356,13 +429,24 @@ async function builder(h, d, editId) {
   q("[data-add]").onclick = () => tb.insertAdjacentHTML("beforeend", row({}));
   tb.onclick = e => { if (e.target.closest("[data-del]")) e.target.closest("tr").remove(); };
   tb.onchange = e => { const s = e.target.closest("[data-feed]"); if (!s) return; const f = lib.find(x => x.id === s.value); const p = s.closest("tr").querySelector("[data-price]"); if (f && !p.value && f.price) p.value = f.price; };
-  q("[data-sp]").onchange = e => { const st = q("[data-stage]"); if (small(e.target.value) && !["kucuk_sagmal", "kucuk_bakim", "kuzu_besi"].includes(st.value)) st.value = "kucuk_sagmal"; if (!small(e.target.value) && st.value.startsWith("kucuk")) st.value = "sagmal"; };
+  const vis = () => { const st = q("[data-stage]").value; box.querySelectorAll("[data-pw]").forEach(l => { const w = SHOW[l.dataset.pw]; l.hidden = !!w && !w.includes(st) && !l.querySelector("input").value; }); };
+  q("[data-sp]").onchange = e => { const st = q("[data-stage]"); if (small(e.target.value) && !["kucuk_sagmal", "kucuk_bakim", "kuzu_besi"].includes(st.value)) st.value = "kucuk_sagmal"; if (!small(e.target.value) && (st.value.startsWith("kucuk") || st.value === "kuzu_besi")) st.value = "sagmal"; vis(); };
+  q("[data-stage]").addEventListener("change", vis);
+  box.querySelectorAll("[data-goal]").forEach(b => b.onclick = () => {
+    goal = b.dataset.goal; box.querySelectorAll("[data-goal]").forEach(x => x.setAttribute("aria-checked", String(x === b)));
+    const st = q("[data-stage]"), sm = small(q("[data-sp]").value);
+    if (goal === "sut" && !["sagmal", "kucuk_sagmal"].includes(st.value)) st.value = sm ? "kucuk_sagmal" : "sagmal";
+    if (goal === "besi" && !["besi", "kuzu_besi", "duve", "buzagi"].includes(st.value)) st.value = sm ? "kuzu_besi" : "besi";
+    if (goal === "ureme" && ["besi", "kuzu_besi", "buzagi"].includes(st.value)) st.value = sm ? "kucuk_bakim" : "sagmal";
+    vis();
+  });
+  vis();
   const params = () => Object.fromEntries([...box.querySelectorAll("[data-p]")].map(i => [i.dataset.p, num(i.value)]).filter(([, v]) => v != null));
   const items = () => [...tb.querySelectorAll("tr")].map(tr => ({feed: tr.querySelector("[data-feed]").value, price: num(tr.querySelector("[data-price]").value), min: num(tr.querySelector("[data-min]").value), max: num(tr.querySelector("[data-max]").value)})).filter(i => i.feed)
     .map(i => Object.fromEntries(Object.entries(i).filter(([, v]) => v != null)));
-  const req = () => ({species: q("[data-sp]").value, stage: q("[data-stage]").value, params: params(), items: items()});
+  const req = () => ({species: q("[data-sp]").value, stage: q("[data-stage]").value, goal, params: params(), items: items()});
   q("[data-needs]").onclick = async () => {
-    try { const t = (await get({view: "ext.feed.needs", stage: q("[data-stage]").value, species: q("[data-sp]").value, ...params()})).targets;
+    try { const t = (await get({view: "ext.feed.needs", stage: q("[data-stage]").value, species: q("[data-sp]").value, goal, ...params()})).targets;
       q("[data-needs-out]").textContent = `${T("Kuru madde")} ${fmt(t.dmi, 1)} kg · NEL ${fmt(t.nel, 1)} Mcal · ${T("Ham protein")} %${fmt(t.cp, 1)} · NDF %${fmt(t.ndfMin, 0)}–${fmt(t.ndfMax, 0)} · Ca %${fmt(t.ca, 2)} · P %${fmt(t.p, 2)} · ${T("Kaba yem")} ≥ %${fmt(t.forageMin, 0)}`;
     } catch (x) { toast(x.message, true); }
   };
@@ -374,6 +458,7 @@ async function builder(h, d, editId) {
       const noPrice = r.items.filter(i => !i.price).map(i => lib.find(f => f.id === i.feed)?.name).filter(Boolean);
       out.innerHTML = `${noPrice.length ? `<div class="lv-alert warn"><b>!</b><div>${T("Fiyatı girilmemiş yemler (maliyet 0 sayıldı)")}: ${esc(noPrice.join(", "))}</div></div>` : ""}
         <div class="hz-tiles">${tile(T("Maliyet / baş / gün"), `<b>${money(s.got.cost)}</b>`)}${tile(T("Yaş yem"), N(s.got.asfed, 1), "", "kg")}${tile(T("Kuru madde"), N(s.got.dmi, 1), "", "kg")}${tile(T("Hedef uyumu"), `<b>${s.checks.filter(c => c.ok).length}/${s.checks.length}</b>`, s.checks.every(c => c.ok) ? "ok" : "warn")}</div>
+        ${healthPanel({...h, stageName: d.stages[r.stage]}, s.health)}
         <div class="lv-cols"><div class="lv-card"><header><h2>${T("Önerilen miktarlar")}</h2></header>${lines(h, s.lines)}</div><div class="lv-card"><header><h2>${T("Hedef kontrolü")}</h2></header>${checks(h, s)}</div></div>
         <div class="lv-card"><header><h2>${T("Rasyonu kaydet")}</h2></header><div class="lv-grid"><label class="lv-f wide"><span>${T("Rasyon adı")}</span><input data-name value="${esc(base.name || (T(d.stages[r.stage] || "") + " " + h.today()))}" required></label>
           <label class="lv-f"><span>${T("Baş sayısı (boşsa gruptaki hayvan sayısı)")}</span><input type="number" min="0" step="1" data-head value="${esc(base.head)}"></label>

@@ -95,5 +95,5 @@ ok(substr_count($app, 'function vzClampMenus(') === 1, 'vzClampMenus birden fazl
 ok(str_contains($lvCss, '.hz-menu{z-index:40}') && str_contains($lvCss, '.hz-grp:has(.hz-grp-btn[aria-expanded=true]){z-index:41}'), 'Büyükbaş grup menüsü alttaki kartların altında kalıyor (üst üste binme)');
 foreach (['livestock-farm.js','livestock-herd.js'] as $gf) { $g = (string)file_get_contents($root.'/public/'.$gf); ok(str_contains($g, 'const open = hov || b.getAttribute("aria-expanded") !== "true"'), $gf.': fareyle açılan menü tıklayınca kapanıyor'); }
 ok(str_contains($lvCss, '.hz-groups.cf-g6 .hz-grp .hz-menu,.hz-groups.cf-g6 .hz-grp:nth-child(3n) .hz-menu{left:0;right:0}'), 'Telefonda/tablette 3. ve 6. çiftlik menüsü sağa yaslanıp ekrandan taşıyor');
-ok(str_contains($lv, 'import("./livestock-farm.js?v=3")'), 'Büyükbaş güncel çiftlik betiğini yüklemeli');
+ok(str_contains($lv, 'import("./livestock-farm.js?v=4")'), 'Büyükbaş güncel çiftlik betiğini yüklemeli');
 echo "yerleşim kararlılığı: tamam\n";

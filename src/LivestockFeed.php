@@ -94,7 +94,7 @@ final class LivestockFeed
             'library' => ['feeds' => $this->library($p, true), 'stages' => self::STAGES, 'note' => self::NOTE],
             'rations' => $this->rations($p, $this->lv->farm($p, $a, (string)($q['farm'] ?? ''))),
             'ration' => $this->ration($p, $a, (string)($q['id'] ?? '')),
-            'needs' => ['targets' => self::requirements((string)($q['stage'] ?? ''), (string)($q['species'] ?? 'sigir'), $q)],
+            'needs' => ['targets' => self::applyGoal(self::requirements((string)($q['stage'] ?? ''), (string)($q['species'] ?? 'sigir'), $q), (string)($q['goal'] ?? 'denge'))],
             'stock' => $this->stockView($p, $this->lv->farm($p, $a, (string)($q['farm'] ?? ''))),
             'ledger' => $this->ledger($p, $this->lv->farm($p, $a, (string)($q['farm'] ?? '')), $q),
             'charts' => $this->charts($p, $a, $this->lv->farm($p, $a, (string)($q['farm'] ?? '')), $q),
@@ -215,7 +215,7 @@ final class LivestockFeed
         if (!isset(self::STAGES[$stage])) $stage = $small ? 'kucuk_bakim' : 'sagmal';
         $bw = $g('bw', $small ? 60 : 600, 5, 1500); $mbw = $bw ** 0.75;
         $milk = $g('milk', 0, 0, 80); $fat = $g('fat', $species === 'manda' ? 7.0 : ($species === 'koyun' ? 6.5 : 3.8), 1, 12); $prot = $g('protein', 3.2, 1, 8);
-        $adg = $g('adg', 0, 0, 2.5); $preg = $g('pregDays', 0, 0, 320);
+        $adg = $g('adg', 0, 0, 2.5); $preg = $g('pregDays', 0, 0, 320); $targetBw = $g('targetBw', 0, 0, 1500);
         switch ($stage) {
             case 'sagmal':
                 $fcm = 0.4 * $milk + 15 * $milk * $fat / 100;
@@ -258,7 +258,7 @@ final class LivestockFeed
                 $t = ['cp' => $preg >= 100 ? 12 : 10, 'ndfMin' => 35, 'ndfMax' => 60, 'ca' => 0.40, 'p' => 0.25, 'forageMin' => 60];
         }
         return ['stage' => $stage, 'dmi' => round($dmi, 2), 'nel' => round($nel, 2)] + array_map(static fn($v) => round((float)$v, 2), $t)
-            + ['caP' => $stage === 'kuzu_besi' ? 2.0 : 1.5, 'basis' => compact('bw', 'milk', 'fat', 'adg', 'preg')];
+            + ['caP' => $stage === 'kuzu_besi' ? 2.0 : 1.5, 'basis' => compact('bw', 'milk', 'fat', 'adg', 'preg') + ['prot' => $prot, 'targetBw' => $targetBw, 'species' => $species]];
     }
 
     /* ------------------------------------------------------------------ doğrusal programlama */
@@ -267,7 +267,7 @@ final class LivestockFeed
      * En küçükleme: c·x, A x (≤,≥,=) b, x ≥ 0. İki aşamalı simpleks, Bland kuralı (döngüye girmez). Küçük boyutlar için (≤ 60 değişken).
      * @return array{status:string,x:float[],z:float}
      */
-    public static function simplex(array $c, array $A, array $b, array $type): array
+    public static function simplex(array $c, array $A, array $b, array $type, bool $dantzig = false): array
     {
         $m = count($A); $n = count($c); $eps = 1e-9;
         // b ≥ 0 olacak biçimde satırları çevir.
@@ -284,14 +284,15 @@ final class LivestockFeed
             $row[$N] = (float)$b[$i];
             $T[$i] = $row;
         }
-        $run = static function (array &$T, array &$basis, array $obj, array $allowed) use ($m, $N, $eps): string {
+        $run = static function (array &$T, array &$basis, array $obj, array $allowed) use ($m, $N, $eps, $dantzig): string {
             for ($iter = 0; $iter < 5000; $iter++) {
                 // indirgenmiş maliyetler
-                $enter = -1;
+                $enter = -1; $most = -$eps; $steep = $dantzig && $iter < 3000; // yedek yol: en negatif maliyet, sonra Bland (döngü koruması)
                 for ($j = 0; $j < $N; $j++) {
                     if (!$allowed[$j]) continue;
                     $rc = $obj[$j];
                     for ($i = 0; $i < $m; $i++) $rc -= $obj[$basis[$i]] * $T[$i][$j];
+                    if ($steep) { if ($rc < $most) { $most = $rc; $enter = $j; } continue; }
                     if ($rc < -$eps) { $enter = $j; break; } // Bland: en küçük indis
                 }
                 if ($enter < 0) return 'optimal';
@@ -367,6 +368,12 @@ final class LivestockFeed
             [$vec(static fn($f) => $f['p'] - $t['p']), '>=', 0.0, max(0.1, $t['dmi'] * $t['p']), 'p'],
             [$vec(static fn($f) => ($f['forage'] ? 100 : 0) - $t['forageMin']), '>=', 0.0, $t['dmi'] * max(1, $t['forageMin']), 'forage'],
         ];
+        // Hedef seçimine (üreme / süt / besi) bağlı ek üst sınırlar; "Dengeli" seçimde eklenmez, önceki sonuçlar değişmez.
+        if (isset($t['cpMax'])) $soft[] = [$vec(static fn($f) => $f['cp'] - $t['cpMax']), '<=', 0.0, $t['dmi'] * $t['cpMax'], 'cpMax'];
+        if (isset($t['caMax'])) $soft[] = [$vec(static fn($f) => $f['ca'] - $t['caMax']), '<=', 0.0, max(0.1, $t['dmi'] * $t['caMax']), 'caMax'];
+        if (isset($t['fndfMin'])) $soft[] = [$vec(static fn($f) => ($f['forage'] ? $f['ndf'] : 0) - $t['fndfMin']), '>=', 0.0, $t['dmi'] * $t['fndfMin'], 'fndfMin'];
+        if (isset($t['caPMin'])) $soft[] = [$vec(static fn($f) => $f['ca'] - $t['caPMin'] * $f['p']), '>=', 0.0, max(0.1, $t['dmi'] * $t['p']), 'caPMin'];
+        if (isset($t['nfcMax'])) $soft[] = [$vec(static fn($f) => self::nfcOf($f) - $t['nfcMax']), '<=', 0.0, $t['dmi'] * $t['nfcMax'], 'nfcMax'];
         $k = count($soft);
         // Değişkenler: x (n) + her yumuşak kısıt için açık s (k). Ölçeklenmiş satır: (a·x)/ölçek ± s ≷ rhs/ölçek
         $A = []; $B = []; $TY = [];
@@ -382,12 +389,13 @@ final class LivestockFeed
             if ($min > 0) { $row = array_fill(0, $n + $k, 0.0); $row[$i] = 1.0; $A[] = $row; $B[] = $min; $TY[] = '>='; }
             if ($min > 0 && $max > 0 && $min > $max) throw new RuntimeException($it['feed']['name'].': en az miktar en çoktan büyük olamaz.', 422);
         }
-        $weights = ['dmiMin' => 3, 'dmiMax' => 3, 'nel' => 5, 'nelMax' => 1, 'cp' => 5, 'ndfMin' => 3, 'ndfMax' => 2, 'ca' => 2, 'p' => 2, 'forage' => 3];
+        $weights = ['dmiMin' => 3, 'dmiMax' => 3, 'nel' => 5, 'nelMax' => 1, 'cp' => 5, 'ndfMin' => 3, 'ndfMax' => 2, 'ca' => 2, 'p' => 2, 'forage' => 3, 'cpMax' => 2, 'caMax' => 2, 'nfcMax' => 3, 'fndfMin' => 3, 'caPMin' => 2];
         $big = 1000 * max(1.0, max($price ?: [1.0]) * 10);
         $c = [];
         for ($i = 0; $i < $n; $i++) $c[] = $price[$i] + 0.0005; // fiyatsız yemde gereksiz kg'ı önlemek için küçük ağırlık
         foreach ($soft as [, , , , $lab]) $c[] = $big * $weights[$lab];
         $res = self::simplex($c, $A, $B, $TY);
+        if ($res['status'] === 'limit') $res = self::simplex($c, $A, $B, $TY, true); // uzun sürerse ikinci yol (eski sonuçlar değişmez)
         if ($res['status'] !== 'optimal') throw new RuntimeException('Yem en az / en çok sınırları birbiriyle çelişiyor. Sınırları gevşetin.', 422);
         $x = array_slice($res['x'], 0, $n);
         $x = array_map(static fn($v) => round($v, 2), $x);
@@ -397,17 +405,19 @@ final class LivestockFeed
     /** Verilen miktarlarla rasyonun besin değerleri, hedeflere göre farkları ve maliyeti. */
     public static function analyse(array $items, array $x, array $t): array
     {
-        $dm = 0.0; $nel = 0.0; $cp = 0.0; $ndf = 0.0; $ca = 0.0; $p = 0.0; $for = 0.0; $cost = 0.0; $asfed = 0.0; $lines = [];
+        $dm = 0.0; $nel = 0.0; $cp = 0.0; $ndf = 0.0; $ca = 0.0; $p = 0.0; $for = 0.0; $cost = 0.0; $asfed = 0.0; $lines = []; $nfc = 0.0; $fndf = 0.0;
         foreach ($items as $i => $it) {
             $f = $it['feed']; $kg = max(0.0, (float)($x[$i] ?? 0)); $kd = $kg * $f['dm'] / 100;
             $dm += $kd; $nel += $kd * $f['nel']; $cp += $kd * $f['cp'] / 100; $ndf += $kd * $f['ndf'] / 100; $ca += $kd * $f['ca'] / 100; $p += $kd * $f['p'] / 100;
-            if ($f['forage']) $for += $kd;
+            if ($f['forage']) { $for += $kd; $fndf += $kd * $f['ndf'] / 100; }
+            $nfc += $kd * self::nfcOf($f) / 100;
             $cost += $kg * $f['price']; $asfed += $kg;
             $lines[] = ['feed' => $f['id'], 'name' => $f['name'], 'kind' => $f['kind'], 'kg' => round($kg, 2), 'dmKg' => round($kd, 2), 'cost' => round($kg * $f['price'], 2), 'min' => (float)($it['min'] ?? 0), 'max' => (float)($it['max'] ?? 0)];
         }
         $pct = static fn($v) => $dm > 0 ? round($v / $dm * 100, 2) : 0.0;
         $got = ['dmi' => round($dm, 2), 'nel' => round($nel, 2), 'cp' => $pct($cp), 'ndf' => $pct($ndf), 'ca' => $pct($ca), 'p' => $pct($p), 'forage' => $pct($for),
-            'nelDensity' => $dm > 0 ? round($nel / $dm, 3) : 0, 'asfed' => round($asfed, 2), 'cost' => round($cost, 2), 'caP' => $p > 0 ? round($ca / $p, 2) : null];
+            'nelDensity' => $dm > 0 ? round($nel / $dm, 3) : 0, 'asfed' => round($asfed, 2), 'cost' => round($cost, 2), 'caP' => $p > 0 ? round($ca / $p, 2) : null,
+            'nfc' => $pct($nfc), 'fndf' => $pct($fndf)];
         $checks = [];
         $chk = static function (string $k, string $label, float $v, ?float $lo, ?float $hi, string $unit) use (&$checks) {
             $ok = ($lo === null || $v >= $lo * 0.98) && ($hi === null || $v <= $hi * 1.02);
@@ -415,17 +425,163 @@ final class LivestockFeed
         };
         $chk('dmi', 'Kuru madde tüketimi', $got['dmi'], $t['dmi'] * 0.97, $t['dmi'] * 1.05, 'kg/gün');
         $chk('nel', 'Enerji (NEL)', $got['nel'], $t['nel'], $t['nel'] * 1.12, 'Mcal/gün');
-        $chk('cp', 'Ham protein', $got['cp'], $t['cp'], null, '% KM');
+        $chk('cp', 'Ham protein', $got['cp'], $t['cp'], $t['cpMax'] ?? null, '% KM');
         $chk('ndf', 'NDF (lif)', $got['ndf'], $t['ndfMin'], $t['ndfMax'], '% KM');
-        $chk('ca', 'Kalsiyum', $got['ca'], $t['ca'], null, '% KM');
+        $chk('ca', 'Kalsiyum', $got['ca'], $t['ca'], $t['caMax'] ?? null, '% KM');
         $chk('p', 'Fosfor', $got['p'], $t['p'], null, '% KM');
         $chk('forage', 'Kaba yem payı', $got['forage'], $t['forageMin'], null, '% KM');
+        if (isset($t['nfcMax'])) $chk('nfc', 'Yapısal olmayan karbonhidrat (NFC)', $got['nfc'], null, $t['nfcMax'], '% KM');
         $warn = [];
         if ($got['caP'] !== null && $got['caP'] < ($t['caP'] ?? 1.5)) $warn[] = 'Ca:P oranı '.$got['caP'].' — en az '.($t['caP'] ?? 1.5).':1 önerilir'.(($t['stage'] ?? '') === 'kuzu_besi' ? ' (idrar taşı riski)' : '').'.';
         if ($got['forage'] < 30 && !in_array($t['stage'] ?? '', ['besi', 'kuzu_besi', 'buzagi'], true)) $warn[] = 'Kaba yem payı düşük: asidoz ve süt yağı düşüşü riski.';
         if (in_array($t['stage'] ?? '', ['besi', 'kuzu_besi'], true) && $got['forage'] < 10) $warn[] = 'Besi rasyonunda kaba yem %10\'un altında: asidoz ve karaciğer apsesi riski.';
         if ($got['dmi'] > 0 && $got['nelDensity'] > 1.85) $warn[] = 'Enerji yoğunluğu çok yüksek ('.$got['nelDensity'].' Mcal/kg KM): geçişi kademeli yapın.';
-        return ['lines' => $lines, 'got' => $got, 'checks' => $checks, 'warnings' => $warn, 'targets' => $t, 'note' => self::NOTE];
+        return ['lines' => $lines, 'got' => $got, 'checks' => $checks, 'warnings' => $warn, 'targets' => $t, 'health' => self::assess($got, $t), 'note' => self::NOTE];
+    }
+
+    /** Yaklaşık NFC (% KM) = 100 − HP − NDF − yağ − kül. Mineral ve katkılarda 0. */
+    public static function nfcOf(array $f): float
+    {
+        if (($f['kind'] ?? '') === 'mineral') return 0.0;
+        $ash = ($f['kind'] ?? '') === 'kaba' ? 9.0 : (($f['kind'] ?? '') === 'yan' ? 6.0 : 5.0);
+        return max(0.0, 100.0 - (float)$f['cp'] - (float)$f['ndf'] - 3.0 - $ash);
+    }
+
+    public const GOALS = ['denge', 'ureme', 'sut', 'besi'];
+    /** Hangi dönemde hangi sağlık riskleri değerlendirilir. */
+    private const RISKS = [
+        'sagmal' => ['asidoz', 'deplasman', 'ayak', 'dol', 'sutDusus', 'sutYag', 'sutProtein', 'ketozis'],
+        'yakin' => ['sutHummasi', 'ketozis', 'deplasman', 'dol', 'yaglanma', 'ayak'],
+        'kuru' => ['yaglanma', 'sutHummasi', 'ketozis', 'dol'],
+        'duve' => ['gelisim', 'dol', 'yaglanma', 'asidoz'],
+        'buzagi' => ['gelisim', 'asidoz', 'sisme'],
+        'besi' => ['gelisim', 'asidoz', 'sisme', 'ayak', 'idrarTasi'],
+        'kuzu_besi' => ['gelisim', 'asidoz', 'sisme', 'idrarTasi'],
+        'kucuk_sagmal' => ['asidoz', 'sutDusus', 'sutYag', 'ketozis', 'dol'],
+        'kucuk_bakim' => ['ketozis', 'yaglanma', 'dol', 'idrarTasi'],
+    ];
+
+    /** Hedef seçimine göre ihtiyaçların ayarı (hekimin elle girdiği hedeflerden önce uygulanır). */
+    public static function applyGoal(array $t, string $goal): array
+    {
+        $goal = in_array($goal, self::GOALS, true) ? $goal : 'denge';
+        $st = $t['stage'];
+        if ($goal === 'ureme') {
+            // Negatif enerji dengesini ve aşırı proteini (yüksek süt üresi → embriyo kaybı) önler; Ca:P ve fosfor yeterli tutulur.
+            if (in_array($st, ['sagmal', 'kucuk_sagmal', 'duve', 'kucuk_bakim'], true)) $t['nel'] = round($t['nel'] * 1.02, 2);
+            $t['cpMax'] = round(max($t['cp'] + 0.5, in_array($st, ['sagmal', 'kucuk_sagmal'], true) ? 17.0 : 15.5), 2);
+            $t['p'] = round(max($t['p'], in_array($st, ['sagmal'], true) ? 0.38 : $t['p']), 2);
+            if ($st !== 'yakin') $t['caPMin'] = 1.5;
+            if ($st === 'yakin') $t['caMax'] = 0.5; // doğum öncesi düşük Ca: süt humması ve retensiyo riskini azaltır
+            if (in_array($st, ['sagmal', 'yakin'], true)) { $t['nfcMax'] = 40.0; $t['forageMin'] = max($t['forageMin'], 45); $t['fndfMin'] = 20.0; }
+        } elseif ($goal === 'sut') {
+            if (in_array($st, ['sagmal', 'kucuk_sagmal'], true)) {
+                $t['nel'] = round($t['nel'] * 1.03, 2);
+                $t['cp'] = round(min(18.0, $t['cp'] + 0.5), 2);
+                $t['ndfMin'] = max($t['ndfMin'], 28);
+                $t['nfcMax'] = 40.0; $t['cpMax'] = 18.5; $t['forageMin'] = max($t['forageMin'], 45); $t['fndfMin'] = 20.0; // süt yağını ve rumen sağlığını korur, fazla proteini engeller
+            }
+        } elseif ($goal === 'besi') {
+            if (in_array($st, ['besi', 'kuzu_besi', 'buzagi', 'duve'], true)) {
+                $t['forageMin'] = max($t['forageMin'], $st === 'duve' ? $t['forageMin'] : 15);
+                $t['nfcMax'] = $st === 'duve' ? 45.0 : 58.0; // asidoz ve karaciğer apsesi sınırı
+                $t['caPMin'] = (float)($t['caP'] ?? 1.5); // idrar taşı (ürolitiyazis) koruması
+            }
+        }
+        $t['goal'] = $goal;
+        return $t;
+    }
+
+    /**
+     * Rasyonun sağlık ve verim karnesi: dönemine göre her risk için düzey (0 düşük, 1 orta, 2 yüksek) ve gerekçe kodları,
+     * enerji/proteine göre beklenen süt, beklenen günlük canlı ağırlık artışı ve genel puan. Metinler ekranda dile çevrilir.
+     */
+    public static function assess(array $got, array $t): array
+    {
+        $st = (string)($t['stage'] ?? 'sagmal'); $b = $t['basis'] ?? [];
+        $sp = (string)($b['species'] ?? 'sigir'); $small = in_array($sp, ['koyun', 'keci'], true);
+        $bw = max(5.0, (float)($b['bw'] ?? 600)); $mbw = $bw ** 0.75;
+        $milk = (float)($b['milk'] ?? 0); $fat = (float)($b['fat'] ?? 3.8); $prot = (float)($b['prot'] ?? 3.2); $adg = (float)($b['adg'] ?? 0); $preg = (float)($b['preg'] ?? 0);
+        $f = (float)($got['forage'] ?? 0); $ndf = (float)($got['ndf'] ?? 0); $nfc = (float)($got['nfc'] ?? 0); $fndf = (float)($got['fndf'] ?? 0);
+        $dens = (float)($got['nelDensity'] ?? 0); $cp = (float)($got['cp'] ?? 0); $ca = (float)($got['ca'] ?? 0); $ph = (float)($got['p'] ?? 0); $caP = (float)($got['caP'] ?? 0);
+        $eb = ($t['nel'] ?? 0) > 0 ? (float)$got['nel'] / (float)$t['nel'] : 1.0;
+        $dmiR = ($t['dmi'] ?? 0) > 0 ? (float)$got['dmi'] / (float)$t['dmi'] : 1.0;
+        $cpR = ($t['cp'] ?? 0) > 0 ? $cp / (float)$t['cp'] : 1.0;
+        $beef = in_array($st, ['besi', 'kuzu_besi'], true);
+        // Beklenen performans
+        $maint = $small ? 0.07 * $mbw * 1.15 : 0.08 * $mbw;
+        $pregAdd = in_array($st, ['sagmal'], true) && $preg >= 190 ? 3.0 : 0.0;
+        $perf = ['energyBalance' => round(((float)$got['nel'] - (float)($t['nel'] ?? 0)), 2), 'energyPct' => round($eb * 100, 1), 'proteinPct' => round($cpR * 100, 1)];
+        if (in_array($st, ['sagmal', 'kucuk_sagmal'], true)) {
+            $perL = $small ? ($sp === 'keci' ? 0.75 : 1.10) : 0.0929 * $fat + 0.0547 * $prot + 0.192;
+            $mpSupply = (float)$got['dmi'] * $cp / 100 * 1000 * 0.64; $mpMaint = ($small ? 3.1 : 3.8) * $mbw; $mpPerL = $prot * 10 / 0.67;
+            $perf['milkEnergy'] = round(max(0.0, ((float)$got['nel'] - $maint - $pregAdd) / max(0.1, $perL)), 1);
+            $perf['milkProtein'] = round(max(0.0, ($mpSupply - $mpMaint) / max(1.0, $mpPerL)), 1);
+            $perf['milkExpected'] = min($perf['milkEnergy'], $perf['milkProtein']);
+            $perf['milkTarget'] = $milk;
+            $perf['milkLimit'] = $perf['milkEnergy'] <= $perf['milkProtein'] ? 'energy' : 'protein';
+        }
+        if (in_array($st, ['besi', 'kuzu_besi', 'duve', 'buzagi'], true)) {
+            $per = $st === 'kuzu_besi' ? 3.5 + 0.02 * $bw : 3.0 + 0.006 * $bw;
+            $maintG = $st === 'kuzu_besi' ? 0.07 * $mbw : 0.08 * $mbw;
+            $gain = max(0.0, ((float)$got['nel'] - $maintG) / $per);
+            if (in_array($st, ['duve', 'buzagi'], true)) $gain = min($gain, $st === 'buzagi' ? 1.2 : 1.1);
+            $perf['adgExpected'] = round($gain, 2); $perf['adgTarget'] = $adg ?: ($st === 'besi' ? 1.3 : ($st === 'kuzu_besi' ? 0.25 : 0));
+            if ($gain > 0.01) {
+                $perf['fcr'] = round((float)$got['dmi'] / $gain, 2);
+                if ((float)($got['cost'] ?? 0) > 0) $perf['costPerKg'] = round((float)$got['cost'] / $gain, 2);
+                $tb = (float)($b['targetBw'] ?? 0);
+                if ($tb > $bw) $perf['daysToTarget'] = (int)ceil(($tb - $bw) / $gain);
+                if ($tb > $bw) $perf['targetBw'] = $tb;
+            }
+        }
+        $R = []; $lv = static fn(bool $hi, bool $md) => $hi ? 2 : ($md ? 1 : 0);
+        $add = static function (string $k, int $level, array $why) use (&$R) { $R[] = ['key' => $k, 'level' => $level, 'why' => $why]; };
+        $acid = $beef ? $lv($f < 8 || $nfc > 62, $f < 12 || $nfc > 57 || $dens > 2.0) : $lv($f < 35 || $fndf < 17 || $nfc > 45, $f < 45 || $fndf < 20 || $nfc > 40 || $ndf < 28);
+        foreach (self::RISKS[$st] ?? [] as $k) {
+            switch ($k) {
+                case 'asidoz':
+                    $add($k, $acid, [['forage', $f, $beef ? 12 : 45], ['nfc', $nfc, $beef ? 57 : 40], ['fndf', $fndf, $beef ? 6 : 20]]); break;
+                case 'ayak':
+                    $add($k, max($acid, $lv(false, $ndf < 26)), [['nfc', $nfc, $beef ? 57 : 40], ['forage', $f, $beef ? 12 : 45], ['ndf', $ndf, $beef ? 18 : 28]]); break;
+                case 'deplasman':
+                    $add($k, $lv($fndf < 17 || $dmiR < 0.9 || ($st === 'yakin' && $dens > 1.65), $fndf < 20 || $f < 45 || $eb < 0.95 || ($st === 'yakin' && $dens > 1.55)),
+                        [['forage', $f, 45], ['fndf', $fndf, 20], ['dmi', round($dmiR * 100, 1), 96], ['dens', $dens, $st === 'yakin' ? 1.55 : 1.75]]); break;
+                case 'dol':
+                    $add($k, $lv($eb < 0.92 || $cp > 18.5 || $ph < 0.30, $eb < 0.97 || $cp > 17.5 || $caP < 1.3 || $ph < (float)($t['p'] ?? 0.3) * 0.97 || ($st !== 'sagmal' && $eb > 1.2)),
+                        [['energy', round($eb * 100, 1), 97], ['cpHigh', $cp, 17.5], ['p', $ph, (float)($t['p'] ?? 0.3)], ['caP', $caP, 1.5]]); break;
+                case 'sutDusus':
+                    $exp = $perf['milkExpected'] ?? $milk;
+                    $add($k, $lv($eb < 0.92 || $cpR < 0.9 || $dmiR < 0.9 || ($milk > 0 && $exp < $milk * 0.9), $eb < 0.97 || $cpR < 0.97 || $dmiR < 0.96 || ($milk > 0 && $exp < $milk * 0.97)),
+                        [['energy', round($eb * 100, 1), 97], ['protein', round($cpR * 100, 1), 97], ['dmi', round($dmiR * 100, 1), 97], ['milk', $exp, $milk]]); break;
+                case 'sutYag':
+                    $add($k, $lv($f < 35 || $ndf < 26 || $fndf < 17 || $nfc > 45, $f < 45 || $ndf < 28 || $fndf < 20 || $nfc > 40), [['forage', $f, 45], ['fndf', $fndf, 20], ['ndf', $ndf, 28], ['nfc', $nfc, 40]]); break;
+                case 'sutProtein':
+                    $add($k, $lv($eb < 0.92 || $cpR < 0.9, $eb < 0.97 || $cpR < 0.97 || $nfc < 30), [['energy', round($eb * 100, 1), 97], ['protein', round($cpR * 100, 1), 97], ['nfcLow', $nfc, 30]]); break;
+                case 'ketozis':
+                    if ($st === 'kuru') $add($k, $lv($eb > 1.25, $eb > 1.15), [['energyHigh', round($eb * 100, 1), 115]]);
+                    elseif ($st === 'yakin') $add($k, $lv($eb < 0.95 || $dmiR < 0.9, $eb < 0.985 || $dmiR < 0.96), [['energy', round($eb * 100, 1), 100], ['dmi', round($dmiR * 100, 1), 97]]);
+                    else $add($k, $lv($eb < 0.9, $eb < 0.96 || $dmiR < 0.95), [['energy', round($eb * 100, 1), 96], ['dmi', round($dmiR * 100, 1), 95]]);
+                    break;
+                case 'sutHummasi':
+                    $add($k, $lv($ca > 0.8 || $ph > 0.5, $ca > ($st === 'yakin' ? 0.55 : 0.7) || $ph > 0.42), [['caHigh', $ca, $st === 'yakin' ? 0.55 : 0.7], ['pHigh', $ph, 0.42]]); break;
+                case 'yaglanma':
+                    $add($k, $lv($eb > 1.25, $eb > 1.12), [['energyHigh', round($eb * 100, 1), 112]]); break;
+                case 'gelisim':
+                    $ag = $perf['adgExpected'] ?? 0; $at = $perf['adgTarget'] ?? 0;
+                    $add($k, $lv($eb < 0.92 || $cpR < 0.9 || ($at > 0 && $ag < $at * 0.85), $eb < 0.97 || $cpR < 0.97 || ($at > 0 && $ag < $at * 0.95)),
+                        [['energy', round($eb * 100, 1), 97], ['protein', round($cpR * 100, 1), 97], ['adg', $ag, $at]]); break;
+                case 'sisme':
+                    $add($k, $lv($f < 8 && $nfc > 60, $f < 12 || $nfc > 57), [['forage', $f, 12], ['nfc', $nfc, 57]]); break;
+                case 'idrarTasi':
+                    $tc = (float)($t['caP'] ?? 1.5);
+                    $add($k, $lv($caP > 0 && $caP < $tc * 0.75 || $ph > 0.55, $caP > 0 && $caP < $tc || $ph > 0.45), [['caP', $caP, $tc], ['pHigh', $ph, 0.45]]); break;
+            }
+        }
+        $sum = array_sum(array_map(static fn($r) => $r['level'], $R));
+        $score = $R ? (int)round(100 - 100 * $sum / (2 * count($R))) : 100;
+        return ['goal' => (string)($t['goal'] ?? 'denge'), 'stage' => $st, 'score' => $score, 'risks' => $R, 'perf' => $perf,
+            'metrics' => ['nfc' => $nfc, 'fndf' => $fndf, 'dens' => $dens, 'caP' => $caP ?: null]];
     }
 
     private function rationItems(string $p, mixed $raw): array
@@ -453,7 +609,7 @@ final class LivestockFeed
     private function targets(object $b): array
     {
         $species = isset(Livestock::SPECIES[$b->species ?? '']) ? (string)$b->species : 'sigir';
-        $t = self::requirements((string)($b->stage ?? ''), $species, $b->params ?? new \stdClass());
+        $t = self::applyGoal(self::requirements((string)($b->stage ?? ''), $species, $b->params ?? new \stdClass()), (string)($b->goal ?? 'denge'));
         // Hekim / zooteknist hedefi elle değiştirdiyse o değer kullanılır.
         if (isset($b->targets) && is_object($b->targets)) foreach (['dmi' => [0.1, 40], 'nel' => [0.1, 80], 'cp' => [5, 30], 'ndfMin' => [5, 80], 'ndfMax' => [10, 90], 'ca' => [0.1, 3], 'p' => [0.05, 2], 'forageMin' => [0, 100]] as $k => [$lo, $hi]) {
             if (isset($b->targets->$k) && is_numeric($b->targets->$k)) $t[$k] = max($lo, min($hi, (float)$b->targets->$k));
@@ -484,6 +640,7 @@ final class LivestockFeed
         $f = $this->lv->farm($p, $a, $r['farm_id']);
         foreach (['params', 'targets', 'items', 'result'] as $k) $r[$k] = json_decode($r[$k], true) ?: [];
         $r['headNow'] = $this->headCount($p, $r['farm_id'], $r['grp'], $r['species']);
+        if (empty($r['result']['health']) && !empty($r['result']['got']) && $r['targets']) $r['result']['health'] = self::assess($r['result']['got'] + ['nfc' => 0, 'fndf' => 0], ['basis' => ($r['targets']['basis'] ?? []) + ['species' => $r['species']]] + $r['targets']);
         $r['farm'] = $f['name'];
         $r['mixing'] = self::mixing($r['result']['lines'] ?? [], max(1, (int)($r['head'] ?: $r['headNow'])));
         return ['ration' => $r, 'feeds' => $this->library($p, false), 'stages' => self::STAGES, 'note' => self::NOTE];
@@ -535,7 +692,7 @@ final class LivestockFeed
         $grp = Livestock::str($b, 'group', 80);
         $head = (int)($b->head ?? 0);
         if ($head < 0 || $head > 100000) throw new RuntimeException('Baş sayısı geçersiz.', 422);
-        $params = is_object($b->params ?? null) ? array_intersect_key((array)$b->params, array_flip(['bw', 'milk', 'fat', 'protein', 'adg', 'pregDays'])) : [];
+        $params = is_object($b->params ?? null) ? array_intersect_key((array)$b->params, array_flip(['bw', 'milk', 'fat', 'protein', 'adg', 'pregDays', 'targetBw'])) : [];
         $vals = [$farm['id'], $grp, $species, Livestock::str($b, 'name', 120, true, 'Rasyon adı'), $t['stage'], json_encode($params), json_encode($t), json_encode(array_map(static fn($it) => ['feed' => $it['feed']['id'], 'min' => $it['min'], 'max' => $it['max'], 'price' => $it['feed']['price']], $items)),
             json_encode($res, JSON_UNESCAPED_UNICODE), $head, $res['got']['cost'], !empty($b->deduct) ? 1 : 0];
         $now = Livestock::now();
