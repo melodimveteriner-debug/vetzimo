@@ -253,11 +253,62 @@ final class WebBuilder
         $this->query('UPDATE clinic_web_site SET domain_request_at=?,domain_note=? WHERE partner_id=?',[$now,$note,$row['partner_id']]);
         if ($again) {
             $name=(string)($this->query('SELECT name FROM partner_account WHERE id=?',[$row['partner_id']])->fetchColumn()?:$row['partner_id']);
-            (new AppHub($this->db,$this->config))->notifyCenter('system','Alan adı kurulum talebi',
-                mb_substr($name,0,80).' bayisi '.$row['custom_host'].' alan adının web sitesine bağlanmasını istiyor.',
-                '/yonetim/web-siteleri?alan=1','web-domain:'.$row['partner_id'].':'.$now,$now);
+            $host=(string)$row['custom_host'];
+            $dns=$this->dnsStatus($host);
+            $state=$dns['nsOk']?'Nameserver adresleri VetZimo sunucusunu gösteriyor.':($dns['aOk']?'A kaydı VetZimo sunucusunu gösteriyor.':'DNS henüz VetZimo sunucusunu göstermiyor (yayılma 24 saate kadar sürebilir).');
+            $link=rtrim((string)($this->config['origin']??''),'/').'/yonetim/web-siteleri?alan=1';
+            $mail="Bayi: ".mb_substr($name,0,80)."\nAlan adı: ".$host."\nDNS durumu: ".$state.($note!==''?"\nBayinin notu: ".$note:'').
+                "\n\nYapmanız gerekenler:\n1. cPanel'e girin › Alan Adları › Oluştur. Alan adı: ".$host." (\"Bu alan adını ... ile paylaş\" işaretli kalsın, belge kökü VetZimo ile ortak).\n".
+                "2. cPanel › SSL/TLS Durumu › AutoSSL Çalıştır. Sertifika birkaç dakika içinde gelir.\n".
+                "3. VetZimo yönetim › Bayi web siteleri › Özel alan adları sayfasında \"Sunucuda hazır, yayına al\" düğmesine basın.\n".
+                "4. Bayi kendi ekranından \"DNS kaydını doğrula\" düğmesine bastığında site alan adında yayına girer.\n\nTalepler: ".$link;
+            try {
+                (new CenterContact($this->db,(string)($this->config['encryptionKey']??'')))->alert('Alan adı kurulum talebi',
+                    mb_substr($name,0,80).' bayisi '.$host.' alan adının web sitesine bağlanmasını istiyor. '.$state,
+                    '/yonetim/web-siteleri?alan=1','web-domain:'.$row['partner_id'].':'.$now,$now,['dealer','support'],'system','',$mail);
+            } catch (\Throwable $e) { error_log('VetZimo domain request: '.get_class($e)); }
         }
         return $again;
+    }
+    /** Bayinin alan adı sağlayıcısında yazacağı nameserver adresleri (config: webBuilderNameservers). */
+    public function nameservers(): array
+    {
+        $list=$this->config['webBuilderNameservers']??['thor1.ixirhost.com','thor2.ixirhost.com'];
+        $list=array_values(array_filter(array_map(static fn($n)=>strtolower(rtrim(trim((string)$n),'.')),is_array($list)?$list:[]),
+            static fn($n)=>(bool)preg_match('/\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\z/D',$n)));
+        return array_slice($list,0,4);
+    }
+    /** Testlerde DNS sorgusunu değiştirmek için: fn(string $name,int $type): array (dns_get_record biçimi). */
+    public static ?\Closure $resolver=null;
+    /** @var array<string,array> */
+    private array $dnsCache=[];
+    private static function dns(string $name,int $type): array
+    {
+        if (self::$resolver) return (self::$resolver)($name,$type);
+        $r=@dns_get_record($name,$type);
+        return is_array($r)?$r:[];
+    }
+    /**
+     * Alan adının canlı DNS durumu: alan adının nameserver'ları (bölgeyi taşıyan en yakın üst ad), bunların merkezin
+     * nameserver'larıyla eşleşmesi, A kaydı ve sunucu adresiyle eşleşmesi.
+     */
+    public function dnsStatus(string $host): array
+    {
+        if ($host==='' || !preg_match('/\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\z/D',$host)) return ['ns'=>[],'nsOk'=>false,'ip'=>'','aOk'=>false];
+        if (isset($this->dnsCache[$host])) return $this->dnsCache[$host];
+        $ns=[];
+        $labels=explode('.',$host);
+        while (count($labels)>=2 && !$ns) {
+            foreach (self::dns(implode('.',$labels),DNS_NS) as $r) if (!empty($r['target'])) $ns[]=strtolower(rtrim((string)$r['target'],'.'));
+            array_shift($labels);
+        }
+        $ns=array_values(array_unique($ns));
+        sort($ns);
+        $ours=$this->nameservers();
+        $ip='';
+        foreach (self::dns($host,DNS_A) as $r) if (!empty($r['ip'])) { $ip=(string)$r['ip']; break; }
+        $server=$this->serverAddress();
+        return $this->dnsCache[$host]=['ns'=>array_slice($ns,0,6),'nsOk'=>$ns!==[] && $ours!==[] && !array_diff($ns,$ours),'ip'=>$ip,'aOk'=>$ip!=='' && $server!=='' && $ip===$server];
     }
     /** Bayinin alan adını yönlendireceği sunucu adresi (A kaydı). */
     public function serverAddress(): string
@@ -456,8 +507,12 @@ final class WebBuilder
     {
         $host=$row['custom_host']??'';
         if (!$host || !$this->hostReady($host)) throw new RuntimeException('Önce hosting üzerinde alan adı ve HTTPS sertifikası tanımlanmalıdır.',422);
-        $records=dns_get_record('_vetnet.'.$host,DNS_TXT);
-        if (!in_array('vetnet='.$row['domain_token'],array_column($records?:[],'txt'),true)) throw new RuntimeException('DNS doğrulama kaydı bulunamadı.',422);
+        // Sahiplik: TXT kaydı (A kaydı yöntemi) ya da alan adının nameserver'larının VetZimo sunucusuna verilmesi (önerilen yöntem;
+        // bu durumda DNS bölgesi merkezde olduğundan bayi TXT ekleyemez). Yayına alma yine merkezin onayına bağlıdır (host_live).
+        $txt=in_array('vetnet='.$row['domain_token'],array_column(self::dns('_vetnet.'.$host,DNS_TXT),'txt'),true);
+        if (!$txt && !$this->dnsStatus($host)['nsOk']) {
+            throw new RuntimeException('DNS doğrulanamadı. Nameserver adreslerini '.implode(' ve ',$this->nameservers()).' olarak değiştirdiyseniz yayılması 24 saate kadar sürebilir; biraz sonra yeniden deneyin.',422);
+        }
         $ip=gethostbyname($host);
         if (!function_exists('curl_init') || !filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4|FILTER_FLAG_GLOBAL_RANGE)) {
             throw new RuntimeException('Sertifika kontrolü için herkese açık IPv4 ve PHP cURL gerekir.',422);

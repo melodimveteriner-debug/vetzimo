@@ -115,7 +115,7 @@ final class CenterContact
      * Yöneticiye uyarı: merkez paneli (uygulama bildirimi, ilgili departmanlar) + SMS + WhatsApp + e-posta.
      * $departments: uyarıyı panelde görecek merkez departmanları (owner her zaman görür).
      */
-    public function alert(string $title, string $body, string $href, string $key, int $now, array $departments = ['dealer'], string $category = 'payments', ?string $phoneText = null): void
+    public function alert(string $title, string $body, string $href, string $key, int $now, array $departments = ['dealer'], string $category = 'payments', ?string $phoneText = null, ?string $mailText = null): void
     {
         try {
             $hub = new AppHub($this->db);
@@ -131,6 +131,6 @@ final class CenterContact
         // $phoneText: SMS/WhatsApp için kısa metin; '' verilirse yalnız panel + e-posta (telefona gitmez).
         if ($s['phone'] !== '' && $channels && $phoneText !== '') $this->send($s['phone'], $phoneText ?? 'VetZimo · '.$title."\n".$body, 'alert:'.$key, $now, $channels);
         $email = $s['email'] !== '' ? $s['email'] : (string)((new Notifications($this->db, $this->key))->settings()['admin'] ?? '');
-        if ($s['mail'] && $email !== '') $this->mail($email, 'VetZimo · '.$title, $body);
+        if ($s['mail'] && $email !== '') $this->mail($email, 'VetZimo · '.$title, $mailText ?? $body);
     }
 }

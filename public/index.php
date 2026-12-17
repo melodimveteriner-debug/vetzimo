@@ -416,6 +416,11 @@ try {
         echo VetNet\Cpanel\UiLocale::page($html,$config,$marketLang==='tr' ? null : $marketLang);
         exit;
     }
+    // Genel Bakış › Dikkat gerektirenler: alan adı talepleri ayrı sayfada (Web Sitesi Yönetimi › Özel alan adları).
+    if (!$externalWeb && $method === 'GET' && $path === '/yonetim' && ($_GET['tab'] ?? '') === 'web-siteleri') {
+        header('Location: /yonetim/web-siteleri?alan=1', true, 303);
+        exit;
+    }
     if (!$externalWeb && $method === 'GET' && in_array($path, ['/clinic', '/app','/hasta-sahibi','/yonetim'], true)) {
         if ($path === '/clinic') {
             $db = Database::connect($config['dsn'], $config['username'], $config['password']);

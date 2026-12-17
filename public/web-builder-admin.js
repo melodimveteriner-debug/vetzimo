@@ -136,3 +136,12 @@ document.addEventListener("click", event => {
     }
     body.dispatchEvent(new Event("input", {bubbles:true}));
 });
+// Kopyala düğmeleri (nameserver, alan adı, IP, TXT kaydı): panoya alır; izin yoksa metni seçili bırakır.
+document.addEventListener("click", event => {
+    const button = event.target.closest?.("[data-copy]");
+    if (!button) return;
+    const value = button.dataset.copy || "";
+    const done = () => { button.classList.add("copied"); setTimeout(() => button.classList.remove("copied"), 1600); };
+    const select = () => { const code = button.previousElementSibling; if (!code) return; const range = document.createRange(); range.selectNodeContents(code); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range); };
+    try { navigator.clipboard.writeText(value).then(done, select); } catch { select(); }
+});

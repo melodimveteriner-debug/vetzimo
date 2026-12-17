@@ -337,6 +337,8 @@ final class Center
         if ($n) $add($out, 'bank-pending', 'warn', 'Ödenmemiş havale siparişi (3+ gün)', 'Sipariş verilmiş ama ödeme bildirimi gelmemiş; bayiyle iletişime geçin.', $n, 'odeme-kanallari');
         $n = $one("SELECT COUNT(*) FROM clinic_lead WHERE stage='new'");
         if ($n) $add($out, 'leads', 'urgent', 'Yeni demo başvurusu', 'Değerlendirilmeyi bekleyen başvurular.', $n, 'basvurular');
+        $n = $one("SELECT COUNT(*) FROM clinic_web_site WHERE custom_host IS NOT NULL AND host_live=0 AND domain_request_at>0");
+        if ($n) $add($out, 'web-domain', 'urgent', 'Alan adı kurulum talebi', 'Bayi alan adını web sitesine bağlamak istiyor; cPanel adımları talepler sayfasında.', $n, 'web-siteleri');
         $n = $one("SELECT COUNT(*) FROM clinic_support WHERE status='Açık'");
         if ($n) $add($out, 'support', 'urgent', 'Açık destek talebi', 'Yanıt bekleyen bayi talepleri.', $n, 'destek');
         $n = $one("SELECT COUNT(DISTINCT s.partner_id) FROM clinic_subscription s JOIN partner_account p ON p.id=s.partner_id AND p.active=1

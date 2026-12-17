@@ -321,15 +321,31 @@ final class WebBuilderAdmin
     {
         return str_starts_with($this->editor,'/web-sitem/merkez/');
     }
-    /** Özel alan adı: dört adımlı durum, DNS bilgileri, bayi talebi ve merkez onayı. */
+    /** Kopyala düğmeli kod (nameserver, alan adı, IP): tek dokunuşla panoya alınır. */
+    public static function copyCode(string $value): string
+    {
+        return '<span class="copy-code"><code>'.self::e($value).'</code><button type="button" class="copy-button" data-copy="'.self::e($value).'" aria-label="Kopyala">Kopyala</button></span>';
+    }
+    /** DNS durumu rozeti (bayi ve merkez ekranlarında ortak). */
+    public static function dnsBadge(array $dns,array $nameservers): string
+    {
+        if ($dns['nsOk']) return '<span class="dns-state ok">Nameserver yönlendirmesi tamam</span>';
+        if ($dns['aOk']) return '<span class="dns-state ok">A kaydı VetZimo sunucusunu gösteriyor</span>';
+        if ($dns['ns']) return '<span class="dns-state warn">Nameserver henüz değişmedi</span> <small class="hint">Şu an: '.self::e(implode(', ',$dns['ns'])).'</small>';
+        return '<span class="dns-state warn">DNS bilgisi alınamadı</span>';
+    }
+    /** Özel alan adı: dört adımlı durum, nameserver ile kolay kurulum, A kaydı seçeneği, bayi talebi ve merkez onayı. */
     private function domainGuide(array $site,string $standard,string $example): string
     {
         $host=(string)($site['custom_host']??'');
         $ready=$host!=='' && $this->web->hostReady($host);
         $verified=$ready && !empty($site['domain_verified']);
         $ip=$this->web->serverAddress();
+        $ns=$this->web->nameservers();
         $center=$this->centerMode();
         $requested=(int)($site['domain_request_at']??0);
+        $dns=$host!=='' && !$verified?$this->web->dnsStatus($host):null;
+        $pointed=$dns && ($dns['nsOk']||$dns['aOk']);
         $step=static fn(bool $done,bool $active,string $title,string $text): string=>
             '<li class="domain-step'.($done?' done':($active?' active':'')).'"><span class="domain-step-state">'.($done?'Tamam':($active?'Sırada':'Bekliyor')).'</span>'.
             '<strong>'.$title.'</strong><p>'.$text.'</p></li>';
@@ -342,35 +358,67 @@ final class WebBuilderAdmin
         }
         $html.='<ol class="domain-steps four">'.
             $step($host!=='',$host==='','1. Alan adını kaydedin',$host!==''?'<code>'.self::e($host).'</code>':'Aşağıya kullanacağınız adresi yazın. Örneğin www.klinikadiniz.com.').
-            $step($ready,$host!=='' && !$ready,'2. Alan adını sunucuya yönlendirin',
+            $step($ready||(bool)$pointed,$host!=='' && !$ready && !$pointed,'2. Alan adını sunucuya yönlendirin',
+                $ns?'Alan adını aldığınız firmanın panelinde nameserver adreslerini değiştirin:'.' <code>'.self::e(implode(' · ',$ns)).'</code>':
                 'Alan adı sağlayıcınızın DNS panelinde @ ve www için A kaydı oluşturun.'.($ip!==''?' <code>A → '.self::e($ip).'</code>':' <em>Sunucu adresini merkez iletir.</em>')).
             $step($ready,$host!=='' && !$ready,'3. Sunucu ve SSL kurulumu (merkez)',
                 $ready?'Alan adı sunucuda tanımlı ve HTTPS sertifikası hazır.':
                 ($requested?'Kurulum talebiniz '.self::e(date('d.m.Y H:i',$requested)).' tarihinde merkeze iletildi.':'Merkez alan adınızı sunucuya ekler ve ücretsiz SSL sertifikasını etkinleştirir.')).
             $step($verified,$ready && !$verified,'4. Sahipliği doğrulayın',
-                $verified?'DNS doğrulandı, site bu adreste yayında.':'TXT kaydını ekleyip aşağıdan doğrulayın.').
+                $verified?'DNS doğrulandı, site bu adreste yayında.':'Aşağıdaki “DNS kaydını doğrula” düğmesine basın.').
             '</ol>';
+        if (!$verified && $ns) {
+            $html.='<div class="domain-howto"><h3>Kolay kurulum: nameserver yöntemi (önerilen)</h3>'.
+                '<ol class="domain-howto-steps">'.
+                '<li>Alan adını satın aldığınız firmanın sitesine (ör. alan adı firmanızın müşteri paneli) giriş yapın.</li>'.
+                '<li>Alan adınızın yönetim sayfasında “Nameserver” veya “DNS sunucuları” bölümünü açın.</li>'.
+                '<li>Oradaki eski adresleri silin ve yalnız şu adresleri yazın:<span class="ns-list">'.implode('',array_map(static fn($n)=>self::copyCode($n),$ns)).'</span></li>'.
+                '<li>Kaydedin. Değişikliğin internete yayılması genellikle 1-2 saat, en fazla 24 saat sürer.</li>'.
+                '<li>Bu sayfada alan adınızı kaydedip “DNS ayarlarını yaptım, kurulumu başlatın” düğmesine basın. Gerisini merkez yapar: alan adınız sunucuya eklenir ve ücretsiz SSL (https) kurulur.</li>'.
+                '<li>Merkez hazırladığında bu sayfada 3. adım “Tamam” olur; “DNS kaydını doğrula” düğmesine basın, siteniz alan adınızda açılır.</li></ol>'.
+                '<p class="hint">Not: Nameserver değiştiğinde alan adınızdaki eski e-posta ve diğer DNS kayıtları da merkeze taşınır. Alan adınızla kullandığınız bir e-posta hizmeti varsa merkeze not olarak yazın ya da aşağıdaki A kaydı yöntemini kullanın.</p>'.
+                '<details class="domain-alt"><summary>Diğer yöntem: A kaydı (DNS’i kendi firmanızda tutmak isterseniz)</summary>'.
+                '<p>Alan adı firmanızın DNS panelinde şu kayıtları ekleyin; nameserver adreslerini değiştirmeyin.</p>'.
+                ($host!==''?'<dl class="dns-record">'.($ip!==''?'<div><dt>A kaydı</dt><dd><code>@</code> ve <code>www</code> → '.self::copyCode($ip).'</dd></div>':'').
+                    '<div><dt>Tür</dt><dd>TXT</dd></div><div><dt>Ad</dt><dd>'.self::copyCode('_vetnet.'.$host).'</dd></div>'.
+                    '<div><dt>Değer</dt><dd>'.self::copyCode('vetnet='.(string)$site['domain_token']).'</dd></div></dl>':'<p class="hint">Kayıt bilgileri alan adınızı kaydettikten sonra burada görünür.</p>').
+                '</details></div>';
+        }
         $html.=$this->form('yayin',$site,self::fields(['host'=>'Özel alan adı'],['host'=>$host]),'<button>Alan adını kaydet</button>','domain');
         if ($host!=='') {
-            $html.='<dl class="dns-record"><div><dt>Tür</dt><dd>TXT</dd></div><div><dt>Ad</dt><dd><code>_vetnet.'.self::e($host).'</code></dd></div>'.
-                '<div><dt>Değer</dt><dd><code>vetnet='.self::e($site['domain_token']).'</code></dd></div>'.
-                ($ip!==''?'<div><dt>A kaydı</dt><dd><code>@</code> ve <code>www</code> → <code>'.self::e($ip).'</code></dd></div>':'').'</dl>';
+            if ($dns) $html.='<p class="domain-dns-now"><strong>Şu anki DNS durumu</strong> '.self::dnsBadge($dns,$ns).'</p>';
+            if (!$ns) {
+                $html.='<dl class="dns-record"><div><dt>Tür</dt><dd>TXT</dd></div><div><dt>Ad</dt><dd><code>_vetnet.'.self::e($host).'</code></dd></div>'.
+                    '<div><dt>Değer</dt><dd><code>vetnet='.self::e($site['domain_token']).'</code></dd></div>'.
+                    ($ip!==''?'<div><dt>A kaydı</dt><dd><code>@</code> ve <code>www</code> → <code>'.self::e($ip).'</code></dd></div>':'').'</dl>';
+            }
             if ($ready && !$verified) $html.=$this->form('yayin',$site,'','<button class="secondary">DNS kaydını doğrula</button>','verify');
             if (!$ready && !$center) {
-                $html.=$this->form('yayin',$site,'<label class="wide">Merkeze not (isteğe bağlı)<textarea name="domain_note" rows="2" maxlength="240" placeholder="Örnek: DNS kayıtlarını ekledim, alan adı sağlayıcım …">'.
+                $html.=$this->form('yayin',$site,'<label class="wide">Merkeze not (isteğe bağlı)<textarea name="domain_note" rows="2" maxlength="240" placeholder="Örnek: Nameserver adreslerini değiştirdim, alan adım … firmasında">'.
                     self::e($site['domain_note']??'').'</textarea></label>',
-                    '<button>'.($requested?'Kurulum talebini yenile':'Merkezden kurulum iste').'</button>','domain_request');
+                    '<button>'.($requested?'Kurulum talebini yeniden gönder':'DNS ayarlarını yaptım, kurulumu başlatın').'</button>','domain_request');
+                if ($requested) $html.='<p class="hint">Talebiniz merkezin yönetim paneline bildirim ve e-posta olarak iletildi. Kurulum tamamlanınca bu sayfada 3. adım “Tamam” olur.</p>';
             }
             if ($center) {
                 $html.='<div class="domain-center"><h3>Merkez işlemleri</h3>'.
                     ($requested&&!$ready?'<p class="hint">Bayi '.self::e(date('d.m.Y H:i',$requested)).' tarihinde kurulum istedi.</p>'.(($site['domain_note']??'')!==''?'<p class="hint">Not: '.self::e($site['domain_note']).'</p>':''):'').
-                    '<ol class="hint"><li>cPanel › Alan Adları › Yeni alan adı oluşturun (belge kökü VetZimo ile ortak): <code>'.self::e($host).'</code></li>'.
-                    '<li>cPanel › SSL/TLS Durumu › AutoSSL çalıştır (DNS bayide yönlendirilmiş olmalı).</li><li>Aşağıdan yayına alın, ardından DNS doğrulamasını yapın.</li></ol>'.
+                    self::centerSteps($host).
                     $this->form('yayin',$site,'',!empty($site['host_live'])?'<button class="secondary">Alan adı yayınını durdur</button>':'<button>Sunucuda hazır, yayına al</button>',
                         !empty($site['host_live'])?'domain_off':'domain_live').'</div>';
             }
         }
         return $html.'<p class="hint">Hem www hem de www içermeyen adresi kullanacaksanız, birini bu ekranda kaydedin. Diğerini hosting panelinden kaydettiğiniz adrese yönlendirin. Alan adını kaldırmak için alanı boşaltıp kaydedin; site VetZimo adresinde yayına devam eder.</p></section>';
+    }
+    /** Merkez yöneticisinin cPanel'de yapacakları (bayi ekranı merkez modu ve Özel alan adları listesi ortak). */
+    public static function centerSteps(string $host): string
+    {
+        return '<ol class="domain-center-steps">'.
+            '<li>cPanel’e girin › Alan Adları › Alan Adları › Oluştur (Create A New Domain).</li>'.
+            '<li>Alan adı kutusuna yazın: '.self::copyCode($host).' <span>“Bu alan adının belge kökünü paylaş” seçeneği işaretli kalsın (belge kökü VetZimo ile ortak). Gönder’e basın.</span></li>'.
+            '<li>SSL: cPanel › Güvenlik › SSL/TLS Durumu › AutoSSL Çalıştır. Birkaç dakika sonra alan adının yanında yeşil kilit görünür.</li>'.
+            '<li>Bu ekranda “Sunucuda hazır, yayına al” düğmesine basın.</li>'.
+            '<li>Bayi kendi ekranında “DNS kaydını doğrula” dediğinde site alan adında açılır ve eski VetZimo adresi yeni adrese yönlenir.</li></ol>'.
+            '<p class="hint">AutoSSL hata verirse alan adının DNS’i henüz sunucuya ulaşmamıştır; DNS durumu “tamam” olunca yeniden çalıştırın.</p>';
     }
     private function form(string $tab,?array $site,string $fields,string $actions='',string $action='save',bool $uploads=false): string
     {
@@ -427,9 +475,9 @@ final class WebBuilderAdmin
     {
         $palette=preg_match('/\A[a-z]{3,12}\z/',self::$palette)?self::$palette:'';
         return '<!doctype html><html lang="tr"'.($palette!==''?' data-theme="'.$palette.'" class="builder-surface"':'').'><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'.
-            '<meta name="robots" content="noindex,nofollow"><title>'.self::e($title).' · VetZimo</title><link rel="stylesheet" href="/web-builder-admin.css?v=42">'.
+            '<meta name="robots" content="noindex,nofollow"><title>'.self::e($title).' · VetZimo</title><link rel="stylesheet" href="/web-builder-admin.css?v=43">'.
             ($palette!==''?'<link rel="stylesheet" href="/themes.css?v=20261126-r10"><link rel="stylesheet" href="/surface-themes.css?v=20261126-r5">':'').
-            '<script src="/web-builder-admin.js?v=40" defer></script></head>'.
+            '<script src="/web-builder-admin.js?v=41" defer></script></head>'.
             '<body class="'.self::e(trim($class.(self::embedded()?' builder-embedded':''))).'">'.$contents.'</body></html>';
     }
     public function render(array $actor,?array $site,string $tab,array $get,?string $error=null,array $submitted=[]): string

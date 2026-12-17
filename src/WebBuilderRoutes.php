@@ -154,20 +154,30 @@ final class WebBuilderRoutes
                 ($domains?'<input type="hidden" name="alan" value="1">':'').'<button>Ara</button>'.($search!==''?'<a class="button secondary" href="/yonetim/web-siteleri'.($domains?'?alan=1':'').'">Temizle</a>':'').'</form>'.
                 '<nav class="domain-filter" aria-label="Site filtresi"><a class="button'.($domains?' secondary':'').'" href="/yonetim/web-siteleri">Tüm siteler</a>'.
                 '<a class="button'.($domains?'':' secondary').'" href="/yonetim/web-siteleri?alan=1">Özel alan adları'.($pending?' <span class="domain-badge">'.$pending.' talep</span>':'').'</a></nav>'.
+                ($domains?'<section class="domain-queue" aria-labelledby="domain-queue-title"><h2 id="domain-queue-title">'.($pending?'Bekleyen alan adı talebi: '.$pending:'Bekleyen alan adı talebi yok').'</h2>'.
+                    '<p class="hint">Bayi “DNS ayarlarını yaptım, kurulumu başlatın” dediğinde talep burada numaralı olarak en üstte görünür; ayrıca yönetim paneline bildirim ve e-posta gelir. Bayiler nameserver olarak şunları yazar: '.
+                    implode(' ',array_map(static fn($n)=>WebBuilderAdmin::copyCode($n),$web->nameservers())).'</p>'.
+                    '<details class="domain-row-steps" open><summary>Ne yapmalıyım? (her talep için)</summary>'.WebBuilderAdmin::centerSteps('alanadi.com').'</details></section>':'').
                 ($rows?'<ul class="managed-sites">':'<p class="list-empty">'.($search!==''?'Aramanıza uyan site bulunamadı.':'Henüz site oluşturulmamış.').'</p>');
+            $no=0;
             foreach ($rows as $row) {
                 $partner=$e($row['partner_id']);
                 $target='<input type="hidden" name="partner" value="'.$partner.'"><input type="hidden" name="revision" value="'.(int)$row['revision'].'">';
                 $paused=$row['moderation']==='paused';
                 $status=$paused?'Merkez tarafından kapalı':($row['published']?'Yayında':'Taslak');
-                $html.='<li class="managed-site"><div><h3>'.$e($row['site_name']?:$row['name']).'</h3>'.
+                $waiting=$row['custom_host'] && !$row['host_live'] && $row['domain_request_at'];
+                $number=$waiting&&$domains?'<span class="domain-no" aria-label="Talep '.(++$no).'">'.$no.'</span>':'';
+                $dnsLine=$domains&&$row['custom_host']&&!($row['host_live']&&$row['domain_verified'])?
+                    '<p class="domain-dns-now"><strong>DNS</strong> '.WebBuilderAdmin::dnsBadge($web->dnsStatus((string)$row['custom_host']),$web->nameservers()).' '.WebBuilderAdmin::copyCode((string)$row['custom_host']).'</p>'.
+                    ($waiting?'<details class="domain-row-steps"><summary>Bu talep için adımlar</summary>'.WebBuilderAdmin::centerSteps((string)$row['custom_host']).'</details>':''):'';
+                $html.='<li class="managed-site"><div><h3>'.$number.$e($row['site_name']?:$row['name']).'</h3>'.
                     '<p>'.$e($row['name']).' · '.$e($row['code']).'</p>'.
                     '<p class="hint">'.$e(WebBuilder::THEMES[$row['theme']][0]??$row['theme']).' · '.$e($web->base($row)).'</p>'.
                     ($row['custom_host']?'<p class="domain-line"><code>'.$e($row['custom_host']).'</code> '.
                         ($row['host_live']&&$row['domain_verified']?'<span class="publish-state live">Alan adında yayında</span>':
                         ($row['host_live']?'<span class="publish-state">Sunucu hazır, bayinin DNS doğrulaması bekleniyor</span>':
                         ($row['domain_request_at']?'<span class="publish-state warn">Bayi kurulum istedi · '.$e(date('d.m.Y H:i',(int)$row['domain_request_at'])).'</span>':'<span class="publish-state">Sunucu kurulumu bekliyor</span>'))).
-                        ($row['domain_note']!==''&&!$row['host_live']?' <small class="hint">Not: '.$e($row['domain_note']).'</small>':'').'</p>':'').'</div>'.
+                        ($row['domain_note']!==''&&!$row['host_live']?' <small class="hint">Not: '.$e($row['domain_note']).'</small>':'').'</p>'.$dnsLine:'').'</div>'.
                     '<div class="controls"><span class="publish-state'.(!$paused&&$row['published']?' live':'').'">'.$status.'</span>'.
                     '<a class="button" href="/web-sitem/merkez/'.$partner.'">Siteyi düzenle</a>'.
                     ($row['custom_host']?'<form method="post"><input type="hidden" name="partner" value="'.$partner.'"><input type="hidden" name="host" value="'.$e($row['custom_host']).'">'.

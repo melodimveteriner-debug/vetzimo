@@ -3,7 +3,7 @@ declare(strict_types=1);
 // Bayi web sitesi özel alan adı: merkezin "sunucuda hazır" onayı (config listesine gerek yok), bayinin kurulum talebi ve merkez bildirimi,
 // doğrulanmış + yayındaki alan adında eski /web/kisa-ad adresinden kalıcı yönlendirme, alan adı değişince onayın düşmesi, bayiler arası çakışma yok,
 // eşzamanlı talep ve onaylar.
-use VetNet\Cpanel\{Database,Installer,DealerLogin,SessionRepository,IdentityApi,WebBuilder};
+use VetNet\Cpanel\{Database,Installer,DealerLogin,SessionRepository,IdentityApi,WebBuilder,WebBuilderAdmin,Center};
 require __DIR__.'/bootstrap.php';
 function ok(bool $v,string $m): void { if(!$v) throw new RuntimeException($m); }
 function fails(callable $f,string $m,int $code=0): void { try { $f(); } catch (RuntimeException $e) { if($code && $e->getCode()!==$code) throw new RuntimeException($m.' (kod '.$e->getCode().')'); return; } throw new RuntimeException($m); }
@@ -14,6 +14,10 @@ $l=$login->signIn('05551000311','Alan-test-secret-42','192.0.2.60',$now);
 $actor=$identity->actor([SessionRepository::SESSION_COOKIE=>$l['token'],SessionRepository::DEVICE_COOKIE=>$l['device']],$now); $partner=$actor['partner_id'];
 $config=['origin'=>'https://example.test','webBuilderServerIp'=>'203.0.113.7'];
 $web=new WebBuilder($db,$config);
+// Sahte DNS (ağ yok): ad => [tür => kayıtlar]
+$GLOBALS['fakeDns']=[];
+WebBuilder::$resolver=static fn(string $name,int $type): array=>$GLOBALS['fakeDns'][$name][$type]??[];
+$nsRec=static fn(string ...$n): array=>array_map(static fn($t)=>['host'=>'x','type'=>'NS','target'=>$t],$n);
 $web->create($actor,'patiklinik',['name'=>'Pati Klinik']);
 $site=fn()=>$web->site($partner);
 // ikinci bayi (çakışma kontrolü)
@@ -31,7 +35,25 @@ $web->domain($site(),$host);
 ok($site()['custom_host']===$host && !$web->hostReady($host) && !WebBuilder::liveHost($db,$host),'Kaydedilen alan adı onaysız yayına alındı');
 ok($web->canonicalBase($site())===null,'Onaysız alan adına yönlendirme var');
 fails(fn()=>$web->domain($web->site($partner.'-b'),$host),'İki bayi aynı alan adını aldı',409);
+// nameserver yönlendirmesi ve DNS durumu
+ok($web->nameservers()===['thor1.ixirhost.com','thor2.ixirhost.com'],'Varsayılan nameserver adresleri yanlış');
+ok((new WebBuilder($db,$config+['webBuilderNameservers'=>['NS1.Ornek.com.','kötü ad']]))->nameservers()===['ns1.ornek.com'],'Nameserver ayarı süzülmedi');
+$GLOBALS['fakeDns']['patiklinik-test.com'][DNS_NS]=$nsRec('ns1.baskafirma.net','ns2.baskafirma.net');
+$d=(new WebBuilder($db,$config))->dnsStatus($host);
+ok(!$d['nsOk'] && $d['ns']===['ns1.baskafirma.net','ns2.baskafirma.net'] && !$d['aOk'],'Başka firmadaki nameserver tamam sayıldı');
+ok(str_contains(WebBuilderAdmin::dnsBadge($d,$web->nameservers()),'henüz değişmedi'),'DNS rozeti yanlış');
+$GLOBALS['fakeDns']['patiklinik-test.com'][DNS_NS]=$nsRec('THOR2.ixirhost.com.','thor1.ixirhost.com');
+$d=(new WebBuilder($db,$config))->dnsStatus($host);
+ok($d['nsOk'] && str_contains(WebBuilderAdmin::dnsBadge($d,[]),'tamam'),'thor1/thor2 nameserver tanınmadı');
+$GLOBALS['fakeDns']['patiklinik-test.com'][DNS_NS]=$nsRec('thor1.ixirhost.com','ns9.saldirgan.net');
+ok(!(new WebBuilder($db,$config))->dnsStatus($host)['nsOk'],'Karışık nameserver tamam sayıldı');
+$GLOBALS['fakeDns'][$host][DNS_A]=[['ip'=>'203.0.113.7']];
+ok((new WebBuilder($db,$config))->dnsStatus($host)['aOk'],'A kaydı eşleşmesi tanınmadı');
+ok(str_contains(WebBuilderAdmin::centerSteps($host),'AutoSSL') && str_contains(WebBuilderAdmin::copyCode('a"b'),'data-copy="a&quot;b"'),'Merkez adımları/kopyala düğmesi eksik');
 ok($web->requestDomain($site(),'DNS kayıtlarını ekledim',$now)===true,'İlk talep bildirilmedi');
+$att=array_column((new Center($db,$config))->attention($config),null,'key');
+ok(($att['web-domain']['count']??0)===1 && $att['web-domain']['tab']==='web-siteleri','Genel Bakış uyarısında alan adı talebi yok');
+ok($db->query("SELECT href FROM app_notification WHERE title='Alan adı kurulum talebi'")->fetchColumn()==='/yonetim/web-siteleri?alan=1','Bildirim bağlantısı yanlış');
 $n=(int)$db->query("SELECT COUNT(*) FROM app_notification WHERE title='Alan adı kurulum talebi'")->fetchColumn();
 $centers=(int)$db->query("SELECT COUNT(*) FROM identity_account a JOIN identity_center c ON c.account_id=a.id WHERE a.kind='center' AND a.blocked=0")->fetchColumn();
 ok($centers===1 && $n===1,"Merkeze talep bildirimi gitmedi ($n/$centers)");
@@ -44,7 +66,15 @@ ok($web->hostReady($host) && WebBuilder::liveHost($db,$host),'Merkez onayı alan
 ok((int)$site()['domain_request_at']===0 && (int)$site()['domain_live_at']===$now+100,'Onay sonrası talep kapanmadı');
 fails(fn()=>$web->requestDomain($site(),'',$now+200),'Hazır alan adı için talep kabul edildi',409);
 ok($web->canonicalBase($site())===null,'DNS doğrulanmadan yönlendirme başladı');
-$db->prepare('UPDATE clinic_web_site SET domain_verified=1 WHERE partner_id=?')->execute([$partner]); // DNS doğrulaması (ağ olmadan)
+// doğrulama: TXT yok + nameserver başka yerde → anlaşılır hata; nameserver bizde → DNS adımı geçer (sertifika adımına ulaşır)
+$GLOBALS['fakeDns']['patiklinik-test.com'][DNS_NS]=$nsRec('ns1.baskafirma.net');
+try { (new WebBuilder($db,$config))->verifyDomain($site()); ok(false,'DNS yokken doğrulandı'); } catch (RuntimeException $e) { ok(str_contains($e->getMessage(),'thor1.ixirhost.com'),'DNS hata mesajı yanlış: '.$e->getMessage()); }
+$GLOBALS['fakeDns']['patiklinik-test.com'][DNS_NS]=$nsRec('thor1.ixirhost.com','thor2.ixirhost.com');
+try { (new WebBuilder($db,$config))->verifyDomain($site()); } catch (RuntimeException $e) { ok(!str_contains($e->getMessage(),'DNS'),'Nameserver yönlendirmesi doğrulamayı geçmedi: '.$e->getMessage()); }
+$GLOBALS['fakeDns']['patiklinik-test.com'][DNS_NS]=[];
+$GLOBALS['fakeDns']['_vetnet.'.$host][DNS_TXT]=[['txt'=>'vetnet='.$site()['domain_token']]];
+try { (new WebBuilder($db,$config))->verifyDomain($site()); } catch (RuntimeException $e) { ok(!str_contains($e->getMessage(),'DNS'),'TXT kaydı doğrulamayı geçmedi: '.$e->getMessage()); }
+$db->prepare('UPDATE clinic_web_site SET domain_verified=1 WHERE partner_id=?')->execute([$partner]); // HTTPS sertifikası (ağ olmadan)
 $fresh=new WebBuilder($db,$config);
 ok($fresh->canonicalBase($site())==='https://'.$host && $fresh->base($site())==='https://'.$host,'Doğrulanmış alan adına kalıcı adres verilmedi');
 ok(!WebBuilder::liveHost($db,'www.ikinciklinik.com') && $fresh->canonicalBase($fresh->site($partner.'-b'))===null,'Diğer bayi etkilendi');

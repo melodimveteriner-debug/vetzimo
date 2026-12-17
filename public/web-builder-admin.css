@@ -167,3 +167,23 @@ h1,h2,h3{line-height:1.16}h1{font-size:clamp(1.65rem,4vw,2.4rem);margin:0 0 20px
 .managed-site:has(.domain-line){grid-template-columns:minmax(0,1fr)}
 .managed-site:has(.domain-line)>.controls{justify-content:flex-start}
 .domain-line code{overflow-wrap:anywhere}
+.domain-howto{margin:14px 0;padding:14px 16px;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;background:var(--paper)}
+.domain-howto h3{margin:0 0 8px}
+.domain-howto-steps,.domain-center-steps{margin:0 0 10px;padding-left:22px;display:grid;gap:8px}
+.domain-howto-steps li,.domain-center-steps li{padding-left:4px;overflow-wrap:anywhere}
+.ns-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.copy-code{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:3px 4px 3px 10px;border:1px solid var(--line);border-radius:8px;background:var(--canvas)}
+.copy-code code{font-weight:700;overflow-wrap:anywhere;min-width:0}
+.copy-button{flex:none;white-space:nowrap;min-height:30px;padding:3px 10px;font-size:.8rem;background:#fff;color:var(--accent)}
+.copy-button.copied{background:#1c8a5a;border-color:#1c8a5a;color:#fff}
+.domain-alt{margin-top:10px}.domain-alt summary{cursor:pointer;color:var(--accent);font-weight:700}
+.domain-alt p{margin:8px 0}
+.domain-dns-now{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
+.dns-state{display:inline-block;padding:2px 10px;border-radius:999px;font-size:.8rem;font-weight:750}
+.dns-state.ok{background:#e6f5ec;color:#1c664b}.dns-state.warn{background:#fdf1d8;color:#7a5200}
+.domain-queue{margin:14px 0;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+.domain-queue h2{margin:0 0 6px;font-size:1.15rem}
+.domain-queue>p{margin:0 0 10px}
+.domain-no{display:inline-grid;place-items:center;min-width:28px;height:28px;margin-right:8px;border-radius:999px;background:#c58a12;color:#fff;font-weight:800;font-size:.9rem;vertical-align:middle}
+.domain-row-steps{margin-top:8px}.domain-row-steps summary{cursor:pointer;color:var(--accent);font-weight:700}
+@media(max-width:480px){.copy-code{display:flex;width:100%;justify-content:space-between}.copy-code code{font-size:.86rem}.ns-list{flex-direction:column}.domain-howto-steps{padding-left:18px}}
