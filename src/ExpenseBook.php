@@ -24,7 +24,7 @@ final class ExpenseBook
         'Personel' => ['Maaş', 'SGK primi', 'Muhtasar ve stopaj', 'Prim / ikramiye', 'Yemek', 'Servis / ulaşım', 'Eğitim ve kongre', 'İş kıyafeti'],
         'Araç' => ['Yakıt (araç)', 'Araç bakım / onarım', 'Lastik', 'Otopark / köprü / otoyol', 'MTV ve muayene', 'Araç sigortası (kasko / trafik)'],
         'Resmi ve mali' => ['Muhasebe / mali müşavir', 'Vergi (KDV, geçici vergi)', 'Belediye / ruhsat harçları', 'Meslek odası aidatı', 'Noter ve harçlar', 'Banka ve POS komisyonu'],
-        'Klinik işletme' => ['Tıbbi sarf malzeme', 'Laboratuvar dış hizmet', 'Tıbbi atık bertarafı', 'Temizlik', 'Cihaz bakım ve kalibrasyon', 'Kırtasiye ve baskı', 'Mutfak / çay-kahve'],
+        'Klinik işletme' => ['Tıbbi sarf malzeme', 'Laboratuvar dış hizmet', 'Tıbbi atık bertarafı', 'Temizlik', 'Cihaz bakım ve kalibrasyon', 'Kırtasiye ve baskı', 'Mutfak / çay-kahve', 'Tedarikçi faturası ödemesi'],
         'Pazarlama' => ['Reklam (internet / sosyal medya)', 'Basılı reklam / tabela', 'Web sitesi ve alan adı', 'Sponsorluk / etkinlik'],
         'Bina ve demirbaş' => ['Tadilat / onarım', 'Demirbaş alımı', 'Güvenlik / alarm'],
         'Diğer' => ['Diğer gider'],

@@ -2037,3 +2037,24 @@ td [class*=badge],td [class*=status],td [class*=pill],td [class*=chip]{white-spa
 select.vz-locked{pointer-events:none;background-color:var(--brand-tint,#f3f0ff);color:var(--ink);opacity:1;background-image:none}
 .vz-lock-note{display:block;margin-top:4px;font-size:.78rem;color:var(--muted)}
 .vz-lock-note::before{content:"🔒 "}
+
+/* Satış formu: ödeme planı (vade takibi) */
+.vz-dueplan{border:1px solid var(--line,rgba(120,130,150,.28));border-radius:14px;padding:0;background:var(--panel-soft,rgba(120,130,150,.06));overflow:hidden}
+.vz-dueplan>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:.55rem;padding:.75rem .95rem;font-weight:650}
+.vz-dueplan>summary::-webkit-details-marker{display:none}
+.vz-dueplan>summary::after{content:"";margin-left:auto;width:.5rem;height:.5rem;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);opacity:.55;transition:transform .2s}
+.vz-dueplan[open]>summary::after{transform:rotate(-135deg)}
+.vz-dueplan>summary small{font-weight:400;opacity:.72;font-size:.82rem;flex:1 1 220px;min-width:0}
+.vz-dueplan>summary{flex-wrap:wrap}
+.vz-dueplan>:not(summary){margin-left:.95rem;margin-right:.95rem}
+.vz-dueplan>.vz-dp-grid{margin-bottom:.9rem}
+.vz-dueplan .vz-dp-on{display:flex;align-items:center;gap:.55rem;font-weight:600;margin-top:.1rem;margin-bottom:.8rem;cursor:pointer}
+.vz-dueplan .vz-dp-on input{width:1.1rem;height:1.1rem;accent-color:var(--accent,#2f7d6d)}
+.vz-dueplan .vz-dp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem .75rem}
+.vz-dueplan .vz-dp-grid[hidden],.vz-dueplan .vz-dp-bank[hidden]{display:none}
+.vz-dueplan.is-on{border-color:var(--accent,#2f7d6d)}
+.vz-dueplan .vz-dp-hint{grid-column:1/-1}
+.vz-dueplan .vz-dp-grid label{display:flex;flex-direction:column;gap:.25rem;font-size:.86rem;min-width:0}
+.vz-dueplan .vz-dp-grid input,.vz-dueplan .vz-dp-grid select{width:100%;min-width:0}
+.vz-dueplan .vz-dp-hint{margin:.2rem 0 0;font-size:.84rem;opacity:.8;line-height:1.45}
+@media (max-width:560px){.vz-dueplan .vz-dp-grid{grid-template-columns:1fr 1fr}}

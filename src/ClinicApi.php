@@ -227,6 +227,8 @@ final class ClinicApi
                     foreach (['animal', 'farm'] as $lvField) if (isset($row->$lvField) && (!is_string($row->$lvField) || !preg_match('/\A(?:[a-f0-9]{24})?\z/D', $row->$lvField))) throw new RuntimeException('Büyükbaş hayvan seçimi geçersiz.', 422);
                     if (isset($row->animalLabel) && (!is_string($row->animalLabel) || mb_strlen($row->animalLabel) > 240)) throw new RuntimeException('Büyükbaş hayvan etiketi çok uzun.', 422);
                 }
+                // Tahsilat saati (SS:DD); boş bırakılabilir — eski kayıtlarda saat, kaydın oluşturulduğu andan gösterilir.
+                if ($key === 'collections' && ($previous[$id] ?? null) != $row && isset($row->time) && (!is_string($row->time) || !preg_match('/\A(?:(?:[01]\d|2[0-3]):[0-5]\d)?\z/D', $row->time))) throw new RuntimeException('Tahsilat saati geçersiz (SS:DD).', 422);
                 if($key==='vaccineCatalog') {
                     foreach(['offsetDays','renewEvery'] as $field) if(isset($row->$field) && !preg_match('/\A[0-9]{1,4}\z/',$row->$field)) throw new RuntimeException('Yenileme aralığı sıfır veya pozitif tamsayı olmalıdır.',422);
                 }

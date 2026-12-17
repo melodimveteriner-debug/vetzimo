@@ -199,6 +199,18 @@ export function mountLivestock(root, ctx) {
   const wdText = w => w.until ? `${T("bitiş")} ${fmtDT(w.until)}` : T("süre bilinmiyor – doğrulama bekliyor");
   const empty = t => `<p class="lv-muted lv-pad">${T(t)}</p>`;
   const card = (title, inner, tools = "") => `<section class="lv-card"><header><h2>${T(title)}</h2>${tools}</header>${inner}</section>`;
+  // Satışlar ve sonradan tahsilat: kayıtlar klinik satış listesinden gelir; düğmeler uygulamanın satış/tahsilat formlarını açar.
+  const salesCard = q => {
+    const L = ctx.sales ? ctx.sales(q) || [] : [];
+    if (!L.length) return "";
+    const due = L.reduce((t, x) => t + (x.open > 0 ? x.open : 0), 0), openN = L.filter(x => x.open > 0).length;
+    return `<section class="lv-card lv-sales" data-ui-preserve><header><h2>${T("Satışlar ve tahsilat")}</h2>${openN ? chip(`${openN} ${T("açık satış")} · ${esc(ctx.money ? ctx.money(due) : (due / 100).toFixed(2))}`, "warn") : chip(T("Tümü tahsil edildi"), "ok")}</header>
+      <style>.lv-sales .vz-sr{display:flex;flex-wrap:wrap;gap:.35rem .9rem;align-items:center;justify-content:space-between;padding:.65rem 0;border-top:1px solid color-mix(in srgb,currentColor 12%,transparent)}.lv-sales .vz-sr:first-of-type{border-top:0}.lv-sales .vz-sr-main{flex:1 1 15rem;min-width:0}.lv-sales .vz-sr-main small{display:block;opacity:.75;overflow-wrap:anywhere}.lv-sales .vz-sr-sum{display:flex;flex-wrap:wrap;gap:.25rem .8rem;align-items:center;font-variant-numeric:tabular-nums}.lv-sales .vz-sr-acts{display:flex;gap:.4rem;flex-wrap:wrap}</style>
+      <div class="vz-srs">${L.map(x => `<div class="vz-sr">
+        <div class="vz-sr-main"><b>${esc(x.date)}</b> · ${esc(x.detail || "—")}${x.label ? `<small>🐄 ${esc(x.label)}</small>` : ""}${x.client ? `<small>${esc(x.client)}</small>` : ""}</div>
+        <div class="vz-sr-sum"><span>${T("Tutar")}: <b>${esc(x.total)}</b></span><span>${T("Tahsil edilen")}: <b>${esc(x.paid)}</b></span>${x.open > 0 ? chip(`${T("Kalan")} ${esc(x.openText)}`, "warn") : chip(T("Ödendi"), "ok")}</div>
+        <div class="vz-sr-acts">${x.open > 0 && ctx.collect ? `<button type="button" class="button small primary" data-edit="collections" data-link="${esc(x.id)}">${T("Tahsilat al")}</button><a class="button small" href="#alacaklar/yeni/${encodeURIComponent(x.id)}">${T("Ödeme planı")}</a>` : ""}<button type="button" class="button small" data-edit="sales" data-id="${esc(x.id)}">${T("Aç")}</button></div></div>`).join("")}</div></section>`;
+  };
 
   let farmsCache = null, productsCache = null;
   const farms = async () => farmsCache ??= (await get({view: "farms"})).farms;
@@ -748,6 +760,7 @@ export function mountLivestock(root, ctx) {
           <button type="button" data-more="lab">${T("Numune / tetkik")}</button><button type="button" data-more="tag">${T("Küpe / RFID değiştir")}</button><button type="button" data-more="move">${T("İşletme / grup değiştir")}</button>
           <button type="button" data-more="edit">${T("Bilgileri düzenle")}</button>${w.milk.active || w.meat.active ? `<button type="button" data-more="release">${T("Arınmayı serbest bırak")}</button>` : ""}<button type="button" data-more="exit">${T("Çıkış (satış, ölüm, kesim)")}</button></div></div>
       </div>` : ""}
+      ${salesCard({animal: a.id})}
       <nav class="lv-subtabs">${subTabs.map(([k, l]) => `<button type="button" data-sub="${k}" ${k === sub2 ? 'aria-current="true"' : ""}>${T(l)}</button>`).join("")}</nav>
       <div class="lv-panel">${panel[sub2]}</div>`;
     body.querySelectorAll("[data-sub]").forEach(b => b.onclick = () => { viewAnimal.tab = b.dataset.sub; viewAnimal(); });
@@ -848,6 +861,7 @@ export function mountLivestock(root, ctx) {
       <header class="lv-animal-head"><div><h2>${esc(f.name)}</h2><p class="lv-muted">${esc(T(f.kindLabel))}${f.reg_no ? " · " + esc(f.reg_no) : ""} · ${esc(f.owner_name || "")} ${esc(f.phone || "")}</p><p class="lv-muted">${esc(f.address || "")}${f.lat ? ` · <a href="https://www.openstreetmap.org/?mlat=${encodeURIComponent(f.lat)}&mlon=${encodeURIComponent(f.lng)}#map=15/${encodeURIComponent(f.lat)}/${encodeURIComponent(f.lng)}" target="_blank" rel="noopener">${T("Haritada aç")}</a>` : ""}</p></div></header>
       ${canWrite ? `<div class="lv-actions main"><button type="button" class="button primary" data-a="animal">${T("Hayvan ekle")}</button><button type="button" class="button" data-a="tank">${T("Tank sütü")}</button><button type="button" class="button" data-a="visit">${T("Ziyaret planla")}</button>${ctx.sell ? `<button type="button" class="button" data-a="sell">${T("Satış yap")}</button>` : ""}<button type="button" class="button" data-a="batch">${T("Toplu uygulama")}</button><button type="button" class="button" data-a="edit">${T("Düzenle")}</button><button type="button" class="button" data-a="export">${T("Dışa aktar")}</button><button type="button" class="button" data-a="archive">${T("Arşivle")}</button></div>` : ""}
       <div class="lv-kpis">${Object.entries(SPECIES).map(([k, l]) => sp[k] ? `<div class="lv-kpi"><span>${T(l)}</span><b>${sp[k]}</b></div>` : "").join("")}<div class="lv-kpi"><span>${T("Açık vaka")}</span><b>${d.cases.length}</b></div></div>
+      ${salesCard({farm: f.id, client: f.client_id || ""})}
       <div class="lv-cols">
         ${card("Gruplar / padoklar", d.groups.length ? `<div class="lv-list">${d.groups.map(g => `<div class="lv-row"><b>${esc(g.grp || T("Grupsuz"))}</b><span>${g.n} ${T("hayvan")}</span></div>`).join("")}</div>` : empty("Grup yok."))}
         ${card("Açık vakalar", d.cases.length ? `<div class="lv-list">${d.cases.map(c => `<a class="lv-row" href="#buyukbas/hayvan/${esc(c.animal_id)}"><b>${esc(c.tag || "—")}</b><span>${esc(c.dx_pre || c.complaint)}</span><span>${fmtDT(c.opened)}</span></a>`).join("")}</div>` : empty("Açık vaka yok."))}

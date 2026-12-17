@@ -33,6 +33,7 @@ final class ClinicMailPrefs
         'homeVisits'           => ['Evde hizmet talepleri', 'Evde hizmet başvurusu ve durum değişiklikleri', true],
         'stockCritical'        => ['Kritik stok', 'Ürün kritik stok seviyesine indiğinde', true],
         'stockExpiry'          => ['Son kullanma tarihi', 'Son kullanma tarihi 30 gün içinde dolacak ürünler', true],
+        'dueDates'             => ['Vadesi gelen faturalar ve alacaklar', 'Tedarikçi faturasının vadesine 24 saat kala, senet / çek / ileri tarihli alacağın vadesi gelince ve vadesi geçince', false],
         'personal'             => ['Size atanan görev ve adınıza randevu', 'İş takibinde size görev atandığında, takvimde adınıza randevu açıldığında', false],
         'other'                => ['Diğer klinik bildirimleri', 'Yukarıdakilere girmeyen klinik bildirimleri', true],
     ];

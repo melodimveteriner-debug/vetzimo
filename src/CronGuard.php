@@ -53,8 +53,8 @@ final class CronGuard
             } catch (PDOException) { continue; }
             self::spawn($php, $root, $job);
         }
-        // Sık görevler (saat sınırı yok): API webhook kuyruğu birkaç dakikada bir; günlük patron raporu 5 dakikada bir sırası gelenleri gönderir. Görevin kendi kilidi tek çalışmayı garanti eder.
-        foreach (['api-webhooks' => 240, 'iys-sync' => 600, 'boss-mail' => 300] as $job => $every) {
+        // Sık görevler (saat sınırı yok): API webhook kuyruğu birkaç dakikada bir; günlük patron raporu 5 dakikada bir sırası gelenleri gönderir; vade hatırlatmaları (fatura/alacak) 10 dakikada bir. Görevin kendi kilidi tek çalışmayı garanti eder.
+        foreach (['api-webhooks' => 240, 'iys-sync' => 600, 'boss-mail' => 300, 'due-reminders' => 600] as $job => $every) {
             if (!is_file($root.'/bin/'.$job.'.php')) continue;
             try {
                 $q = $db->prepare('SELECT started_at FROM cron_heartbeat WHERE job=?'); $q->execute([$job]);

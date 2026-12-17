@@ -13,7 +13,7 @@ export const GROUPS = [
   ["Personel", ["Maaş", "SGK primi", "Muhtasar ve stopaj", "Prim / ikramiye", "Yemek", "Servis / ulaşım", "Eğitim ve kongre", "İş kıyafeti"]],
   ["Araç", ["Yakıt (araç)", "Araç bakım / onarım", "Lastik", "Otopark / köprü / otoyol", "MTV ve muayene", "Araç sigortası (kasko / trafik)"]],
   ["Resmi ve mali", ["Muhasebe / mali müşavir", "Vergi (KDV, geçici vergi)", "Belediye / ruhsat harçları", "Meslek odası aidatı", "Noter ve harçlar", "Banka ve POS komisyonu"]],
-  ["Klinik işletme", ["Tıbbi sarf malzeme", "Laboratuvar dış hizmet", "Tıbbi atık bertarafı", "Temizlik", "Cihaz bakım ve kalibrasyon", "Kırtasiye ve baskı", "Mutfak / çay-kahve"]],
+  ["Klinik işletme", ["Tıbbi sarf malzeme", "Laboratuvar dış hizmet", "Tıbbi atık bertarafı", "Temizlik", "Cihaz bakım ve kalibrasyon", "Kırtasiye ve baskı", "Mutfak / çay-kahve", "Tedarikçi faturası ödemesi"]],
   ["Pazarlama", ["Reklam (internet / sosyal medya)", "Basılı reklam / tabela", "Web sitesi ve alan adı", "Sponsorluk / etkinlik"]],
   ["Bina ve demirbaş", ["Tadilat / onarım", "Demirbaş alımı", "Güvenlik / alarm"]],
   ["Diğer", ["Diğer gider"]],
@@ -32,7 +32,7 @@ const store = {get(k, d) { try { return JSON.parse(sessionStorage.getItem("vz-ac
 
 export function mountAccounting(root, ctx) {
   if (!document.querySelector("link[data-acc-css]")) {
-    const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "/accounting.css?v=1"; l.dataset.accCss = "1"; document.head.append(l);
+    const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "/accounting.css?v=2"; l.dataset.accCss = "1"; document.head.append(l);
   }
   const t = (s, v = {}) => String(ctx.tr(s)).replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
   const lang = document.documentElement.lang || "tr-TR";
@@ -69,6 +69,7 @@ export function mountAccounting(root, ctx) {
   if (page === "borclular") return debtors();
   if (page === "giderler") return expenses();
   if (page === "gelir-gider") return analysis();
+  if (page === "alacaklar") return receivables();
 
   // ───────────────────────── Borçlular ─────────────────────────
   function debtorRows() {
@@ -173,6 +174,12 @@ export function mountAccounting(root, ctx) {
   function expenses() {
     const canView = ctx.canView();
     const st = store.get("exp", {tab: "entry", month: today.slice(0, 7), group: "", cat: "", method: "", q: "", source: "", page: 1});
+    // Bildirim / e-posta bağlantıları: #giderler/fatura/<id> ve #giderler/vadesi-yaklasanlar
+    const hp = location.hash.replace(/^#/, "").split("/");
+    let focus = "";
+    if (hp[0] === "giderler" && hp[1] === "fatura") { st.tab = "invoices"; focus = hp[2] || ""; }
+    else if (hp[0] === "giderler" && hp[1] === "vadesi-yaklasanlar") st.tab = "due";
+    else if (hp[0] === "giderler" && hp[1] === "tedarikci-faturalari") st.tab = "invoices";
     if (!canView) st.tab = "entry";
     const form = {group: "", category: "", recur: null};
     let mine = {own: [], branches: []}, busy = false, pendingReq = rid();
@@ -195,13 +202,14 @@ export function mountAccounting(root, ctx) {
       const change = prevTotal ? Math.round((total - prevTotal) * 1000 / prevTotal) / 10 : null;
       const stats = canView ? kpi("Bu dönem gider", tl(total), mname(st.month)) + kpi("Önceki aya göre", change == null ? "—" : (change > 0 ? "+" : "") + change + "%", tl(prevTotal), change > 0 ? "is-bad" : change < 0 ? "is-ok" : "") +
         kpi("Günlük ortalama", tl(dayCount ? Math.round(total / dayCount) : 0)) + kpi("En büyük grup", topGroup ? t(topGroup[0]) : "—", topGroup ? "%" + pct(topGroup[1], total) : "") : "";
-      const tabs = canView ? [["entry", "Gider gir"], ["list", "Gider listesi"], ["summary", "Kategori özeti"], ["recurring", "Tekrarlayan giderler"]] : [["entry", "Gider gir"]];
-      const monthPicker = canView && st.tab !== "entry" ? `<label class="acc-f on-hero"><span>${esc(t("Dönem"))}</span><input type="month" data-acc-month value="${esc(st.month)}" max="${today.slice(0, 7)}"></label>` : "";
+      const tabs = canView ? [["entry", "Gider gir"], ["list", "Gider listesi"], ["invoices", "Tedarikçi faturaları"], ["due", "Vadesi yaklaşanlar"], ["summary", "Kategori özeti"], ["recurring", "Tekrarlayan giderler"]] : [["entry", "Gider gir"]];
+      const monthPicker = canView && !["entry", "invoices", "due"].includes(st.tab) ? `<label class="acc-f on-hero"><span>${esc(t("Dönem"))}</span><input type="month" data-acc-month value="${esc(st.month)}" max="${today.slice(0, 7)}"></label>` : "";
       root.innerHTML = hero("Giderler", canView ? t("Kira, fatura, personel, araç ve tüm işletme giderleri · {b}", {b: ctx.branchName()}) : t("Yaptığınız harcamayı kategorisiyle girin; yöneticiniz onaylı kayıtlarda görür."), monthPicker, stats) +
         `<nav class="acc-tabs" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" class="acc-tab ${st.tab === k ? "on" : ""}" aria-selected="${st.tab === k}" data-acc-tab="${k}">${esc(t(l))}</button>`).join("")}</nav>
-        <div class="acc-panel">${st.tab === "list" ? listView(rows) : st.tab === "summary" ? summaryView(rows) : st.tab === "recurring" ? recurringView(rows) : entryView()}</div>`;
+        <div class="acc-panel">${st.tab === "list" ? listView(rows) : st.tab === "summary" ? summaryView(rows) : st.tab === "recurring" ? recurringView(rows) : st.tab === "invoices" || st.tab === "due" ? `<div data-acc-due></div>` : entryView()}</div>`;
       store.set("exp", st);
       if (st.tab === "entry") wireForm();
+      if (st.tab === "invoices" || st.tab === "due") { dueBook(root.querySelector("[data-acc-due]"), st.tab === "due" ? "upcoming" : "payable", focus); focus = ""; }
     };
     function entryView() {
       const g = form.group, cats = g ? (GROUPS.find(x => x[0] === g)?.[1] || []) : [];
@@ -370,6 +378,381 @@ export function mountAccounting(root, ctx) {
     root.addEventListener("input", e => {
       if (!e.target.matches("[data-acc-eq]")) return;
       st.q = e.target.value; st.page = 1; const pos = e.target.selectionStart; draw(); const n = root.querySelector("[data-acc-eq]"); n.focus(); try { n.setSelectionRange(pos, pos); } catch {}
+    });
+    draw(); load();
+  }
+
+  // ───────────────────────── Vade defteri (Tedarikçi faturaları · Vadesi yaklaşanlar · Alacaklar) ─────────────────────────
+  // Ödeme / tahsilat sunucuda tek işlemde kasaya yazılır (tedarikçi ödemesi, gider ya da satış tahsilatı); burada yalnız takip ve işlem ekranı vardır.
+  function receivables() {
+    const hp = location.hash.replace(/^#/, "").split("/");
+    const focus = hp[0] === "alacaklar" && hp[1] && hp[1] !== "yeni" ? hp[1] : "";
+    root.innerHTML = hero("Alacaklar", t("Senet, çek, ileri tarihli ödeme ve açık hesap alacakları tek yerde · {b}", {b: ctx.branchName()}), button("Borçlular", 'data-acc-rgo="borclular"', "on-hero") + button("Tahsilatlar", 'data-acc-rgo="collections"', "on-hero")) + `<div data-acc-due></div>`;
+    root.addEventListener("click", e => { const b = e.target.closest("[data-acc-rgo]"); if (b) ctx.go(b.dataset.accRgo); });
+    dueBook(root.querySelector("[data-acc-due]"), "receivable", focus, hp[1] === "yeni" ? hp[2] || "" : "");
+  }
+
+  function dueBook(host, mode, focus = "", newSale = "") {
+    if (!host) return;
+    const sides = mode === "upcoming" ? ["payable", "receivable"] : [mode];
+    const key = "due-" + mode;
+    const st = Object.assign({q: "", status: "open", branch: "", kind: "", size: 25, page: 1}, store.get(key, {}));
+    if (focus) st.status = "all";
+    const open = new Set(focus ? [focus] : []), act = new Map();
+    const data = {}, err = {};
+    let form = newSale ? {side: "receivable", sale: newSale} : null, busy = false, loaded = false, flash = focus;
+    const KINDS = {payable: ["Fatura"], receivable: ["Açık hesap", "İleri tarihli ödeme", "Senet", "Çek"]};
+    const METH = ["Nakit", "Kart", "Havale", "Çek", "Diğer"];
+    const nowHM = () => { const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+    const addDays = (d, n) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+    const money = v => { const s = String(v ?? "").trim().replace(/\s|₺/g, ""); if (!s) return 0; const n = s.includes(",") ? s.replace(/\./g, "").replace(",", ".") : s; return Math.round(parseFloat(n) * 100) || 0; };
+    const dayLabel = d => d < -1 ? t("{n} gün geçti", {n: -d}) : d === -1 ? t("Dün doldu") : d === 0 ? t("Bugün") : d === 1 ? t("Yarın") : t("{n} gün kaldı", {n: d});
+    const statusLabel = {open: "Açık", paid: "Kapandı", bounced: "Karşılıksız", cancelled: "İptal"};
+    const items = () => sides.flatMap(s => (data[s]?.items || []).map(i => ({...i, side: s})));
+    const meta = () => data[sides[0]] || data[sides[1]] || {};
+    const canWrite = s => !!data[s]?.canWrite;
+    const branchName = id => { const b = (meta().branches || []).find(x => x.id === id); return b ? b.name : ""; };
+    const multi = () => ctx.isDealer() && (meta().branches || []).length > 1;
+
+    async function load() {
+      await Promise.all(sides.map(async s => {
+        try {
+          const r = await ctx.fetch("/api/due-book?side=" + s); const d = await r.json().catch(() => ({}));
+          if (r.ok) { data[s] = d; err[s] = ""; } else err[s] = d.error ? t(d.error) : t("Liste yüklenemedi.");
+        } catch { err[s] = t("Liste yüklenemedi."); }
+      }));
+      loaded = true; draw();
+      if (flash) { const n = host.querySelector(`[data-due-id="${CSS.escape(flash)}"]`); if (n) { n.scrollIntoView({block: "center"}); n.classList.add("is-flash"); setTimeout(() => n.classList.remove("is-flash"), 2400); } flash = ""; }
+    }
+    async function post(action, body) {
+      const r = await ctx.fetch("/api/due-book/" + action, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw Error(d.error ? t(d.error) : t("İşlem tamamlanamadı."));
+      if (d.revision) await ctx.refresh(d.revision).catch(() => {});
+      return d;
+    }
+
+    // Planlanabilir satışlar: açık bakiyesi olan, henüz tamamı alacak planına alınmamış satışlar (yalnız alacak formu için).
+    function openSales() {
+      const col = new Map();
+      for (const c of ctx.data.collections()) if (c.sale) col.set(c.sale, (col.get(c.sale) || 0) + cents(c.amount));
+      const planned = new Map();
+      for (const i of data.receivable?.items || []) if (i.status === "open" && i.sale) planned.set(i.sale, (planned.get(i.sale) || 0) + i.open);
+      const out = [];
+      for (const s of ctx.data.sales()) {
+        if (s.status === "İptal") continue;
+        const rem = cents(s.amount) - cents(s.paid) - (col.get(s.id) || 0), free = rem - (planned.get(s.id) || 0);
+        if (free > 0) out.push({id: s.id, date: String(s.date || ""), client: s.client || "", name: ctx.client(s.client)?.name || t("Müşterisiz satış"), detail: s.detail || "", amount: cents(s.amount), rem, free, branch: s.branch});
+      }
+      return out.sort((a, b) => b.date.localeCompare(a.date));
+    }
+    // Takibe alınabilecek alış faturaları: tedarikçi + fatura no + şube gruplanır; açık bakiyesi olan ve henüz takipte olmayanlar.
+    function openInvoices() {
+      const paid = new Map();
+      for (const p of ctx.data.payments()) if (p.purchase) paid.set(p.purchase, (paid.get(p.purchase) || 0) + cents(p.amount));
+      const tracked = new Set((data.payable?.items || []).filter(i => i.status !== "cancelled").map(i => i.party + "|" + i.docNo + "|" + i.branch));
+      const g = new Map();
+      for (const p of ctx.data.purchases()) {
+        const inv = String(p.invoice || "").trim(); if (!inv || !p.supplier) continue;
+        const k = p.supplier + "|" + inv + "|" + p.branch; if (tracked.has(k)) continue;
+        const o = g.get(k) || {key: k, supplier: p.supplier, invoice: inv, branch: p.branch, date: String(p.date || ""), ids: [], total: 0, open: 0, lines: 0};
+        o.ids.push(p.id); o.lines++; o.total += cents(p.amount); o.open += cents(p.amount) - cents(p.paid) - (paid.get(p.id) || 0);
+        if (String(p.date || "") < o.date) o.date = String(p.date || "");
+        g.set(k, o);
+      }
+      const sup = new Map(ctx.data.suppliers().map(x => [x.id, x.name || x.id]));
+      return [...g.values()].filter(o => o.open > 0).map(o => ({...o, name: sup.get(o.supplier) || o.supplier})).sort((a, b) => b.date.localeCompare(a.date));
+    }
+
+    function bucket(i) {
+      if (i.status !== "open") return "closed";
+      return i.days < 0 ? "late" : i.days <= 1 ? "soon" : i.days <= 7 ? "week" : i.days <= 31 ? "month" : "later";
+    }
+    const BUCKET = [["late", "Vadesi geçenler"], ["soon", "Bugün ve yarın"], ["week", "Bu hafta"], ["month", "30 gün içinde"], ["later", "İleri tarihli"], ["closed", "Kapanan / iptal"]];
+
+    function filtered() {
+      const q = st.q.trim().toLocaleLowerCase(lang);
+      return items().filter(i => {
+        if (mode === "upcoming" && (i.status !== "open" || i.days > 31)) return false;
+        if (st.status === "open" && i.status !== "open") return false;
+        if (st.status === "late" && !(i.status === "open" && i.days < 0)) return false;
+        if (st.status === "soon" && !(i.status === "open" && i.days >= 0 && i.days <= 7)) return false;
+        if (st.status === "closed" && i.status === "open") return false;
+        if (st.branch && i.branch !== st.branch && i.site !== st.branch) return false;
+        if (st.kind && i.kind !== st.kind) return false;
+        return !q || [i.partyName, i.docNo, i.bank, i.drawer, i.note, i.kind].some(x => String(x || "").toLocaleLowerCase(lang).includes(q));
+      }).sort((a, b) => (a.status === "open" ? 0 : 1) - (b.status === "open" ? 0 : 1) || (a.status === "open" ? a.dueDate.localeCompare(b.dueDate) || a.dueTime.localeCompare(b.dueTime) : b.dueDate.localeCompare(a.dueDate)) || a.seq - b.seq);
+    }
+
+    function draw() {
+      if (form) keep(host.querySelector("[data-due-form]"));
+      if (!loaded) { host.innerHTML = `<section class="acc-card"><div class="acc-empty small"><span>${esc(t("Yükleniyor…"))}</span></div></section>`; return; }
+      const errs = sides.map(s => err[s]).filter(Boolean);
+      if (errs.length === sides.length) { host.innerHTML = `<section class="acc-card"><div class="acc-empty"><b>${esc(errs[0])}</b></div></section>`; return; }
+      const all = items().filter(i => i.status === "open");
+      const sum = (a, side) => a.filter(i => !side || i.side === side).reduce((x, i) => x + i.open, 0);
+      const late = all.filter(i => i.days < 0), soon = all.filter(i => i.days >= 0 && i.days <= 1), week = all.filter(i => i.days >= 0 && i.days <= 7);
+      const word = mode === "payable" ? "Ödenecek" : mode === "receivable" ? "Tahsil edilecek" : "";
+      const kp = mode === "upcoming"
+        ? kpi("30 gün içinde ödenecek", tl(sum(all.filter(i => i.days <= 31), "payable")), t("{n} fatura", {n: all.filter(i => i.side === "payable" && i.days <= 31).length}), "is-bad") +
+          kpi("30 gün içinde tahsil edilecek", tl(sum(all.filter(i => i.days <= 31), "receivable")), t("{n} alacak", {n: all.filter(i => i.side === "receivable" && i.days <= 31).length}), "is-ok") +
+          kpi("Vadesi geçen", tl(sum(late)), t("{n} kayıt", {n: late.length}), late.length ? "is-bad" : "") + kpi("Bugün ve yarın", tl(sum(soon)), t("{n} kayıt", {n: soon.length}))
+        : kpi("Toplam " + word.toLocaleLowerCase("tr"), tl(sum(all)), t("{n} açık kayıt", {n: all.length})) + kpi("Vadesi geçen", tl(sum(late)), t("{n} kayıt", {n: late.length}), late.length ? "is-bad" : "") +
+          kpi("Bugün ve yarın", tl(sum(soon)), t("{n} kayıt", {n: soon.length}), soon.length ? "is-warn" : "") + kpi("7 gün içinde", tl(sum(week)), t("{n} kayıt", {n: week.length}));
+      const list = filtered(), pages = Math.max(1, Math.ceil(list.length / st.size)); st.page = Math.min(st.page, pages);
+      const view = list.slice((st.page - 1) * st.size, st.page * st.size);
+      const groups = BUCKET.map(([k, l]) => [k, l, view.filter(i => bucket(i) === k)]).filter(g => g[2].length);
+      const newBtn = mode === "payable" && canWrite("payable") ? button("Yeni fatura", 'data-due-new="payable"', "primary") : mode === "receivable" && data.receivable?.canPlan ? button("Yeni alacak", 'data-due-new="receivable"', "primary") : "";
+      const kinds = mode === "upcoming" ? [] : KINDS[mode];
+      host.innerHTML = `${errs.length ? `<p class="acc-error">${esc(errs[0])}</p>` : ""}
+        <section class="acc-due-kpis">${kp}</section>
+        ${mode === "upcoming" ? `<p class="acc-note">${esc(t("Vadesine 24 saat kala ve vadesi geçince bayi yöneticisine ve yetkili personele bildirim ve e-posta gönderilir. Bildirim veya e-postadaki bağlantı kaydı doğrudan açar."))}</p>` : ""}
+        ${form ? formView() : ""}
+        <section class="acc-card"><div class="acc-filters">
+          <label class="acc-f grow"><span>${esc(t("Ara"))}</span><input type="search" data-due-q value="${esc(st.q)}" placeholder="${esc(t(mode === "receivable" ? "Müşteri, belge no, banka" : mode === "payable" ? "Tedarikçi, fatura no" : "Ad, belge no"))}"></label>
+          ${mode === "upcoming" ? "" : `<label class="acc-f"><span>${esc(t("Durum"))}</span><select data-due-status>${[["open", "Açık"], ["late", "Vadesi geçen"], ["soon", "7 gün içinde"], ["closed", "Kapanan / iptal"], ["all", "Tümü"]].map(([v, l]) => `<option value="${v}" ${st.status === v ? "selected" : ""}>${esc(t(l))}</option>`).join("")}</select></label>`}
+          ${kinds.length > 1 ? `<label class="acc-f"><span>${esc(t("Tür"))}</span><select data-due-kind><option value="">${esc(t("Tümü"))}</option>${kinds.map(k => `<option value="${esc(k)}" ${st.kind === k ? "selected" : ""}>${esc(t(k))}</option>`).join("")}</select></label>` : ""}
+          ${multi() ? `<label class="acc-f"><span>${esc(t("Şube"))}</span><select data-due-branch><option value="">${esc(t("Tüm şubeler"))}</option>${meta().branches.map(b => `<option value="${esc(b.id)}" ${st.branch === b.id ? "selected" : ""}>${esc(b.name || b.id)}</option>`).join("")}</select></label>` : ""}
+          <div class="acc-f-actions">${newBtn}${button("Excel'e aktar", "data-due-xlsx")}</div>
+        </div>
+        <p class="acc-sum">${esc(t("{n} kayıt · kalan {s}", {n: list.length, s: tl(list.filter(i => i.status === "open").reduce((a, i) => a + i.open, 0))}))}</p>
+        ${groups.length ? groups.map(([k, l, g]) => `<div class="due-group due-${k}"><h3><span>${esc(t(l))}</span><small>${esc(tl(g.filter(i => i.status === "open").reduce((a, i) => a + i.open, 0)))}</small></h3>${g.map(row).join("")}</div>`).join("") + pager(list.length, st.page, st.size, "data-due-page")
+          : `<div class="acc-empty"><b>${esc(t(items().length ? "Filtreye uyan kayıt yok." : mode === "receivable" ? "Henüz alacak kaydı yok." : mode === "payable" ? "Vade takibinde fatura yok." : "Yaklaşan vade yok."))}</b><span>${esc(t(mode === "receivable" ? "Satış formundaki Ödeme planı bölümünden ya da Yeni alacak ile senet, çek veya ileri tarihli ödeme ekleyin." : mode === "payable" ? "Alış faturasını vadesiyle ekleyin; vadesine 24 saat kala hatırlatılır." : "30 gün içinde vadesi gelen fatura veya alacak bulunmuyor."))}</span></div>`}
+        </section>
+        ${mode === "payable" ? paymentsView() : ""}`;
+      store.set(key, {q: st.q, status: focus ? "open" : st.status, branch: st.branch, kind: st.kind, size: st.size});
+      const f = host.querySelector("[data-due-form]"); if (f && !f.dataset.wired) wireNew(f);
+    }
+
+    function row(i) {
+      const tone = i.status !== "open" ? "closed" : i.days < 0 ? "late" : i.days <= 1 ? "soon" : "";
+      const isOpen = open.has(i.id), a = act.get(i.id) || "";
+      const d = new Date(i.dueDate + "T12:00:00");
+      const pctPaid = i.amount ? Math.min(100, Math.round(i.paid * 100 / i.amount)) : 0;
+      const sub = [mode === "upcoming" ? t(i.side === "payable" ? "Ödenecek fatura" : "Alacak") : "", i.side === "payable" ? t("Fatura") + (i.docNo ? " " + i.docNo : "") : t(i.kind) + (i.docNo ? " · " + i.docNo : ""),
+        i.seqTotal > 1 ? t("{a}/{b}. taksit", {a: i.seq, b: i.seqTotal}) : "", i.bank, multi() ? branchName(i.site || i.branch) : ""].filter(Boolean).join(" · ");
+      const w = canWrite(i.side) && i.status === "open";
+      return `<article class="due-item ${tone ? "is-" + tone : ""} ${isOpen ? "is-open" : ""}" data-due-id="${esc(i.id)}">
+        <button type="button" class="due-head" data-due-toggle="${esc(i.id)}" aria-expanded="${isOpen}">
+          <span class="due-cal"><b>${d.getDate()}</b><span>${esc(d.toLocaleDateString(lang, {month: "short"}))}</span><small>${esc(i.dueTime)}</small></span>
+          <span class="due-main"><b>${esc(i.partyName || "—")}</b><small>${esc(sub)}</small>${i.paid > 0 ? `<span class="due-bar" title="${esc(t("Ödenen"))}: ${esc(tl(i.paid))}"><i style="width:${pctPaid}%"></i></span>` : ""}</span>
+          <span class="due-amt"><b>${esc(tl(i.status === "open" ? i.open : i.amount))}</b>${i.paid > 0 && i.status === "open" ? `<small>${esc(t("Toplam"))} ${esc(tl(i.amount))}</small>` : ""}
+            <span class="due-badge ${tone}">${esc(i.status === "open" ? dayLabel(i.days) : t(statusLabel[i.status] || i.status))}</span></span>
+        </button>
+        ${w ? `<div class="due-quick">${button(i.side === "payable" ? "Öde" : "Tahsil et", `data-due-act="settle" data-due-for="${esc(i.id)}"`, "small primary")}${button("Ertele", `data-due-act="defer" data-due-for="${esc(i.id)}"`, "small")}</div>` : ""}
+        ${isOpen ? detail(i, a) : ""}
+      </article>`;
+    }
+
+    function detail(i, a) {
+      const w = canWrite(i.side);
+      const facts = [[i.side === "payable" ? "Fatura tarihi" : "Satış tarihi", dfmt(i.docDate)], ["Vade", dfmt(i.dueDate) + " " + i.dueTime], ["Tutar", tl(i.amount)], ["Ödenen", tl(i.paid)], ["Kalan", tl(i.open)],
+        i.bank ? ["Banka / şube", i.bank] : null, i.drawer ? ["Keşideci / borçlu", i.drawer] : null, i.note ? ["Not", i.note] : null, multi() ? ["Şube", branchName(i.site || i.branch)] : null, ["Oluşturan", (i.createdBy || "—") + " · " + new Date(i.createdAt * 1000).toLocaleString(lang, {dateStyle: "short", timeStyle: "short"})]].filter(Boolean);
+      const links = [];
+      if (i.side === "receivable" && i.sale) links.push(`<button type="button" class="acc-btn small" data-edit="sales" data-id="${esc(i.sale)}">${esc(t("Satışı aç"))}</button>`);
+      if (i.side === "receivable" && i.party) links.push(`<button type="button" class="acc-btn small" data-go="owner/${esc(i.party)}">${esc(t("Müşteri kartı"))}</button>`);
+      if (i.side === "payable" && i.refs?.length) links.push(`<button type="button" class="acc-btn small" data-edit="purchases" data-id="${esc(i.refs[0])}">${esc(t("Alış kaydını aç"))}</button>`);
+      const opts = [];
+      if (w && i.status === "open") {
+        if (i.side === "receivable" && (i.kind === "Çek" || i.kind === "Senet")) opts.push(button("Karşılıksız", `data-due-act="bounced" data-due-for="${esc(i.id)}"`, "small warn"));
+        opts.push(button("İptal et", `data-due-act="cancelled" data-due-for="${esc(i.id)}"`, "small danger"));
+      }
+      if (w && (i.status === "bounced" || i.status === "cancelled")) opts.push(button("Yeniden aç", `data-due-act="reopen" data-due-for="${esc(i.id)}"`, "small"));
+      const panel = a === "settle" ? settleForm(i) : a === "defer" ? deferForm(i) : a === "bounced" || a === "cancelled" ? statusForm(i, a) : "";
+      return `<div class="due-detail">
+        <dl class="due-facts">${facts.map(([k, v]) => `<div><dt>${esc(t(k))}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+        ${panel}
+        <div class="due-links">${links.join("")}${opts.join("")}</div>
+        ${i.history?.length ? `<details class="due-hist"><summary>${esc(t("İşlem geçmişi"))} (${i.history.length})</summary><ol>${[...i.history].reverse().map(h => `<li><time>${esc(new Date(h.at * 1000).toLocaleString(lang, {dateStyle: "short", timeStyle: "short"}))}</time><span>${esc(t(h.text))}</span>${h.by ? `<small>${esc(h.by)}</small>` : ""}</li>`).join("")}</ol></details>` : ""}
+      </div>`;
+    }
+    function settleForm(i) {
+      return `<form class="due-form" data-due-settle="${esc(i.id)}" novalidate><h4>${esc(t(i.side === "payable" ? "Fatura ödemesi" : "Tahsilat"))}</h4><div class="acc-grid">
+        <label class="acc-f"><span>${esc(t("Tutar (₺)"))} *</span><input name="amount" inputmode="decimal" value="${esc(nf.format(i.open / 100))}" required></label>
+        <label class="acc-f"><span>${esc(t("Yöntem"))}</span><select name="method">${METH.map(m => `<option value="${m}" ${(i.kind === "Çek" && m === "Çek") || (i.kind !== "Çek" && m === "Nakit") ? "selected" : ""}>${esc(t(m))}</option>`).join("")}</select></label>
+        <label class="acc-f"><span>${esc(t("Tarih"))}</span><input name="date" type="date" value="${today}" max="${today}" ${i.docDate ? `min="${esc(i.docDate)}"` : ""}></label>
+        <label class="acc-f"><span>${esc(t("Saat"))}</span><input name="time" type="time" value="${nowHM()}"></label>
+      </div><p class="acc-hint">${esc(t(i.side === "payable" ? (i.refs?.length ? "Ödeme alış kaydına tedarikçi ödemesi olarak ve kasaya gider olarak yazılır." : "Ödeme kasaya “Tedarikçi faturası ödemesi” gideri olarak yazılır.") : "Tahsilat satışa bağlanır ve kasaya yazılır; müşterinin borcu düşer."))}</p>
+      <p class="acc-error" data-due-err role="alert" hidden></p>
+      <div class="acc-form-foot"><button type="button" class="acc-btn" data-due-act="" data-due-for="${esc(i.id)}">${esc(t("Vazgeç"))}</button><button type="submit" class="acc-btn primary">${esc(t(i.side === "payable" ? "Ödemeyi kaydet" : "Tahsilatı kaydet"))}</button></div></form>`;
+    }
+    function deferForm(i) {
+      return `<form class="due-form" data-due-defer="${esc(i.id)}" novalidate><h4>${esc(t("Vadeyi değiştir"))}</h4><div class="acc-grid">
+        <label class="acc-f"><span>${esc(t("Yeni vade"))} *</span><input name="dueDate" type="date" value="${esc(i.dueDate)}" ${i.docDate ? `min="${esc(i.docDate)}"` : ""} required></label>
+        <label class="acc-f"><span>${esc(t("Saat"))}</span><input name="dueTime" type="time" value="${esc(i.dueTime)}"></label>
+        ${i.side === "receivable" ? `<label class="acc-f"><span>${esc(t("Banka / şube"))}</span><input name="bank" maxlength="120" value="${esc(i.bank)}"></label>` : ""}
+        <label class="acc-f wide"><span>${esc(t("Not"))}</span><input name="note" maxlength="240" value="${esc(i.note)}"></label>
+      </div><p class="acc-hint">${esc(t("Vade değişince hatırlatma yeni tarihe göre yeniden kurulur."))}</p><p class="acc-error" data-due-err role="alert" hidden></p>
+      <div class="acc-form-foot"><button type="button" class="acc-btn" data-due-act="" data-due-for="${esc(i.id)}">${esc(t("Vazgeç"))}</button><button type="submit" class="acc-btn primary">${esc(t("Kaydet"))}</button></div></form>`;
+    }
+    function statusForm(i, a) {
+      return `<form class="due-form is-${a === "bounced" ? "warn" : "danger"}" data-due-status-form="${esc(i.id)}" data-to="${a}" novalidate><h4>${esc(t(a === "bounced" ? "Karşılıksız olarak işaretle" : "Kaydı iptal et"))}</h4>
+        <p class="acc-hint">${esc(t(a === "bounced" ? "Çek / senet karşılıksız listesine alınır; kasaya kayıt yazılmaz. Müşterinin borcu açık kalır." : i.side === "payable" ? "Fatura vade takibinden çıkar; alış ve ödeme kayıtları değişmez." : "Alacak takipten çıkar; satışın açık bakiyesi değişmez."))}</p>
+        <label class="acc-f wide"><span>${esc(t("Açıklama"))}</span><input name="note" maxlength="200" placeholder="${esc(t(a === "bounced" ? "Örn. Bankadan iade edildi" : "İsteğe bağlı"))}"></label>
+        <p class="acc-error" data-due-err role="alert" hidden></p>
+        <div class="acc-form-foot"><button type="button" class="acc-btn" data-due-act="" data-due-for="${esc(i.id)}">${esc(t("Vazgeç"))}</button><button type="submit" class="acc-btn ${a === "bounced" ? "warn" : "danger"}">${esc(t(a === "bounced" ? "Karşılıksız işaretle" : "İptal et"))}</button></div></form>`;
+    }
+
+    function formView() {
+      if (form.side === "payable") {
+        const inv = openInvoices(), src = form.src || (inv.length ? "purchase" : "manual"), sel = inv.find(o => o.key === form.key);
+        return `<form class="acc-card acc-form due-new" data-due-form="payable" novalidate><div class="acc-card-head"><h2>${esc(t("Yeni tedarikçi faturası"))}</h2><button type="button" class="acc-btn small" data-due-close>${esc(t("Kapat"))}</button></div>
+          <div class="acc-seg" role="tablist"><button type="button" class="${src === "purchase" ? "on" : ""}" data-due-src="purchase" ${inv.length ? "" : "disabled"}>${esc(t("Alış faturasından"))} <small>${inv.length}</small></button><button type="button" class="${src === "manual" ? "on" : ""}" data-due-src="manual">${esc(t("Elle gir"))}</button></div>
+          ${src === "purchase" ? `<label class="acc-f wide"><span>${esc(t("Alış faturası"))} *</span><select name="key" data-due-key required><option value="">${esc(t("Seçin"))}</option>${inv.map(o => `<option value="${esc(o.key)}" ${form.key === o.key ? "selected" : ""}>${esc(o.name)} · ${esc(o.invoice)} · ${esc(dfmt(o.date))} · ${esc(t("Kalan"))} ${esc(tl(o.open))}</option>`).join("")}</select></label>
+            ${sel ? `<div class="due-pick"><div><span>${esc(t("Tedarikçi"))}</span><b>${esc(sel.name)}</b></div><div><span>${esc(t("Fatura no"))}</span><b>${esc(sel.invoice)}</b></div><div><span>${esc(t("Alış tarihi"))}</span><b>${esc(dfmt(sel.date))}</b></div><div><span>${esc(t("Toplam"))}</span><b>${esc(tl(sel.total))}</b></div><div><span>${esc(t("Ödenecek"))}</span><b>${esc(tl(sel.open))}</b></div>${multi() ? `<div><span>${esc(t("Şube"))}</span><b>${esc(branchName(sel.branch))}</b></div>` : ""}</div>` : ""}`
+          : `<div class="acc-grid">
+            <label class="acc-f"><span>${esc(t("Tedarikçi"))} *</span><input name="supplierName" list="due-sup" maxlength="160" required value="${esc(form.supplierName || "")}"><datalist id="due-sup">${ctx.data.suppliers().map(x => `<option value="${esc(x.name || "")}">`).join("")}</datalist></label>
+            <label class="acc-f"><span>${esc(t("Fatura no"))} *</span><input name="invoiceNo" maxlength="60" required value="${esc(form.invoiceNo || "")}"></label>
+            <label class="acc-f"><span>${esc(t("Alış tarihi"))} *</span><input name="invoiceDate" type="date" max="${today}" value="${esc(form.invoiceDate || today)}" required></label>
+            <label class="acc-f"><span>${esc(t("Toplam ödenecek (₺)"))} *</span><input name="total" inputmode="decimal" placeholder="0,00" required value="${esc(form.total || "")}"></label>
+            ${multi() ? `<label class="acc-f"><span>${esc(t("Şube"))} *</span><select name="branch" required>${meta().branches.map(b => `<option value="${esc(b.id)}" ${b.id === ctx.branch() ? "selected" : ""}>${esc(b.name || b.id)}</option>`).join("")}</select></label>` : ""}
+          </div>`}
+          <div class="acc-grid">
+            <label class="acc-f"><span>${esc(t("Vade tarihi"))} *</span><input name="dueDate" type="date" required value="${esc(form.dueDate || addDays(sel?.date || today, 30))}"></label>
+            <label class="acc-f"><span>${esc(t("Vade saati"))}</span><input name="dueTime" type="time" value="${esc(form.dueTime || "09:00")}"></label>
+            <label class="acc-f wide"><span>${esc(t("Not"))}</span><input name="note" maxlength="240" value="${esc(form.note || "")}"></label>
+          </div>
+          <div class="acc-quick">${[15, 30, 45, 60, 90].map(n => `<button type="button" class="acc-chip" data-due-plus="${n}">+${n} ${esc(t("gün"))}</button>`).join("")}</div>
+          <p class="acc-hint">${esc(t("Vadesine 24 saat kala bayi yöneticisine ve yetkili personele bildirim ve e-posta gider."))}</p>
+          <p class="acc-error" data-due-err role="alert" hidden></p>
+          <div class="acc-form-foot"><button type="button" class="acc-btn" data-due-close>${esc(t("Vazgeç"))}</button><button type="submit" class="acc-btn primary" ${busy ? "disabled" : ""}>${esc(t(busy ? "Kaydediliyor…" : "Vade takibine al"))}</button></div></form>`;
+      }
+      const sales = openSales(), q = (form.sq || "").toLocaleLowerCase(lang), sel = sales.find(x => x.id === form.sale);
+      const shown = sales.filter(x => !q || x.name.toLocaleLowerCase(lang).includes(q) || x.detail.toLocaleLowerCase(lang).includes(q)).slice(0, 60);
+      const kind = form.kind || "Senet";
+      return `<form class="acc-card acc-form due-new" data-due-form="receivable" novalidate><div class="acc-card-head"><h2>${esc(t("Yeni alacak"))}</h2><button type="button" class="acc-btn small" data-due-close>${esc(t("Kapat"))}</button></div>
+        ${sel ? `<div class="due-pick"><div><span>${esc(t("Müşteri"))}</span><b>${esc(sel.name)}</b></div><div><span>${esc(t("Satış"))}</span><b>${esc(dfmt(sel.date))} · ${esc(sel.detail || t("Satış"))}</b></div><div><span>${esc(t("Açık bakiye"))}</span><b>${esc(tl(sel.rem))}</b></div><div><span>${esc(t("Planlanabilir"))}</span><b>${esc(tl(sel.free))}</b></div><button type="button" class="acc-btn small" data-due-unsale>${esc(t("Değiştir"))}</button></div>`
+        : `<label class="acc-f wide"><span>${esc(t("Açık bakiyeli satış"))} *</span><input type="search" data-due-sq value="${esc(form.sq || "")}" placeholder="${esc(t("Müşteri adı veya satış açıklaması"))}"></label>
+          ${shown.length ? `<ul class="due-sales">${shown.map(x => `<li><button type="button" data-due-sale="${esc(x.id)}"><b>${esc(x.name)}</b><small>${esc(dfmt(x.date))} · ${esc(x.detail || t("Satış"))}</small><span>${esc(tl(x.free))}</span></button></li>`).join("")}</ul>` : `<div class="acc-empty small"><span>${esc(t("Planlanabilir açık bakiyeli satış yok."))}</span></div>`}`}
+        ${sel ? `<div class="acc-seg">${KINDS.receivable.map(k => `<button type="button" class="${kind === k ? "on" : ""}" data-due-kind-pick="${esc(k)}">${esc(t(k))}</button>`).join("")}</div>
+        <div class="acc-grid">
+          <label class="acc-f"><span>${esc(t("Tutar (₺)"))}</span><input name="amount" inputmode="decimal" placeholder="${esc(nf.format(sel.free / 100))}" value="${esc(form.amount || "")}"></label>
+          <label class="acc-f"><span>${esc(t("Taksit sayısı"))}</span><input name="count" type="number" min="1" max="36" value="${esc(form.count || 1)}"></label>
+          <label class="acc-f"><span>${esc(t("Taksit aralığı"))}</span><select name="every">${[[1, "Her ay"], [2, "2 ayda bir"], [3, "3 ayda bir"], [6, "6 ayda bir"], [0, "Aynı gün"]].map(([v, l]) => `<option value="${v}" ${String(form.every ?? 1) === String(v) ? "selected" : ""}>${esc(t(l))}</option>`).join("")}</select></label>
+          <label class="acc-f"><span>${esc(t("İlk vade"))} *</span><input name="dueDate" type="date" min="${esc(sel.date)}" required value="${esc(form.dueDate || addDays(today, 30))}"></label>
+          <label class="acc-f"><span>${esc(t("Vade saati"))}</span><input name="dueTime" type="time" value="${esc(form.dueTime || "09:00")}"></label>
+          <label class="acc-f"><span>${esc(t(kind === "Çek" ? "Çek no" : kind === "Senet" ? "Senet no" : "Belge no"))}</span><input name="docNo" maxlength="60" value="${esc(form.docNo || "")}"></label>
+          ${kind === "Çek" || kind === "Senet" ? `<label class="acc-f"><span>${esc(t("Banka / şube"))}${kind === "Çek" ? " *" : ""}</span><input name="bank" maxlength="120" value="${esc(form.bank || "")}"></label>
+          <label class="acc-f"><span>${esc(t("Keşideci / borçlu"))}</span><input name="drawer" maxlength="120" value="${esc(form.drawer ?? sel.name)}"></label>` : ""}
+          <label class="acc-f wide"><span>${esc(t("Not"))}</span><input name="note" maxlength="240" value="${esc(form.note || "")}"></label>
+        </div><div class="due-preview" data-due-preview></div>` : ""}
+        <p class="acc-error" data-due-err role="alert" hidden></p>
+        <div class="acc-form-foot"><button type="button" class="acc-btn" data-due-close>${esc(t("Vazgeç"))}</button>${sel ? `<button type="submit" class="acc-btn primary" ${busy ? "disabled" : ""}>${esc(t(busy ? "Kaydediliyor…" : "Alacağı kaydet"))}</button>` : ""}</div></form>`;
+    }
+    // Taksit önizlemesi: sunucudaki bölme ile birebir (eşit taksit, son taksit kalanı alır, ay sonu taşmaz).
+    function preview(f) {
+      const box = f.querySelector("[data-due-preview]"); if (!box) return;
+      const sel = openSales().find(x => x.id === form.sale); if (!sel) return;
+      const fd = new FormData(f), total = money(fd.get("amount")) || sel.free, n = Math.min(36, Math.max(1, parseInt(fd.get("count"), 10) || 1)), every = parseInt(fd.get("every"), 10) || 0, first = String(fd.get("dueDate") || "");
+      if (!first) { box.innerHTML = ""; return; }
+      const addM = (d, k) => { const [y, m, dd] = d.split("-").map(Number), x = new Date(Date.UTC(y, m - 1 + k, 1)), last = new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 1, 0)).getUTCDate(); x.setUTCDate(Math.min(dd, last)); return x.toISOString().slice(0, 10); };
+      const part = Math.floor(total / n), rows = [...Array(n)].map((_, i) => [every ? addM(first, i * every) : first, i === n - 1 ? total - part * (n - 1) : part]);
+      box.innerHTML = `${total > sel.free ? `<p class="acc-error">${esc(t("Plan tutarı planlanmamış açık bakiyeyi aşamaz ({s}).", {s: tl(sel.free)}))}</p>` : ""}<ol>${rows.slice(0, 12).map(([d, c], i) => `<li><span>${n > 1 ? esc(t("{a}/{b}. taksit", {a: i + 1, b: n})) : esc(t("Vade"))}</span><time>${esc(dfmt(d))}</time><b>${esc(tl(c))}</b></li>`).join("")}${n > 12 ? `<li class="more">… ${esc(t("{n} taksit daha", {n: n - 12}))}</li>` : ""}</ol>`;
+    }
+    function keep(f) { if (!f || !form) return; for (const [k, v] of new FormData(f)) form[k] = String(v); }
+    function wireNew(f) {
+      f.dataset.wired = "1";
+      preview(f);
+      f.addEventListener("input", e => { const er = f.querySelector("[data-due-err]"); if (er) er.hidden = true; if (e.target.matches("[data-due-sq]")) { form.sq = e.target.value; const pos = e.target.selectionStart; draw(); const n = host.querySelector("[data-due-sq]"); n?.focus(); try { n.setSelectionRange(pos, pos); } catch {} } else preview(f); });
+      f.addEventListener("change", e => { if (e.target.matches("[data-due-key]")) { keep(f); form.key = e.target.value; form.dueDate = ""; draw(); } else preview(f); });
+      f.addEventListener("submit", async e => {
+        e.preventDefault(); if (busy) return;
+        const er = f.querySelector("[data-due-err]"), fd = new FormData(f), body = {requestId: form.req || (form.req = rid())};
+        const fail = m => { er.textContent = m; er.hidden = false; };
+        if (form.side === "payable") {
+          const src = form.src || (openInvoices().length ? "purchase" : "manual");
+          if (src === "purchase") { const o = openInvoices().find(x => x.key === fd.get("key")); if (!o) return fail(t("Alış faturasını seçin.")); body.purchases = o.ids; body.supplierName = o.name; }
+          else { for (const k of ["supplierName", "invoiceNo", "invoiceDate", "total", "branch"]) if (fd.get(k) != null) body[k] = String(fd.get(k)).trim();
+            const sup = ctx.data.suppliers().find(x => (x.name || "").trim().toLocaleLowerCase(lang) === String(body.supplierName || "").toLocaleLowerCase(lang)); if (sup) body.supplier = sup.id;
+            if (!body.supplierName) return fail(t("Tedarikçi adını girin.")); if (!body.invoiceNo) return fail(t("Fatura numarasını girin.")); if (!money(body.total)) return fail(t("Tutarı girin.")); }
+        } else {
+          body.sale = form.sale; body.kind = form.kind || "Senet";
+          for (const k of ["amount", "count", "every", "docNo", "bank", "drawer"]) if (fd.get(k) != null) body[k] = String(fd.get(k)).trim();
+          body.count = parseInt(body.count, 10) || 1; body.every = parseInt(body.every, 10) || 0;
+          if (body.kind === "Çek" && !body.bank) return fail(t("Çekin bankasını / şubesini girin."));
+        }
+        body.dueDate = String(fd.get("dueDate") || ""); body.dueTime = String(fd.get("dueTime") || "09:00"); body.note = String(fd.get("note") || "").trim();
+        if (!body.dueDate) return fail(t("Vade tarihini girin."));
+        busy = true; const btn = f.querySelector("[type=submit]"); btn.disabled = true; btn.textContent = t("Kaydediliyor…");
+        try {
+          const d = await post(form.side, body);
+          ctx.toast(t(d.duplicate ? "Bu kayıt zaten eklenmişti." : form.side === "payable" ? "Fatura vade takibine alındı." : "Alacak kaydedildi."));
+          busy = false; flash = d.id || ""; form = null; if (flash) { open.clear(); open.add(flash); } await load();
+        } catch (x) { busy = false; btn.disabled = false; btn.textContent = t(form.side === "payable" ? "Vade takibine al" : "Alacağı kaydet"); fail(x.message); }
+      });
+    }
+
+    function paymentsView() {
+      const sup = new Map(ctx.data.suppliers().map(x => [x.id, x.name || x.id])), pur = new Map(ctx.data.purchases().map(x => [x.id, x]));
+      const rows = [...ctx.data.payments().map(p => ({date: String(p.date || ""), time: p.time || "", name: sup.get(pur.get(p.purchase)?.supplier) || "—", doc: pur.get(p.purchase)?.invoice || "", method: p.method || "", c: cents(p.amount), at: p.createdAt || "", src: "Alış ödemesi"})),
+        ...ctx.data.expenses().filter(x => x.category === "Tedarikçi faturası ödemesi").map(x => ({date: String(x.date || ""), time: x.time || "", name: x.vendor || "—", doc: x.docNo || "", method: x.method || "", c: cents(x.amount), at: x.createdAt || "", src: "Elle fatura"}))]
+        .sort((a, b) => (b.date + b.time + b.at).localeCompare(a.date + a.time + a.at));
+      const month = rows.filter(r => r.date.startsWith(today.slice(0, 7))).reduce((a, r) => a + r.c, 0);
+      return `<section class="acc-card"><div class="acc-card-head"><h2>${esc(t("Tedarikçi ödemeleri"))}</h2><small>${esc(t("Bu ay {s}", {s: tl(month)}))}</small>
+        <div class="acc-f-actions">${button("Alış ekle", 'data-edit="purchases"', "small")}${button("Tüm tedarikçi ödemeleri", 'data-go="payments"', "small")}</div></div>
+        ${rows.length ? `<div class="acc-table-wrap"><table class="acc-table"><thead><tr><th>${esc(t("Tarih"))}</th><th>${esc(t("Tedarikçi"))}</th><th>${esc(t("Fatura no"))}</th><th>${esc(t("Yöntem"))}</th><th>${esc(t("Kaynak"))}</th><th class="num">${esc(t("Tutar"))}</th></tr></thead><tbody>
+        ${rows.slice(0, 15).map(r => `<tr><td data-l="${esc(t("Tarih"))}">${esc(dfmt(r.date))}${r.time ? `<small>${esc(r.time)}</small>` : ""}</td><td data-l="${esc(t("Tedarikçi"))}">${esc(r.name)}</td><td data-l="${esc(t("Fatura no"))}">${esc(r.doc || "—")}</td><td data-l="${esc(t("Yöntem"))}">${esc(t(r.method || "—"))}</td><td data-l="${esc(t("Kaynak"))}">${esc(t(r.src))}</td><td class="num strong" data-l="${esc(t("Tutar"))}">−${esc(tl(r.c))}</td></tr>`).join("")}
+        </tbody></table></div>` : `<div class="acc-empty small"><span>${esc(t("Henüz tedarikçi ödemesi yok."))}</span></div>`}</section>`;
+    }
+
+    host.addEventListener("click", async e => {
+      const b = e.target.closest("button"); if (!b || !host.contains(b)) return;
+      const dd = b.dataset;
+      if (dd.dueToggle) { const id = dd.dueToggle; open.has(id) ? (open.delete(id), act.delete(id)) : open.add(id); draw(); }
+      else if (dd.dueAct !== undefined && dd.dueFor) {
+        const id = dd.dueFor, i = items().find(x => x.id === id); if (!i) return;
+        if (dd.dueAct === "reopen") {
+          try { await post("status", {side: i.side, id, status: "open"}); ctx.toast(t("Kayıt yeniden açıldı.")); await load(); } catch (x) { ctx.toast(x.message); }
+          return;
+        }
+        if (dd.dueAct) { act.set(id, dd.dueAct); open.add(id); } else act.delete(id);
+        draw(); host.querySelector(`[data-due-id="${CSS.escape(id)}"] .due-form input`)?.focus();
+      }
+      else if (dd.dueNew) { form = {side: dd.dueNew, req: rid()}; draw(); host.querySelector("[data-due-form]")?.scrollIntoView({block: "start"}); }
+      else if (b.hasAttribute("data-due-close")) { form = null; draw(); }
+      else if (dd.dueSrc) { keep(host.querySelector("[data-due-form]")); form.src = dd.dueSrc; draw(); }
+      else if (dd.dueSale) { form.sale = dd.dueSale; form.drawer = undefined; draw(); }
+      else if (b.hasAttribute("data-due-unsale")) { form.sale = ""; draw(); }
+      else if (dd.dueKindPick) { keep(host.querySelector("[data-due-form]")); form.kind = dd.dueKindPick; draw(); }
+      else if (dd.duePlus) { const f = host.querySelector("[data-due-form]"); const base = f.invoiceDate?.value || openInvoices().find(x => x.key === form.key)?.date || today; f.dueDate.value = addDays(base, Number(dd.duePlus)); }
+      else if (dd.duePage) { st.page = Number(dd.duePage); draw(); host.scrollIntoView({block: "start"}); }
+      else if (b.hasAttribute("data-due-xlsx")) {
+        const list = filtered();
+        download(mode === "receivable" ? "alacaklar" : mode === "payable" ? "tedarikci-faturalari" : "vadesi-yaklasanlar", [{name: t(mode === "receivable" ? "Alacaklar" : mode === "payable" ? "Tedarikçi faturaları" : "Vadesi yaklaşanlar"),
+          headers: [t("Tür"), t("Ad"), t("Belge no"), t("Taksit"), t("Belge tarihi"), t("Vade"), t("Saat"), t("Banka / şube"), t("Tutar (TL)"), t("Ödenen (TL)"), t("Kalan (TL)"), t("Durum"), t("Şube"), t("Not")],
+          rows: list.map(i => [t(i.side === "payable" ? "Fatura" : i.kind), i.partyName, i.docNo, i.seqTotal > 1 ? i.seq + "/" + i.seqTotal : "", i.docDate, i.dueDate, i.dueTime, i.bank, i.amount / 100, i.paid / 100, i.open / 100, t(statusLabel[i.status] || i.status), branchName(i.site || i.branch), i.note])}]);
+      }
+    });
+    host.addEventListener("submit", async e => {
+      const f = e.target; if (f.matches("[data-due-form]")) return;
+      e.preventDefault();
+      const id = f.dataset.dueSettle || f.dataset.dueDefer || f.dataset.dueStatusForm, i = items().find(x => x.id === id); if (!i) return;
+      const fd = new FormData(f), er = f.querySelector("[data-due-err]"), btn = f.querySelector("[type=submit]");
+      if (btn.disabled) return;
+      const body = {id, side: i.side};
+      let action, ok;
+      if (f.dataset.dueSettle) {
+        action = i.side === "payable" ? "pay" : "collect";
+        const c = money(fd.get("amount")); if (c <= 0) { er.textContent = t("Tutarı girin."); er.hidden = false; return; }
+        if (c > i.open) { er.textContent = t("Tutar kalan bakiyeyi aşamaz ({s}).", {s: tl(i.open)}); er.hidden = false; return; }
+        Object.assign(body, {amount: (c / 100).toFixed(2), method: fd.get("method"), date: fd.get("date"), time: fd.get("time"), requestId: f.dataset.req || (f.dataset.req = rid())});
+        ok = t(i.side === "payable" ? "Ödeme kaydedildi: {s}" : "Tahsilat kaydedildi: {s}", {s: tl(c)});
+      } else if (f.dataset.dueDefer) {
+        action = "update"; for (const k of ["dueDate", "dueTime", "note", "bank"]) if (fd.get(k) != null) body[k] = String(fd.get(k)).trim(); ok = t("Vade güncellendi.");
+      } else { action = "status"; body.status = f.dataset.to; body.note = String(fd.get("note") || "").trim(); ok = t(f.dataset.to === "bounced" ? "Karşılıksız olarak işaretlendi." : "Kayıt iptal edildi."); }
+      btn.disabled = true; const label = btn.textContent; btn.textContent = t("Kaydediliyor…");
+      try { await post(action, body); ctx.toast(ok); act.delete(id); await load(); }
+      catch (x) { btn.disabled = false; btn.textContent = label; er.textContent = x.message; er.hidden = false; }
+    });
+    host.addEventListener("input", e => {
+      if (!e.target.matches("[data-due-q]")) return;
+      st.q = e.target.value; st.page = 1; const pos = e.target.selectionStart; draw(); const n = host.querySelector("[data-due-q]"); n?.focus(); try { n.setSelectionRange(pos, pos); } catch {}
+    });
+    host.addEventListener("change", e => {
+      const n = e.target;
+      if (n.matches("[data-due-status]")) { st.status = n.value; st.page = 1; draw(); }
+      else if (n.matches("[data-due-kind]")) { st.kind = n.value; st.page = 1; draw(); }
+      else if (n.matches("[data-due-branch]")) { st.branch = n.value; st.page = 1; draw(); }
     });
     draw(); load();
   }

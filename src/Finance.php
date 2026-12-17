@@ -76,7 +76,7 @@ final class Finance
      */
     private const CORRECTABLE = [
         'sales' => ['client','patient','animal','animalLabel','farm','method','invoice','detail','publicNotes','privateNotes','clinician','updatedAt','updatedBy','correctedAt','correctedBy'],
-        'collections' => ['method','notes','updatedAt','updatedBy','correctedAt','correctedBy'],
+        'collections' => ['method','notes','time','updatedAt','updatedBy','correctedAt','correctedBy'],
     ];
     private const NON_CASH = ['İndirim','Borç silme'];
     private static function correctable(string $key,object $old,object $new): bool
