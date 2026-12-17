@@ -20,7 +20,8 @@ if (($argv[1] ?? '')==='read') { echo (new PhoneGateway($db))->settings($argv[2]
 
 ok(PhoneGateway::DEFAULTS['smsAscii']===false,'Varsayılan hâlâ sadeleştirme');
 (new Installer($db,dirname(__DIR__)))->install('Türkçe Klinik','05551000882','turkce@example.test','Turkce-test-secret-42');
-$now=time(); $login=new DealerLogin($db,str_repeat('q',32)); $identity=new IdentityApi($db);
+// Gönderim saat penceresine (07:00–23:00 TR) bağlı kalmasın: test günün öğle saatinde çalışır.
+$now=strtotime(gmdate('Y-m-d').' 09:00:00 UTC'); $login=new DealerLogin($db,str_repeat('q',32)); $identity=new IdentityApi($db);
 $l=$login->signIn('05551000882','Turkce-test-secret-42','192.0.2.182',$now);
 $cookies=[SessionRepository::SESSION_COOKIE=>$l['token'],SessionRepository::DEVICE_COOKIE=>$l['device']];
 $actor=(new Commerce($db))->packageActor($identity->actor($cookies,$now)); $partner=$actor['partner_id'];
