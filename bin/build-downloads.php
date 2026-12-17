@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once dirname(__DIR__).'/src/autoload.php';
 
 // İndirme klasörünü hazırlar: public/download altına tüm kurulum dosyalarını toplar ve manifest.json yazar.
 // Kullanım:  php bin/build-downloads.php

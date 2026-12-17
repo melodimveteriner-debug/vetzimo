@@ -1,15 +1,16 @@
 <?php
 declare(strict_types=1);
+require_once dirname(__DIR__).'/src/autoload.php';
 
 use VetNet\Cpanel\Database;
 use VetNet\Cpanel\WorkspaceRepository;
 use VetNet\Cpanel\DealerLogin;
 
 if (PHP_SAPI !== 'cli') exit(1);
-require __DIR__ . '/../src/Database.php';
-require __DIR__ . '/../src/DealerLogin.php';
-require __DIR__ . '/../src/WorkspaceRepository.php';
-require __DIR__ . '/../src/ClinicAccess.php';
+require_once __DIR__ . '/../src/Database.php';
+require_once __DIR__ . '/../src/DealerLogin.php';
+require_once __DIR__ . '/../src/WorkspaceRepository.php';
+require_once __DIR__ . '/../src/ClinicAccess.php';
 
 if ($argc !== 6) {
     fwrite(STDERR, "Kullanım: php create-dealer.php CONFIG ŞABLON KLİNİK TELEFON EPOSTA\nŞifreyi standart girdiden verin.\n");

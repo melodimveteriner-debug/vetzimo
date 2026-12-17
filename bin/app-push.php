@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once dirname(__DIR__).'/src/autoload.php';
 // Uygulama bildirimleri: olay kuyruğu → bildirim merkezi → Android/iOS/web cihazları (cron: * * * * * php bin/app-push.php).
 if (PHP_SAPI !== 'cli') exit(1);
 $root = dirname(__DIR__);

@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once dirname(__DIR__).'/src/autoload.php';
 
 // Kullanım (cPanel Terminal):  php bin/migrate.php          -> bekleyen değişiklikleri uygular
 //                               php bin/migrate.php --check  -> sadece listeler
@@ -10,8 +11,8 @@ if (PHP_SAPI !== 'cli') {
     http_response_code(404);
     exit(1);
 }
-require __DIR__.'/../src/Database.php';
-require __DIR__.'/../src/Migrations.php';
+require_once __DIR__.'/../src/Database.php';
+require_once __DIR__.'/../src/Migrations.php';
 
 try {
     $config = require getenv('VETNET_CPANEL_CONFIG') ?: dirname(__DIR__).'/config.php';

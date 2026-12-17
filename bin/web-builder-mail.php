@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once dirname(__DIR__).'/src/autoload.php';
 
 use VetNet\Cpanel\Database;
 use VetNet\Cpanel\Notifications;
@@ -8,7 +9,7 @@ use VetNet\Cpanel\WorkspaceRepository;
 
 if (PHP_SAPI!=='cli') { http_response_code(404); exit(1); }
 $root=dirname(__DIR__);
-foreach (['Database','Totp','Notifications','WorkspaceRepository','WebBuilder'] as $class) require $root.'/src/'.$class.'.php';
+foreach (['Database','Totp','Notifications','WorkspaceRepository','WebBuilder'] as $class) require_once $root.'/src/'.$class.'.php';
 try {
     $config=require (getenv('VETNET_CPANEL_CONFIG') ?: $root.'/config.php');
     $db=Database::connect($config['dsn'],$config['username'],$config['password']);

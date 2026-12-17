@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once dirname(__DIR__).'/src/autoload.php';
 
 use VetNet\Cpanel\ClinicDirectory;
 use VetNet\Cpanel\Database;
@@ -18,8 +19,8 @@ if ($argc !== 3 || !in_array($operation, ['seed', 'verify', 'enable', 'disable']
 }
 
 $root = dirname(__DIR__);
-require $root . '/src/Database.php';
-require $root . '/src/WorkspaceRepository.php';
+require_once $root . '/src/Database.php';
+require_once $root . '/src/WorkspaceRepository.php';
 
 try {
     $config = require (getenv('VETNET_CPANEL_CONFIG') ?: $root . '/config.php');

@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once dirname(__DIR__).'/src/autoload.php';
 
 use VetNet\Cpanel\Database;
 use VetNet\Cpanel\WorkspaceRepository;
@@ -14,8 +15,8 @@ if ($argc !== 2 || !preg_match('/\A[A-Za-z0-9_-]{1,80}\z/D', $partner)) {
     exit(2);
 }
 $root = dirname(__DIR__);
-require $root.'/src/Database.php';
-require $root.'/src/WorkspaceRepository.php';
+require_once $root.'/src/Database.php';
+require_once $root.'/src/WorkspaceRepository.php';
 try {
     $config = require (getenv('VETNET_CPANEL_CONFIG') ?: $root.'/config.php');
     $db = Database::connect($config['dsn'], $config['username'], $config['password']);

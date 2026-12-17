@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once dirname(__DIR__).'/src/autoload.php';
 
 // Bayi abonelik hatırlatmaları (3 ay, 1 ay, son 48 saat): e-posta, SMS ve WhatsApp. Cron: günde bir kez (ör. 10:17).
 //   php bin/subscription-reminders.php          -> gönderir

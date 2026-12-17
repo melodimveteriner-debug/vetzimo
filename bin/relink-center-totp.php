@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once dirname(__DIR__).'/src/autoload.php';
 
 use VetNet\Cpanel\Center;
 use VetNet\Cpanel\Database;
@@ -10,7 +11,7 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 foreach (['Database','Totp','Center'] as $class) {
-    require __DIR__.'/../src/'.$class.'.php';
+    require_once __DIR__.'/../src/'.$class.'.php';
 }
 $email=strtolower(trim($argv[1] ?? ''));
 if ($argc!==2 || !filter_var($email,FILTER_VALIDATE_EMAIL)) {

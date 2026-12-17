@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once dirname(__DIR__).'/src/autoload.php';
 
 // Açık API webhook kuyruğu: klinik değişikliklerinden olay üretir (yalnız tür + kayıt kimliği), imzalı olarak gönderir,
 // başarısızları artan aralıklarla yeniden dener, eski kayıtları temizler. Cron satırı olmasa da CronGuard::runDailyJobs

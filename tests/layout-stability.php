@@ -83,7 +83,7 @@ $lvCss = (string)file_get_contents($root.'/public/livestock.css');
 ok(str_contains($lv, 'class="lv-ring lv-ring-wait" data-lv-ring>') && !str_contains($lv, 'data-lv-ring hidden>'), 'Halka gizli değil, görünmez yer tutucu olarak başlamalı');
 ok(str_contains($lv, 'ring.hidden = !total;') && str_contains($lv, 'ring.classList.remove("lv-ring-wait")'), 'Halka veri gelince görünmeli, hayvan yoksa yer bırakmamalı');
 ok(str_contains($lvCss, '.lv-ring.lv-ring-wait,.lv-ring.lv-ring-wait .fg{visibility:hidden;animation:none}'), 'Halka yer tutucu stili olmalı');
-ok(str_contains((string)file_get_contents($root.'/public/app.js'), 'import("./livestock.js?v=21")'), 'Uygulama güncel büyükbaş betiğini yüklemeli');
+ok(preg_match('/import\("\.\/livestock\.js\?v=(\d+)"\)/', (string)file_get_contents($root.'/public/app.js'), $lvv) === 1 && (int)$lvv[1] >= 21, 'Uygulama güncel büyükbaş betiğini yüklemeli');
 
 // Üst menü alt listeleri (Ayarlar, Raporlar, Hastalar…) fareyle açıldığında da ekrana sığdırılmalı: sağdan taşmasın, altta kesilmesin.
 $app = (string)file_get_contents($root.'/public/app.js');

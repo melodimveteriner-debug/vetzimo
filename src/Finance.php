@@ -75,7 +75,7 @@ final class Finance
      * "Borç silme" yöntemlerine geçiş ya da bunlardan çıkış yapılamaz (para hareketi doğurur).
      */
     private const CORRECTABLE = [
-        'sales' => ['client','patient','method','invoice','detail','publicNotes','privateNotes','clinician','updatedAt','updatedBy','correctedAt','correctedBy'],
+        'sales' => ['client','patient','animal','animalLabel','farm','method','invoice','detail','publicNotes','privateNotes','clinician','updatedAt','updatedBy','correctedAt','correctedBy'],
         'collections' => ['method','notes','updatedAt','updatedBy','correctedAt','correctedBy'],
     ];
     private const NON_CASH = ['İndirim','Borç silme'];

@@ -388,6 +388,17 @@ final class Livestock
         if (($pr->branch ?? '') !== $branch) throw new RuntimeException('Ürün bu şubenin stoğunda değil.', 422);
         if (($pr->category ?? '') === 'Hizmet' || ($pr->track ?? '') === 'Hayır') return ['move' => '', 'serial' => '', 'expiry' => ''];
         foreach ($state->stockLots ?? [] as $i => $row) if ($row->id === $lotId) { $lot = $i; break; }
+        // Partisi hiç açılmamış ürün (Excel ile ya da stokla doğrudan girilmiş): satış ekranındaki gibi "önceki stok bakiyesi"
+        // partisi ilk kullanımda oluşturulur; ürün stoğu = parti toplamı kuralı korunur.
+        if ($lot === null && $lotId === 'initial-'.$productId && $delta < 0 && (int)($pr->stock ?? 0) > 0) {
+            $has = false;
+            foreach ($state->stockLots ?? [] as $row) if (($row->product ?? '') === $productId && ($row->branch ?? '') === $branch) { $has = true; break; }
+            if (!$has) {
+                $state->stockLots[] = (object)['id' => $lotId, 'branch' => $branch, 'product' => $productId, 'received' => (string)(int)$pr->stock, 'remaining' => (string)(int)$pr->stock,
+                    'expiry' => (string)($pr->expiry ?? ''), 'serial' => (string)($pr->batch ?? ''), 'reason' => 'Önceki stok bakiyesi', 'date' => '', 'supplier' => '', 'supplierName' => '', 'buy' => '', 'sell' => (string)($pr->price ?? '')];
+                $lot = array_key_last($state->stockLots);
+            }
+        }
         if ($lot === null) throw new RuntimeException('Uygulamada kullanılan stok partisini seçin.', 422);
         $l = clone $state->stockLots[$lot];
         if ($l->product !== $productId || ($l->branch ?? '') !== $branch) throw new RuntimeException('Parti bu ürüne ait değil.', 422);
@@ -422,6 +433,15 @@ final class Livestock
             $lots[$l->product][] = ['id' => $l->id, 'serial' => (string)($l->serial ?? ''), 'expiry' => (string)($l->expiry ?? ''), 'remaining' => (int)$l->remaining,
                 'expired' => ($l->expiry ?? '') !== '' && $l->expiry < $today, 'recalled' => isset($recalled[$l->id])];
         }
+        // Partisi açılmamış, stoğu olan ürün: tek "önceki stok bakiyesi" partisi gösterilir (ilk kullanımda kalıcı olur).
+        $withLots = [];
+        foreach ($state->stockLots ?? [] as $l) if (($l->branch ?? '') === $branch) $withLots[$l->product] = true;
+        foreach ($state->products ?? [] as $pr) {
+            if (($pr->branch ?? '') !== $branch || isset($withLots[$pr->id]) || ($pr->category ?? '') === 'Hizmet' || ($pr->track ?? '') === 'Hayır' || (int)($pr->stock ?? 0) <= 0) continue;
+            $exp = (string)($pr->expiry ?? '');
+            $lots[$pr->id][] = ['id' => 'initial-'.$pr->id, 'serial' => (string)($pr->batch ?? ''), 'expiry' => $exp, 'remaining' => (int)$pr->stock,
+                'expired' => $exp !== '' && $exp < $today, 'recalled' => isset($recalled['initial-'.$pr->id])];
+        }
         foreach ($lots as &$ls) usort($ls, static fn($x, $y) => [$x['expiry'] === '' ? '9999' : $x['expiry']] <=> [$y['expiry'] === '' ? '9999' : $y['expiry']]);
         unset($ls);
         $rules = [];
@@ -450,6 +470,7 @@ final class Livestock
         return match ($view) {
             'summary' => $this->summary($p, $a, $branch),
             'farms' => ['farms' => $this->farms($p, $branch)],
+            'saleTargets' => $this->saleTargets($p, $branch, $q),
             'animals' => $this->animals($p, $a, $branch, $q),
             'animal' => $this->card($p, $a, (string)($q['id'] ?? '')),
             'farm' => $this->farmCard($p, $a, (string)($q['id'] ?? '')),
@@ -486,6 +507,44 @@ final class Livestock
             FROM lv_farm f WHERE f.partner_id=? AND f.archived=0$w ORDER BY f.name", [$p, ...$args]);
         foreach ($rows as &$r) { $r['kindLabel'] = self::FARM_KINDS[$r['kind']] ?? $r['kind']; $r['animals'] = (int)$r['animals']; $r['open_cases'] = (int)$r['open_cases']; }
         return $rows;
+    }
+
+    /**
+     * Satış formu: seçilen müşteriye ait işletmeler ve aktif hayvanları. İşletme müşteriye üç yoldan bağlanır:
+     * işletme kartındaki müşteri bağlantısı, aynı cep telefonu (son 10 hane) ya da aynı sahip adı. Büyük sürülerde
+     * tek seferde en fazla 600 hayvan döner; küpe/ad aramasıyla daraltılır.
+     */
+    private function saleTargets(string $p, ?string $branch, array $q): array
+    {
+        $client = mb_substr(trim((string)($q['client'] ?? '')), 0, 80);
+        $phone = substr(preg_replace('/\D+/', '', (string)($q['phone'] ?? '')), -10);
+        $name = mb_substr(trim((string)($q['name'] ?? '')), 0, 160);
+        $farmId = (string)($q['farm'] ?? '');
+        $or = []; $args = [$p];
+        if ($client !== '') { $or[] = 'f.client_id=?'; $args[] = $client; }
+        if (strlen($phone) === 10) { $or[] = "RIGHT(REGEXP_REPLACE(f.phone,'[^0-9]',''),10)=?"; $args[] = $phone; }
+        if (mb_strlen($name) >= 3) { $or[] = 'f.owner_name=?'; $args[] = $name; }
+        if (preg_match('/\A[a-f0-9]{24}\z/', $farmId)) { $or[] = 'f.id=?'; $args[] = $farmId; }
+        if (!$or) return ['farms' => [], 'more' => false];
+        [$w, $bargs] = $this->branchSql($branch);
+        $farms = $this->all('SELECT f.id,f.name,f.owner_name,f.kind FROM lv_farm f WHERE f.partner_id=? AND f.archived=0 AND ('.implode(' OR ', $or).')'.$w.' ORDER BY f.name LIMIT 40', [...$args, ...$bargs]);
+        if (!$farms) return ['farms' => [], 'more' => false];
+        $ids = array_column($farms, 'id');
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        $sql = "SELECT id,farm_id,tag,name,species,grp FROM lv_animal WHERE partner_id=? AND farm_id IN ($in) AND status='aktif'";
+        $aargs = [$p, ...$ids];
+        if (($term = trim((string)($q['q'] ?? ''))) !== '') {
+            $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_substr($term, 0, 40)).'%';
+            $sql .= ' AND (tag LIKE ? OR rfid LIKE ? OR name LIKE ?)'; array_push($aargs, $like, $like, $like);
+        }
+        $rows = $this->all($sql.' ORDER BY farm_id, tag IS NULL, tag LIMIT 601', $aargs);
+        $more = count($rows) > 600; if ($more) array_pop($rows);
+        $by = [];
+        foreach ($rows as $r) $by[$r['farm_id']][] = ['id' => $r['id'], 'tag' => (string)($r['tag'] ?? ''), 'name' => (string)$r['name'],
+            'species' => self::SPECIES[$r['species']] ?? $r['species'], 'group' => (string)$r['grp']];
+        $out = [];
+        foreach ($farms as $f) $out[] = ['id' => $f['id'], 'name' => (string)$f['name'], 'owner' => (string)$f['owner_name'], 'animals' => $by[$f['id']] ?? []];
+        return ['farms' => $out, 'more' => $more];
     }
 
     private function animals(string $p, array $a, ?string $branch, array $q): array

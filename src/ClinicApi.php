@@ -222,6 +222,11 @@ final class ClinicApi
                     StayIcu::seal($row, $previous[$id] ?? null, $actor, $now);
                     if (isset($row->careOrders) || isset($row->icuVitals) || isset($row->icuInfusions)) $sealedStays[] = $row;
                 }
+                // Büyükbaş satışı: hayvan/işletme kimliği (24 hane onaltılık) ve kısa etiket; hasta alanı boş kalır.
+                if ($key === 'sales' && ($previous[$id] ?? null) != $row) {
+                    foreach (['animal', 'farm'] as $lvField) if (isset($row->$lvField) && (!is_string($row->$lvField) || !preg_match('/\A(?:[a-f0-9]{24})?\z/D', $row->$lvField))) throw new RuntimeException('Büyükbaş hayvan seçimi geçersiz.', 422);
+                    if (isset($row->animalLabel) && (!is_string($row->animalLabel) || mb_strlen($row->animalLabel) > 240)) throw new RuntimeException('Büyükbaş hayvan etiketi çok uzun.', 422);
+                }
                 if($key==='vaccineCatalog') {
                     foreach(['offsetDays','renewEvery'] as $field) if(isset($row->$field) && !preg_match('/\A[0-9]{1,4}\z/',$row->$field)) throw new RuntimeException('Yenileme aralığı sıfır veya pozitif tamsayı olmalıdır.',422);
                 }

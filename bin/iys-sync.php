@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once dirname(__DIR__).'/src/autoload.php';
 
 // İYS eşitlemesi: imzalı onay formlarındaki ticari ileti tercihlerini kuyruğa alır, İYS'ye bildirir, İYS'deki değişiklikleri
 // (vatandaş retleri dahil) çeker. Cron satırı olmasa da CronGuard::runDailyJobs on dakikada bir başlatır; kilit tek süreç sağlar.

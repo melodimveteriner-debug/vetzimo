@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once dirname(__DIR__).'/src/autoload.php';
 
 // Ekip profilleri günlük görevi: yarın doğum günü olan ekip üyeleri için bayi yöneticilerine kısa SMS ("Yarın Ayşe Yılmaz doğum günü.")
 // ve biten ayın puan kapanışı. Cron satırı olmasa da CronGuard::runDailyJobs günde bir kez (09:00-20:00) başlatır.

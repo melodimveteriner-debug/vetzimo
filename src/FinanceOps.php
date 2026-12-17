@@ -75,9 +75,10 @@ final class FinanceOps
             if (isset($old['sales'][$row->id])) continue;
             $ok = ($row->duplicateOk ?? '') === '1'; unset($row->duplicateOk);
             if ($ok || ($row->client ?? '') === '') continue;
-            $key = ($row->client ?? '').'|'.($row->patient ?? '').'|'.self::cents($row->amount ?? 0).'|'.md5((string)($row->items ?? '').'|'.($row->detail ?? ''));
+            // Büyükbaşta hasta alanı boştur; aynı çiftçiye farklı hayvanlar için yapılan satışlar çift sayılmaz.
+            $key = ($row->client ?? '').'|'.($row->patient ?? '').'|'.(is_string($row->animal ?? null) ? $row->animal : '').'|'.(is_string($row->farm ?? null) ? $row->farm : '').'|'.self::cents($row->amount ?? 0).'|'.md5((string)($row->items ?? '').'|'.($row->detail ?? ''));
             foreach ($old['sales'] ?? [] as $o) {
-                $ok2 = ($o->client ?? '').'|'.($o->patient ?? '').'|'.self::cents($o->amount ?? 0).'|'.md5((string)($o->items ?? '').'|'.($o->detail ?? ''));
+                $ok2 = ($o->client ?? '').'|'.($o->patient ?? '').'|'.(is_string($o->animal ?? null) ? $o->animal : '').'|'.(is_string($o->farm ?? null) ? $o->farm : '').'|'.self::cents($o->amount ?? 0).'|'.md5((string)($o->items ?? '').'|'.($o->detail ?? ''));
                 if ($ok2 === $key && $recent($o)) throw new RuntimeException('Çift satış engellendi: aynı müşteriye aynı kalemlerle 2 dakika içinde satış zaten kaydedildi. Bilerek tekrar kaydediyorsanız “Yine de kaydet” ile onaylayın.', 409);
             }
         }

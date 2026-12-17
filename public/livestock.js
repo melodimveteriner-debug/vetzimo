@@ -276,7 +276,7 @@ export function mountLivestock(root, ctx) {
     const paint = () => {
       const p = list.find(x => x.id === sel.value);
       const nm = f.querySelector(`[name=${nameField}]`); if (p && nm) nm.value = p.name;
-      lot.innerHTML = !p || !p.tracked ? `<option value="">${T("Parti gerekmez")}</option>` : p.lots.length ? p.lots.map((l, i) => `<option value="${esc(l.id)}" ${l.expired || l.recalled ? "disabled" : ""} ${i === p.lots.findIndex(x => !x.expired && !x.recalled) ? "selected" : ""}>${esc(l.serial || l.id)} · SKT ${fmtD(l.expiry)} · ${l.remaining}${l.expired ? " · " + T("SKT geçti") : ""}${l.recalled ? " · " + T("geri çağrıldı") : ""}</option>`).join("") : `<option value="">${T("Stokta parti yok")}</option>`;
+      lot.innerHTML = !p || !p.tracked ? `<option value="">${T("Parti gerekmez")}</option>` : p.lots.length ? p.lots.map((l, i) => `<option value="${esc(l.id)}" ${l.expired || l.recalled ? "disabled" : ""} ${i === p.lots.findIndex(x => !x.expired && !x.recalled) ? "selected" : ""}>${esc(l.serial || (String(l.id).startsWith("initial-") ? T("Mevcut stok") : l.id))} · SKT ${fmtD(l.expiry)} · ${l.remaining}${l.expired ? " · " + T("SKT geçti") : ""}${l.recalled ? " · " + T("geri çağrıldı") : ""}</option>`).join("") : `<option value="">${T("Stokta parti yok")}</option>`;
       if (info) {
         const sp = species || f.querySelector("[name=species]")?.value, rt = route || f.querySelector("[name=route]")?.value || "";
         const rts = rt.split(/\s*,\s*/).filter(Boolean), hits = (p?.rules || []).filter(r => r.species === sp && (r.route === "" || rts.includes(r.route)));
@@ -741,7 +741,7 @@ export function mountLivestock(root, ctx) {
       </div>
       ${active ? `<div class="lv-actions main">
         <button type="button" class="button primary" data-act="case">${T("Vaka aç")}</button><button type="button" class="button" data-act="exam">${T("Muayene")}</button>
-        <button type="button" class="button" data-act="plan">${T("Tedavi planı")}</button><button type="button" class="button" data-act="admin">${T("Uygulama kaydet")}</button>
+        <button type="button" class="button" data-act="plan">${T("Tedavi planı")}</button><button type="button" class="button" data-act="admin">${T("Uygulama kaydet")}</button>${ctx.sell ? `<button type="button" class="button" data-act="sell">${T("Satış yap")}</button>` : ""}
         <div class="lv-menu"><button type="button" class="button" data-act="events" aria-haspopup="true">${T("Kayıt ekle")} ▾</button><div class="lv-menu-list" hidden>${Object.entries(KINDS).filter(([k]) => k !== "move" && (a.sex === "D" || !["heat", "insemination", "pregcheck", "calving", "abort", "dryoff", "milk", "mastitis", "sync_in", "sync_out", "fresh", "ram"].includes(k))
           && (["sigir", "manda"].includes(a.species) ? !["famacha", "fec", "shearing", "ram"].includes(k) : k !== "fresh")).map(([k, l]) => `<button type="button" data-ev="${k}">${T(l)}</button>`).join("")}</div></div>
         <div class="lv-menu"><button type="button" class="button" data-act="more" aria-haspopup="true">${T("Diğer")} ▾</button><div class="lv-menu-list" hidden>
@@ -782,7 +782,9 @@ export function mountLivestock(root, ctx) {
       ["html", "", "html", {html: `<p class="lv-info" data-wd-info></p>`}], ["html", "", "html", {html: doseHelper(c.lastWeight)}], ["note", "Not", "text", {wide: true}]],
       d => { if (!d.route) throw new Error(T("En az bir uygulama yolu işaretleyin.")); return post({op: "plan.save", animal: a.id, case: caseId || d.case, ...d, starts: when(d.starts)}); },
       {after: f => { wireDose(f); f._routes = wireRoutes(f); f.querySelector("[name=lot]") || f.insertAdjacentHTML("beforeend", '<select name="lot" hidden></select>'); productPicker(f, {species: a.species}); wireDrug(f, {species: a.species}); }});
-    const acts = {case: () => caseOpen(), exam: () => examForm(), plan: () => planForm(), admin: () => adminForm(c, {caseId: openCases[0]?.id || ""})};
+    const acts = {case: () => caseOpen(), exam: () => examForm(), plan: () => planForm(), admin: () => adminForm(c, {caseId: openCases[0]?.id || ""}),
+      sell: () => ctx.sell && ctx.sell({animal: a.id, farm: c.farm?.id || "", owner: c.farm?.owner || "", phone: c.farm?.phone || "",
+        label: [a.tag || T("Küpesiz"), a.name, T(SPECIES[a.species] || a.species)].filter(Boolean).join(" · ") + (c.farm?.name ? " — " + c.farm.name : "")})};
     body.querySelectorAll("[data-act]").forEach(b => acts[b.dataset.act] && (b.onclick = acts[b.dataset.act]));
     body.querySelectorAll("[data-exam]").forEach(b => b.onclick = () => examForm(b.dataset.exam));
     body.querySelectorAll("[data-plan]").forEach(b => b.onclick = () => planForm(b.dataset.plan));
@@ -844,7 +846,7 @@ export function mountLivestock(root, ctx) {
     const sp = {}; d.counts.forEach(x => { sp[x.species] = (sp[x.species] || 0) + +x.n; });
     body.innerHTML = `<a class="lv-back" href="#buyukbas/isletmeler">← ${T("İşletmeler")}</a>
       <header class="lv-animal-head"><div><h2>${esc(f.name)}</h2><p class="lv-muted">${esc(T(f.kindLabel))}${f.reg_no ? " · " + esc(f.reg_no) : ""} · ${esc(f.owner_name || "")} ${esc(f.phone || "")}</p><p class="lv-muted">${esc(f.address || "")}${f.lat ? ` · <a href="https://www.openstreetmap.org/?mlat=${encodeURIComponent(f.lat)}&mlon=${encodeURIComponent(f.lng)}#map=15/${encodeURIComponent(f.lat)}/${encodeURIComponent(f.lng)}" target="_blank" rel="noopener">${T("Haritada aç")}</a>` : ""}</p></div></header>
-      ${canWrite ? `<div class="lv-actions main"><button type="button" class="button primary" data-a="animal">${T("Hayvan ekle")}</button><button type="button" class="button" data-a="tank">${T("Tank sütü")}</button><button type="button" class="button" data-a="visit">${T("Ziyaret planla")}</button><button type="button" class="button" data-a="batch">${T("Toplu uygulama")}</button><button type="button" class="button" data-a="edit">${T("Düzenle")}</button><button type="button" class="button" data-a="export">${T("Dışa aktar")}</button><button type="button" class="button" data-a="archive">${T("Arşivle")}</button></div>` : ""}
+      ${canWrite ? `<div class="lv-actions main"><button type="button" class="button primary" data-a="animal">${T("Hayvan ekle")}</button><button type="button" class="button" data-a="tank">${T("Tank sütü")}</button><button type="button" class="button" data-a="visit">${T("Ziyaret planla")}</button>${ctx.sell ? `<button type="button" class="button" data-a="sell">${T("Satış yap")}</button>` : ""}<button type="button" class="button" data-a="batch">${T("Toplu uygulama")}</button><button type="button" class="button" data-a="edit">${T("Düzenle")}</button><button type="button" class="button" data-a="export">${T("Dışa aktar")}</button><button type="button" class="button" data-a="archive">${T("Arşivle")}</button></div>` : ""}
       <div class="lv-kpis">${Object.entries(SPECIES).map(([k, l]) => sp[k] ? `<div class="lv-kpi"><span>${T(l)}</span><b>${sp[k]}</b></div>` : "").join("")}<div class="lv-kpi"><span>${T("Açık vaka")}</span><b>${d.cases.length}</b></div></div>
       <div class="lv-cols">
         ${card("Gruplar / padoklar", d.groups.length ? `<div class="lv-list">${d.groups.map(g => `<div class="lv-row"><b>${esc(g.grp || T("Grupsuz"))}</b><span>${g.n} ${T("hayvan")}</span></div>`).join("")}</div>` : empty("Grup yok."))}
@@ -858,6 +860,7 @@ export function mountLivestock(root, ctx) {
         ["liters", "Litre", "number", {required: true, step: "0.1"}], ["fat", "Yağ %", "number", {step: "0.01"}], ["protein", "Protein %", "number", {step: "0.01"}], ["scc", "Somatik hücre (/mL)", "number"],
         ["source", "Kaynak", "select", {items: [["manuel", T("Elle")], ["cihaz", T("Cihaz")], ["mandira", T("Mandıra")]]}]], dd => post({op: "tank.save", farm: f.id, ...dd})),
       visit: () => visitForm({farm_id: f.id}),
+      sell: () => ctx.sell && ctx.sell({farm: f.id, client: f.client_id || "", owner: f.owner_name || "", phone: f.phone || "", label: f.name + " · " + T("işletme geneli")}),
       export: async () => { const x = await get({view: "export", farm: f.id}); const blob = new Blob([JSON.stringify(x, null, 1)], {type: "application/json"}); const u = URL.createObjectURL(blob); const l = Object.assign(document.createElement("a"), {href: u, download: `vetzimo-buyukbas-${f.name.replace(/[^\p{L}\p{N}]+/gu, "-")}-${today()}.json`}); document.body.append(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); },
       archive: () => ask(T("İşletmeyi arşivle"), [["html", "", "html", {html: `<p>${T("Aktif hayvanı olan işletme arşivlenemez. Kayıtlar silinmez.")}</p>`}]], () => post({op: "farm.archive", id: f.id}).then(r => { farmsCache = null; setTimeout(() => go("isletmeler")); return r; }), {label: "Arşivle"}),
     };

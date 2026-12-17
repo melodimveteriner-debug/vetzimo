@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once dirname(__DIR__).'/src/autoload.php';
 // Yönetici gelişmiş panel verisini önceden hesaplar (cron: */10 * * * * php bin/center-analytics.php).
 if (PHP_SAPI !== 'cli') exit(1);
 $root = dirname(__DIR__);

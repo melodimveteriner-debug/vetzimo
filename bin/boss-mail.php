@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once dirname(__DIR__).'/src/autoload.php';
 
 // Günlük patron raporu e-postası: saati gelen (varsayılan 20:00) bayilere o günün Patron Ekranı özeti, şube şube.
 // Cron satırı olmasa da CronGuard::runDailyJobs birkaç dakikada bir başlatır; görevin kilidi tek çalışmayı garanti eder.

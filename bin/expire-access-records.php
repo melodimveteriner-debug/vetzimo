@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once dirname(__DIR__).'/src/autoload.php';
 
 use VetNet\Cpanel\Database;
 
@@ -9,7 +10,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 $root=dirname(__DIR__);
-require $root.'/src/Database.php';
+require_once $root.'/src/Database.php';
 $configPath=getenv('VETNET_CPANEL_CONFIG')?:$root.'/config.php';
 if (!is_file($configPath)) {
     if (class_exists('VetNet\\Cpanel\\CronGuard')) VetNet\Cpanel\CronGuard::finish('error',isset($error)&&$error instanceof Throwable?mb_substr(get_class($error).': '.$error->getMessage(),0,240):null);

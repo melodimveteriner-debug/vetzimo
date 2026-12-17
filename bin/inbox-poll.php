@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once dirname(__DIR__).'/src/autoload.php';
 // Zamanlanmış görev (her 1-2 dakikada bir): IMAP ile bağlanan klinik e-posta kutularındaki yeni iletileri gelen kutusuna alır.
 // Örnek cron: * * * * * php /home/KULLANICI/public_html/bin/inbox-poll.php
 use VetNet\Cpanel\Database;

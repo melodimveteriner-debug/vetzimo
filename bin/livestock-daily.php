@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once dirname(__DIR__).'/src/autoload.php';
 
 // Büyükbaş günlük görevi (cron satırı olmasa da CronGuard::runDailyJobs günde bir kez 07:00-20:00 arasında başlatır):
 //  1) Etkin rasyonu "depodan düş" işaretli grupların günlük yem tüketimi yem deposundan düşülür (dün + bugün; tekrar çalışırsa çift düşüm yok).
