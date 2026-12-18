@@ -451,6 +451,36 @@ final class Center
             return ['id'=>$partner,'link'=>'/app#aktivasyon/'.$token,'name'=>$name,'phone'=>$phone,'email'=>$email];
         } catch(\Throwable $e){if ($ownsTransaction) $this->db->rollBack();throw $e;}
     }
+    /**
+     * Bayi yöneticisi hesabını henüz etkinleştirmediyse yeni aktivasyon bağlantısı (3 gün). Önceki bağlantılar geçersiz olur;
+     * etkinleştirilmiş hesapta bağlantı üretilmez (giriş için "Şifremi unuttum" kullanılır). Gönderimi çağıran yapar.
+     * @return array{id:string,link:string,name:string,phone:string,email:string}
+     */
+    public function reissueActivation(array $actor,string $partnerId,int $now): array
+    {
+        if(!preg_match('/\A[a-f0-9]{32}\z/',$partnerId)) throw new RuntimeException('Bayi seçin.',422);
+        $own=!$this->db->inTransaction();
+        if($own) $this->db->beginTransaction();
+        try {
+            $q=$this->db->prepare('SELECT id,name,email,phone,active FROM partner_account WHERE id=? FOR UPDATE');$q->execute([$partnerId]);$p=$q->fetch();
+            if(!$p) throw new RuntimeException('Bayi bulunamadı.',404);
+            if(!(int)$p['active']) throw new RuntimeException('Bayi pasif; önce bayiyi etkinleştirin.',409);
+            $q=$this->db->prepare("SELECT m.id,m.status,a.identifier AS phone FROM identity_membership m JOIN identity_account a ON a.id=m.account_id WHERE m.partner_id=? AND m.role='dealer' ORDER BY m.status='pending' DESC LIMIT 1 FOR UPDATE");
+            $q->execute([$partnerId]);$m=$q->fetch();
+            if(!$m) throw new RuntimeException('Bayi yöneticisi üyeliği bulunamadı.',404);
+            if($m['status']!=='pending') throw new RuntimeException('Bayi yöneticisi hesabını zaten etkinleştirmiş. Giriş yapamıyorsa giriş ekranındaki "Şifremi unuttum" ile telefonundan yeni şifre alabilir.',409);
+            // Kötüye kullanım sınırı: aynı bayiye 10 dakikada en çok 3 yeni bağlantı.
+            $c=$this->db->prepare("SELECT COUNT(*) FROM center_audit WHERE action='partner.activation.resent' AND target_id=? AND created_at>FROM_UNIXTIME(?)");
+            $c->execute([$partnerId,$now-600]);
+            if((int)$c->fetchColumn()>=3) throw new RuntimeException('Bu bayiye kısa sürede çok fazla bağlantı gönderildi; birkaç dakika sonra tekrar deneyin.',429);
+            $this->db->prepare('UPDATE identity_activation SET used=1 WHERE membership_id=?')->execute([$m['id']]);
+            $token=bin2hex(random_bytes(32));
+            $this->db->prepare('INSERT INTO identity_activation(token_hash,membership_id,expires) VALUES (?,?,?)')->execute([hash('sha256',$token),$m['id'],$now+259200]);
+            $this->audit($actor['account_id'],'partner.activation.resent',$partnerId);
+            if($own) $this->db->commit();
+            return ['id'=>$partnerId,'link'=>'/app#aktivasyon/'.$token,'name'=>(string)$p['name'],'phone'=>(string)($p['phone']?:$m['phone']),'email'=>(string)$p['email']];
+        } catch(\Throwable $e){ if($own&&$this->db->inTransaction()) $this->db->rollBack(); throw $e; }
+    }
     public function toggle(array $actor,object $input,int $now): void
     {
         if(!is_string($input->partnerId ?? null)||!is_bool($input->active ?? null)) throw new RuntimeException('Bayi durumu geçersiz.',422);

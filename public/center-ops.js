@@ -781,6 +781,7 @@ export async function mountCenterSuite(ui,session){
 .ph-contact a,.ph-contact button{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 12px;border-radius:10px;border:1px solid var(--admin-line,#d9e3dc);background:transparent;color:var(--admin-ink,#142c25);text-decoration:none;font:600 13px/1.2 inherit;cursor:pointer}
 .ph-contact a:hover,.ph-contact button:hover{border-color:var(--admin-brand,#215c45)}
 .ph-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px}
+.ph-act{display:grid;gap:8px;padding:12px 14px;border-radius:12px;border:1px solid #f59e0b;background:#fffbeb;color:#78350f}.ph-act p{margin:0}.ph-act>button{justify-self:start;min-height:36px;padding:6px 14px;border-radius:10px;border:0;background:#d97706;color:#fff;font-weight:600;cursor:pointer}.ph-act>button:disabled{opacity:.6;cursor:wait}.ph-act-out{display:grid;gap:6px;font-size:13px}.ph-act-link{display:flex;gap:6px;flex-wrap:wrap}.ph-act-link input{flex:1 1 220px;min-width:0;padding:6px 8px;border-radius:8px;border:1px solid #d6d3d1;font:12px ui-monospace,monospace}.ph-act-link button{min-height:32px;padding:5px 12px;border-radius:8px;border:1px solid #d97706;background:#fff;color:#92400e;cursor:pointer}.ph-act-err{color:#b91c1c;font-weight:600}.center-dark .ph-act{background:#2a1d06;color:#fde68a;border-color:#b45309}.center-dark .ph-act-link input{background:#1c1917;color:#e7e5e4;border-color:#57534e}.center-dark .ph-act-link button{background:#1c1917;color:#fcd34d}.center-dark .ph-act-err{color:#fca5a5}
 .ph-kpi{padding:10px 12px;border-radius:12px;border:1px solid var(--admin-line,#d9e3dc);min-width:0}
 .ph-kpi b{display:block;font-size:20px;font-variant-numeric:tabular-nums;line-height:1.2;overflow-wrap:anywhere}.ph-kpi span{font-size:12px;color:var(--admin-muted,#4f645a)}
 .ph-kpi.warn b{color:#b45309}.ph-kpi.bad b{color:#b91c1c}.center-dark .ph-kpi.warn b{color:#fcd34d}.center-dark .ph-kpi.bad b{color:#fca5a5}
@@ -1012,6 +1013,27 @@ export async function mountCenterSuite(ui,session){
    bar.append(topRow,alert,kpis,nav);
   } else bar.append(topRow,kpis,nav);
   if(hub.error)bar.append(el('p','Bayi özeti yüklenemedi: '+hub.error,{className:'muted'}));
+  // Bayi yöneticisi aktivasyonu tamamlamadıysa: yeni 3 günlük bağlantı (eskiler iptal) SMS + e-posta ile; bağlantı kopyalanabilir.
+  if((data.members||[]).some(m=>m.role==='dealer'&&m.status==='pending')){
+   const act=el('div','',{className:'ph-act',role:'status'});
+   const msg=el('p','Bayi yöneticisi hesabını henüz etkinleştirmedi. Bağlantı açılmadıysa veya süresi dolduysa yenisini gönderin; önceki bağlantılar geçersiz olur.');
+   const out=el('div','',{className:'ph-act-out'});
+   const send=el('button','🔁 Aktivasyon bağlantısını tekrar gönder',{type:'button',className:'primary'});
+   send.addEventListener('click',async()=>{
+    send.disabled=true;out.replaceChildren(el('span','Gönderiliyor…'));
+    try{
+     const r=await call('partner-reactivate',{partnerId:id});
+     const lab={sent:'gönderildi',whatsapp:'WhatsApp ile gönderildi',failed:'gönderilemedi',off:'kanal kapalı'};
+     out.replaceChildren(el('b','✓ Yeni bağlantı hazır (3 gün geçerli).'),el('span','SMS ('+(r.phone||'—')+'): '+(lab[r.sms]||r.sms)+' · E-posta: '+(lab[r.mail]||r.mail)));
+     const link=el('input','',{type:'text',readOnly:true,value:r.url||'',ariaLabel:'Aktivasyon bağlantısı'});
+     const copy=el('button','Bağlantıyı kopyala',{type:'button'});
+     copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(link.value);copy.textContent='Kopyalandı ✓';}catch{link.select();}});
+     const row=el('div','',{className:'ph-act-link'});row.append(link,copy);out.append(row);
+    }catch(error){out.replaceChildren(el('span',error.message,{className:'ph-act-err'}));}
+    finally{send.disabled=false;}
+   });
+   act.append(msg,send,out);topRow.after(act);
+  }
   if(hubBar?.isConnected)hubBar.replaceWith(bar);else content.before(bar);
   hubBar=bar;
   hubUrl(id,section);

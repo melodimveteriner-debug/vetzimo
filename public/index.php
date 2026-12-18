@@ -1296,7 +1296,7 @@ try {
         $center=new Center($db,$config);
         // Departmanlar yalnız kendi işlemlerini yapar (sunucuda zorunlu); diğer her şey merkez sahibine aittir.
         $departmentActions=[
-            'dealer'=>['GET'=>['info-requests','saas-orders','paytr','tebpos','subscriptions','plans','addons','addon-partner','partners','partner','partner-hub','appearance'],'POST'=>['info-request-status','saas-orders','teb-check','teb-approve','subscription','subscription-upgrade','subscription-upgrade-end','addon-load','addon-credit','partner-note','reauth']],
+            'dealer'=>['GET'=>['info-requests','saas-orders','paytr','tebpos','subscriptions','plans','addons','addon-partner','partners','partner','partner-hub','appearance'],'POST'=>['info-request-status','saas-orders','teb-check','teb-approve','subscription','subscription-upgrade','subscription-upgrade-end','addon-load','addon-credit','partner-note','partner-reactivate','reauth']],
             'support'=>['GET'=>['appearance','contact-messages','contact-message'],'POST'=>['reauth','contact-reply','contact-status','contact-delete']],
         ];
         $allowedDepartments=array_keys(array_filter($departmentActions,static fn(array $m): bool=>in_array($action,$m[$method] ?? [],true)));
@@ -1746,6 +1746,20 @@ try {
                 $n=$commerce->endUpgrade($partnerId);
                 $center->audit($actor['account_id'],'subscription.upgrade_ended',$partnerId);
                 reply(['ok'=>true,'ended'=>$n]);
+            }
+            if ($action==='partner-reactivate') {
+                // Bayi yöneticisi aktivasyonu tamamlamadıysa yeni 3 günlük bağlantı: eskiler iptal, SMS + e-posta (otomatik demo ile aynı yol).
+                $reissued=$center->reissueActivation($actor,is_string($body->partnerId ?? null)?$body->partnerId:'',$now);
+                $demoAuto=new VetNet\Cpanel\DemoAuto($db,(string)$config['rateSecret']);
+                $person='';
+                try {
+                    $q=$db->prepare('SELECT l.name FROM clinic_lead_review r JOIN clinic_lead l ON l.id=r.lead_id WHERE r.trial_partner=? LIMIT 1');
+                    $q->execute([$reissued['id']]);
+                    $person=trim((string)($q->fetchColumn() ?: ''));
+                } catch (\PDOException) {}
+                $sent=$demoAuto->sendActivation($reissued,$origin,new VetNet\Cpanel\CenterContact($db,(string)($config['encryptionKey'] ?? '')),
+                    new VetNet\Cpanel\PhoneGateway($db),$demoAuto->settings()['linePartner'],'reactivate:'.$reissued['id'],$now,$person ?: $reissued['name']);
+                reply($sent+['phone'=>VetNet\Cpanel\DemoAuto::mask($reissued['phone']),'email'=>$reissued['email'],'url'=>$origin.$reissued['link']]);
             }
             if ($action==='permissions') {
                 $center->savePermissions($actor,$body);
@@ -2314,6 +2328,20 @@ try {
             throw $error;
         }
     }
+    if (preg_match('~\A/k/([A-Za-z0-9]{10})\z~',$path,$shortMatch) && $method==='GET') {
+        // SMS kısa bağlantısı (SmsCompliance::shortLinks: demo aktivasyonu, şifre, ödeme vb.) onam bağlantısıyla aynı /k/ yolunu
+        // paylaşır. Önce kısa bağlantı tablosuna bakılır; yalnız kayıtlı kendi bağlantımıza yönlenir. Bulunamazsa aşağıdaki
+        // onam formu bağlantısı denenir (o da yoksa "Bağlantı geçersiz" sayfası; tahmin denemeleri IP başına sınırlıdır).
+        $target=VetNet\Cpanel\SmsCompliance::resolveLink($db,$shortMatch[1],$now);
+        $own=$target!==null?parse_url($target,PHP_URL_HOST):null;
+        if ($target!==null && is_string($own) && (in_array(strtolower($own),array_filter([strtolower((string)parse_url($origin,PHP_URL_HOST)),strtolower((string)($_SERVER['HTTP_HOST']??''))]),true) || preg_match('~(^|\.)vetzimo\.com\z~i',$own))) {
+            header('Cache-Control: no-store');
+            header('Referrer-Policy: no-referrer');
+            header('X-Robots-Tag: noindex');
+            header('Location: '.$target,true,302);
+            exit;
+        }
+    }
     if (preg_match('~\A/k/([A-Za-z0-9]{10})\z~',$path,$consentMatch) && in_array($method,['GET','POST'],true)) {
         // Onam formunun hesapsız imza bağlantısı (SMS / WhatsApp / e-posta ile gönderilir; imzadan sonra geçersizleşir).
         $consentLinks=new VetNet\Cpanel\ClinicConsent($db,$origin);
@@ -2332,23 +2360,6 @@ try {
             http_response_code($error->getCode()===410?410:404);
             echo '<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Onam formu</title><link rel="stylesheet" href="/permit-sign.css?v=6"><main class="pm"><section class="pm-card"><h1>'.($error->getCode()===410?'Form kapandı':'Bağlantı geçersiz').'</h1><p>'.htmlspecialchars($error->getMessage(),ENT_QUOTES,'UTF-8').'</p></section></main></html>';
         }
-        exit;
-    }
-    if (preg_match('~\A/k/([A-Za-z0-9]{10})\z~',$path,$shortMatch) && $method==='GET') {
-        // SMS kısa bağlantısı (SmsCompliance::shortLinks): yalnız kayıtlı kendi bağlantımıza yönlenir; tahmin denemeleri IP başına sınırlanır.
-        header('Cache-Control: no-store');
-        header('Referrer-Policy: no-referrer');
-        header('X-Robots-Tag: noindex');
-        $target=VetNet\Cpanel\SmsCompliance::resolveLink($db,$shortMatch[1],$now);
-        $own=$target!==null?parse_url($target,PHP_URL_HOST):null;
-        if ($target===null || !is_string($own) || !in_array(strtolower($own),array_filter([strtolower((string)parse_url($origin,PHP_URL_HOST)),strtolower((string)($_SERVER['HTTP_HOST']??''))]),true) && !preg_match('~(^|\.)vetzimo\.com\z~i',$own)) {
-            (new DealerLogin($db,$config['rateSecret']))->throttle('short-miss:'.($_SERVER['REMOTE_ADDR']??''),$now);
-            http_response_code(404);
-            header('Content-Type: text/html; charset=utf-8');
-            echo '<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bağlantı</title><link rel="stylesheet" href="/permit-sign.css?v=6"><main class="pm"><section class="pm-card"><h1>Bağlantı geçersiz</h1><p>Bu bağlantının süresi dolmuş ya da hatalı yazılmış. Yeni bağlantı için kliniğinizle veya VetZimo ile iletişime geçin.</p></section></main></html>';
-            exit;
-        }
-        header('Location: '.$target,true,302);
         exit;
     }
     if (preg_match('~\A/(?:onay/([A-Za-z0-9_-]{32})|o/([A-Za-z0-9]{10}))\z~',$path,$permitMatch) && in_array($method,['GET','POST'],true)) {
