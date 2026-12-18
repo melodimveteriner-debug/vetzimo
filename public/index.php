@@ -1060,6 +1060,22 @@ try {
         header('Cache-Control: private, no-store');
         reply((new VetNet\Cpanel\BusinessReport($db))->build($reportActor,(string)($_GET['from'] ?? ''),(string)($_GET['to'] ?? ''),$branchParam));
     }
+    if ($path==='/api/clinic/year-review' && $method==='GET') {
+        // Yıl Özeti: tüm paketler ve tüm klinik kullanıcıları; ciro yetkisi olmayana yalnız klinik sayılar döner (BusinessReport::yearSummary).
+        $reportActor=$workspaces->actor($_COOKIE,$now);
+        if (!hash_equals((string)$reportActor['membership_id'],(string)($_SERVER['HTTP_X_VETNET_SCOPE'] ?? ''))) throw new RuntimeException('Çalışma alanı oturumu değişti.',409);
+        $branchParam=isset($_GET['branch'])?(string)$_GET['branch']:null;
+        if ($branchParam!==null && $branchParam!=='' && !preg_match('/\A[A-Za-z0-9_-]{1,80}\z/',$branchParam)) throw new RuntimeException('Şube geçersiz.',422);
+        header('Cache-Control: private, no-store');
+        reply((new VetNet\Cpanel\BusinessReport($db))->yearSummary($reportActor,(string)($_GET['from'] ?? ''),(string)($_GET['to'] ?? ''),$branchParam));
+    }
+    if ($path==='/api/clinic/year-review/info' && $method==='POST') {
+        // "Yenilikler hakkında bilgi almak için tıklayın": talep merkez paneline düşer ve merkeze bildirilir (aynı kullanıcı günde bir kez).
+        $infoActor=$workspaces->actor($_COOKIE,$now);
+        if (!hash_equals((string)$infoActor['membership_id'],(string)($_SERVER['HTTP_X_VETNET_SCOPE'] ?? ''))) throw new RuntimeException('Çalışma alanı oturumu değişti.',409);
+        $body=input(2000);
+        reply((new VetNet\Cpanel\YearInfoRequest($db,(string)($config['encryptionKey'] ?? '')))->request($infoActor,(int)($body->year ?? 0),is_string($body->segment ?? null)?$body->segment:'pet',(string)($_SERVER['REMOTE_ADDR'] ?? ''),$now));
+    }
     if ($path==='/api/clinic/business-sales' && $method==='GET') {
         // İşletme analizi · satış listesi: raporla aynı süzgeçler, sayfalı (15/50/100/Tümü).
         $reportActor=$workspaces->actor($_COOKIE,$now);
@@ -1199,13 +1215,25 @@ try {
         $center=new Center($db,$config);
         // Departmanlar yalnız kendi işlemlerini yapar (sunucuda zorunlu); diğer her şey merkez sahibine aittir.
         $departmentActions=[
-            'dealer'=>['GET'=>['saas-orders','paytr','subscriptions','plans','addons','addon-partner','partners','partner','partner-hub','appearance'],'POST'=>['saas-orders','subscription','subscription-upgrade','subscription-upgrade-end','addon-load','addon-credit','partner-note','reauth']],
+            'dealer'=>['GET'=>['info-requests','saas-orders','paytr','subscriptions','plans','addons','addon-partner','partners','partner','partner-hub','appearance'],'POST'=>['info-request-status','saas-orders','subscription','subscription-upgrade','subscription-upgrade-end','addon-load','addon-credit','partner-note','reauth']],
             'support'=>['GET'=>['appearance','contact-messages','contact-message'],'POST'=>['reauth','contact-reply','contact-status','contact-delete']],
         ];
         $allowedDepartments=array_keys(array_filter($departmentActions,static fn(array $m): bool=>in_array($action,$m[$method] ?? [],true)));
         $actor=$center->requireCenter($_COOKIE,$now,$method==='POST' && $action!=='reauth',$allowedDepartments);
         $commerce = new VetNet\Cpanel\Commerce($db);
         $management=new VetNet\Cpanel\CenterManagement($db,$center);
+        if (str_starts_with($action,'info-request')) {
+            $infoRequests=new VetNet\Cpanel\YearInfoRequest($db,(string)($config['encryptionKey'] ?? ''));
+            if ($method==='GET' && $action==='info-requests') reply($infoRequests->list(is_string($_GET['status'] ?? null)?$_GET['status']:'',is_string($_GET['q'] ?? null)?$_GET['q']:'',(int)($_GET['page'] ?? 1)));
+            if ($method==='POST') {
+                $body=input(4000);
+                $infoId=filter_var($body->id ?? null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]) ?: 0;
+                if (!$infoId) throw new RuntimeException('Talep seçin.',422);
+                if ($action==='info-request-status') { $infoRequests->setStatus($infoId,is_string($body->status ?? null)?$body->status:'',is_string($body->note ?? null)?$body->note:'',(string)($actor['identifier'] ?? 'merkez'),$now); $center->audit($actor['account_id'],'info-request.status',(string)$infoId); reply(['ok'=>true]); }
+                if ($action==='info-request-delete') { $infoRequests->delete($infoId); $center->audit($actor['account_id'],'info-request.deleted',(string)$infoId); reply(['ok'=>true]); }
+            }
+            throw new RuntimeException('İşlem bulunamadı.',404);
+        }
         if (str_starts_with($action,'contact-')) {
             $siteContact=new VetNet\Cpanel\SiteContact($db,(string)$config['rateSecret'],(string)($config['encryptionKey'] ?? ''));
             $contactId=(int)($method==='GET' ? ($_GET['id'] ?? 0) : 0);

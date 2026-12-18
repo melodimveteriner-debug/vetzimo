@@ -13,7 +13,7 @@ use PDO;
  */
 final class ClinicAlerts
 {
-    private const KINDS = ['inbox', 'permit', 'job', 'phone', 'web', 'subscription', 'device', 'pregnancy', 'daily', 'family', 'reset', 'stay', 'task', 'leave', 'birthday', 'staff-profile', 'due'];
+    private const KINDS = ['inbox', 'permit', 'job', 'phone', 'web', 'subscription', 'device', 'pregnancy', 'daily', 'family', 'reset', 'stay', 'task', 'leave', 'birthday', 'staff-profile', 'due', 'herd', 'lvcall'];
 
     public function __construct(private readonly PDO $db) {}
 
@@ -200,6 +200,10 @@ final class ClinicAlerts
         if (class_exists(StaffHr::class)) $safe(function () use (&$items, $actor, $now) { foreach ((new StaffHr($this->db))->alerts($actor, $now) as $i) $items[] = $i; });
         // Vade defteri: vadesine 24 saat kalan / vadesi geçen tedarikçi faturaları ve alacaklar (ödenince kendiliğinden kalkar).
         if (class_exists(DueBook::class)) $safe(function () use (&$items, $actor, $now) { foreach ((new DueBook($this->db))->alerts($actor, $now) as $i) $items[] = $i; });
+        // Büyükbaş üreme protokolleri (bugünkü/geciken adımlar, saati yaklaşan enjeksiyon/tohumlama) ve çiftlikten gelen hekim çağrıları (yalnız büyükbaş paketi).
+        if (class_exists(LivestockHerd::class) && ClinicAccess::feature($actor, 'livestock') && in_array($actor['role'] ?? '', ['dealer', 'branch', 'staff'], true))
+            $safe(function () use (&$items, $actor, $now) { $lv = new Livestock($this->db); foreach ((new LivestockHerd($this->db, $lv))->alerts($actor, $now) as $i) $items[] = $i;
+                if (class_exists(LivestockRoute::class)) foreach ((new LivestockRoute($this->db, $lv))->alerts($actor, $now) as $i) $items[] = $i; });
         if (class_exists(DailyNote::class)) $safe(function () use (&$items, $actor, $now) {
             $item = (new DailyNote($this->db))->alert($actor, $now);
             if ($item) $items[] = $item;

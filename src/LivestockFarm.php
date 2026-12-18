@@ -35,7 +35,7 @@ final class LivestockFarm
         'zootekni' => ['events' => ['weight', 'bcs', 'note'],
             'animal' => false, 'exit' => false, 'report' => false, 'photo' => true, 'count' => false, 'feed' => true, 'finance' => false, 'import' => false, 'tank' => false, 'ration' => true],
     ];
-    public const REPORT_KINDS = ['ilac' => 'İlaç / aşı uyguladım', 'hastalik' => 'Hasta hayvan', 'olum' => 'Ölüm', 'dogum_sorun' => 'Doğum sorunu', 'diger' => 'Diğer'];
+    public const REPORT_KINDS = ['ilac' => 'İlaç / aşı uyguladım', 'hastalik' => 'Hasta hayvan', 'olum' => 'Ölüm', 'dogum_sorun' => 'Doğum sorunu', 'diger' => 'Diğer', 'cagri' => 'Veteriner hekim çağrısı'];
     private const SESSION_DAYS = 180;
     private const INVITE_DAYS = 14;
     private const PHOTO_MAX = 3;
@@ -252,6 +252,8 @@ final class LivestockFarm
                 $this->lv->post($a, (object)['op' => 'case.open', 'animal' => $r['animal_id'], 'complaint' => mb_substr('Çiftlik bildirimi: '.(string)($d['text'] ?? ''), 0, 600), 'source' => 'yetistirici', 'sys' => $r['kind'] === 'dogum_sorun' ? 'ureme' : 'diger', 'triage' => !empty($d['urgent']) ? 'acil' : 'normal']);
             }
         } else throw new RuntimeException('Karar seçin.', 422);
+        // Reddedilen hekim çağrısı güzergahtan düşer (yola çıkılmışsa ziyaret korunur).
+        if ($r['kind'] === 'cagri' && $dec === 'red') $this->db->prepare("UPDATE lv_visit SET status='iptal',summary=?,updated_at=? WHERE partner_id=? AND report_id=? AND status='planli'")->execute(['Çağrı reddedildi: '.$note, Livestock::now(), $p, $r['id']]);
         $this->db->prepare('UPDATE lv_field_report SET status=?,admin_id=?,decided_by=?,decided_at=?,decision_note=? WHERE partner_id=? AND id=?')
             ->execute([$dec === 'onay' ? 'onaylandi' : 'reddedildi', $adminId ?: null, Livestock::who($a), Livestock::now(), $note, $p, $r['id']]);
         $this->lv->audit($p, $a, 'farm.report.'.$dec, $r['id'], $r['kind']);
@@ -565,6 +567,7 @@ final class LivestockFarm
                 $op === 'photo.del' => $this->photoDel($p, $a, $b, fn(string $id) => $this->own($m, $id), true),
                 $op === 'tank' => (function () use ($m, $b, $a) { self::need($m, 'tank'); $b->farm = $m['farm_id']; $b->op = 'tank.save'; return $this->lv->post($a, $b); })(),
                 $op === 'msg' => $this->fieldMessage($m, $b),
+                $op === 'call' => (function () use ($m, $b) { self::need($m, 'report'); return (new LivestockRoute($this->db, $this->lv))->call($m, $b); })(),
                 $op === 'notify' => (function () use ($m, $b, $p) { $this->db->prepare('UPDATE lv_member SET notify=? WHERE partner_id=? AND id=?')->execute([!empty($b->on) ? 1 : 0, $p, $m['id']]); return ['ok' => true]; })(),
                 $op === 'logout' => (function () use ($m) { $this->db->prepare('DELETE FROM lv_member_session WHERE token_hash=?')->execute([$m['token_hash']]); return ['ok' => true]; })(),
                 $op === 'pin' => $this->fieldPin($m, $b),
@@ -637,6 +640,7 @@ final class LivestockFarm
         if ($prev = $this->lv->one('SELECT id FROM lv_field_report WHERE partner_id=? AND op_key=? FOR UPDATE', [$p, $op])) return ['id' => $prev['id'], 'duplicate' => true];
         $kind = (string)($b->kind ?? '');
         if (!isset(self::REPORT_KINDS[$kind])) throw new RuntimeException('Bildirim türü seçin.', 422);
+        if ($kind === 'cagri') throw new RuntimeException('Hekim çağırmak için "Veteriner Hekim Çağır" düğmesini kullanın.', 422);
         $animal = (string)($b->animal ?? '');
         $an = $animal !== '' ? $this->own($m, $animal) : null;
         if (in_array($kind, ['ilac', 'olum'], true) && !$an) throw new RuntimeException('Hayvanı seçin.', 422);
@@ -708,8 +712,9 @@ final class LivestockFarm
         $farmRow = $this->lv->one('SELECT kind FROM lv_farm WHERE partner_id=? AND id=?', [$p, $farm]);
         return ['me' => ['name' => $m['name'], 'role' => $m['role'], 'roleLabel' => self::ROLES[$m['role']] ?? $m['role'], 'notify' => (bool)$m['notify'], 'perms' => $m['perms']],
             'farm' => ['name' => $m['farm'], 'kind' => $farmRow['kind'] ?? '', 'kindLabel' => Livestock::FARM_KINDS[$farmRow['kind'] ?? ''] ?? ''], 'clinic' => ['name' => $clinic['name'] ?? '', 'phone' => $clinic['phone'] ?? ''],
+            'route' => (function () use ($p, $farm) { try { return (new LivestockRoute($this->db, $this->lv))->farmState($p, $farm); } catch (\Throwable $e) { error_log('VetZimo farm route: '.$e->getMessage()); return null; } })(),
             'tasks' => array_slice($tasks, 0, 80), 'withdrawals' => $wd, 'counts' => $counts, 'groups' => $groups, 'mine' => $mine, 'nextVisit' => $next, 'pendingReports' => $pending,
-            'species' => Livestock::SPECIES, 'reportKinds' => self::REPORT_KINDS, 'exitReasons' => Livestock::EXIT_REASONS, 'generated' => $now];
+            'species' => Livestock::SPECIES, 'reportKinds' => array_diff_key(self::REPORT_KINDS, ['cagri' => 1]), 'exitReasons' => Livestock::EXIT_REASONS, 'generated' => $now];
     }
 
     private function fieldAnimals(array $m, array $q): array
@@ -771,7 +776,7 @@ final class LivestockFarm
             if (!isset($cache[$key])) {
                 $a = ['partner_id' => $m['partner_id'], 'role' => 'dealer', 'branch_id' => $m['branch'], 'name' => 'Günlük bildirim'];
                 try { $wl = $herd->get($m['partner_id'], $a, null, 'worklist', ['farm' => $m['farm_id'], 'days' => 7]); } catch (\Throwable) { $wl = ['items' => []]; }
-                $items = ['calving' => 0, 'dose' => 0, 'pregcheck' => 0, 'dryoff' => 0];
+                $items = ['calving' => 0, 'dose' => 0, 'pregcheck' => 0, 'dryoff' => 0, 'protocol' => 0];
                 foreach ($wl['items'] ?? [] as $x) if (isset($items[$x['type'] ?? '']) && (($x['type'] === 'calving') || ($x['due'] ?? '9') <= $today)) $items[$x['type']]++;
                 $ends = $this->lv->all("SELECT a.tag FROM lv_admin d JOIN lv_animal a ON a.partner_id=d.partner_id AND a.id=d.animal_id WHERE d.partner_id=? AND d.farm_id=? AND d.voided=0 AND d.skipped=0 AND ((d.milk_until BETWEEN ? AND ?) OR (d.meat_until BETWEEN ? AND ?)) LIMIT 20",
                     [$m['partner_id'], $m['farm_id'], $today.' 00:00:00', $today.' 23:59:59', $today.' 00:00:00', $today.' 23:59:59']);
@@ -781,6 +786,7 @@ final class LivestockFarm
             $parts = [];
             if ($ends) $parts[] = 'Arınması bugün biten: '.implode(', ', array_slice($ends, 0, 4)).(count($ends) > 4 ? ' +'.(count($ends) - 4) : '');
             if ($items['dose']) $parts[] = 'Bugün tedavi dozu: '.$items['dose'];
+            if ($items['protocol']) $parts[] = 'Üreme protokol adımı: '.$items['protocol'];
             if ($items['calving']) $parts[] = '7 gün içinde doğum: '.$items['calving'];
             if ($items['pregcheck']) $parts[] = 'Gebelik muayenesi: '.$items['pregcheck'];
             if ($items['dryoff']) $parts[] = 'Kuruya çıkacak: '.$items['dryoff'];

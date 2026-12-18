@@ -41,6 +41,32 @@ final class BusinessReport
      * (CashBoxes gün sonu sayımı) işlemin yapıldığı şubede kalır. Personel bölümü de kişinin bugünkü şubesine göre kurulur:
      * şubesi değişen personelin tüm satışları ve cirosu yeni şubesinde görünür, eski şubeden anında çıkar.
      */
+    /**
+     * Yıl Özeti: ciro yetkisi olan kullanıcıya tam analiz; olmayana (tüm paketler, personel) yalnız klinik sayılar döner.
+     * Kısıtlı yanıt beyaz listeyle kurulur: ciro, kâr, tahsilat, borç, gider ve tutar alanlarının hiçbiri gönderilmez.
+     * Şube kapsamı her iki yolda da aynıdır (personel kendi şubesi, bayi yöneticisi tüm şubeler).
+     */
+    public function yearSummary(array $actor, string $from, string $to, ?string $branch): array
+    {
+        if (!in_array($actor['role'] ?? '', ['dealer', 'branch', 'staff'], true)) throw new RuntimeException('Yıl Özeti için klinik hesabı gerekir.', 403);
+        if (self::allowed($actor)) return $this->build($actor, $from, $to, $branch) + ['limited' => false];
+        $r = $this->physical($actor, $from, $to, $branch, false);
+        $k = is_array($r['kpi'] ?? null) ? $r['kpi'] : [];
+        $pick = static fn(array $row, array $keys): array => array_intersect_key($row, array_flip($keys));
+        $pt = is_array($r['patients'] ?? null) ? $r['patients'] : [];
+        return [
+            'limited' => true,
+            'kpi' => $pick($k, ['exams', 'customers', 'newCustomers', 'returningCustomers', 'appointments']),
+            'patients' => $pick($pt, ['active', 'new', 'registered', 'exams', 'treatments', 'breeds', 'care']) + [
+                'species' => array_map(static fn($x) => $pick((array)$x, ['name', 'active', 'new', 'exams', 'care']), $pt['species'] ?? [])],
+            'timeline' => array_map(static fn($x) => ['key' => (string)($x['key'] ?? ''), 'count' => (int)($x['count'] ?? 0)], $r['timeline'] ?? []),
+            'weekday' => array_map(static fn($x) => ['name' => (string)($x['name'] ?? ''), 'count' => (int)($x['count'] ?? 0)], $r['weekday'] ?? []),
+            'services' => ['byRevenue' => array_map(static fn($x) => ['name' => (string)($x['name'] ?? ''), 'count' => (int)($x['count'] ?? 0)], array_slice($r['services']['byQty'] ?? [], 0, 5))],
+            'products' => ['byQty' => array_map(static fn($x) => ['name' => (string)($x['name'] ?? ''), 'qty' => (float)($x['qty'] ?? 0)], array_slice($r['products']['byQty'] ?? [], 0, 5))],
+            'staff' => array_map(static fn($x) => ['name' => (string)($x['name'] ?? ''), 'exams' => (int)($x['exams'] ?? 0), 'appointments' => (int)($x['appointments'] ?? 0)], array_slice($r['staff'] ?? [], 0, 50)),
+        ];
+    }
+
     public function build(array $actor, string $from, string $to, ?string $branch): array
     {
         $result = $this->physical($actor, $from, $to, $branch);
@@ -111,9 +137,9 @@ final class BusinessReport
         return $result;
     }
 
-    private function physical(array $actor, string $from, string $to, ?string $branch): array
+    private function physical(array $actor, string $from, string $to, ?string $branch, bool $check = true): array
     {
-        if (!self::allowed($actor)) throw new RuntimeException('İşletme analizi için Raporlar ve "Ciro ve satış toplamları" yetkisi gerekir.', 403);
+        if ($check && !self::allowed($actor)) throw new RuntimeException('İşletme analizi için Raporlar ve "Ciro ve satış toplamları" yetkisi gerekir.', 403);
         foreach ([$from, $to] as $d) if (!preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $d) || !checkdate((int)substr($d, 5, 2), (int)substr($d, 8, 2), (int)substr($d, 0, 4))) throw new RuntimeException('Tarih geçersiz.', 422);
         if ($from > $to) [$from, $to] = [$to, $from];
         $days = (int)round((strtotime($to) - strtotime($from)) / 86400) + 1;

@@ -394,3 +394,14 @@ main:has(.owner-dashboard){max-width:1050px}
 body:not(.id-ready)>main{visibility:hidden;animation:id-show 0s 1.5s forwards}
 /* Kayma önleme (telefon/tablet): menü satırı içerik yüklenirken boşluğu doldurmak için uzamasın. */
 @media(max-width:850px){.center-shell{align-content:start}}
+/* Bilgi Talepleri (Yıl Özeti) */
+.vzir-who{display:grid;gap:2px;min-width:0}.vzir-who strong{overflow-wrap:anywhere}.vzir-who small,.vzir-st small{color:var(--muted,#64748b);font-size:.78rem}
+.vzir-st{display:grid;gap:4px;justify-items:start}
+.vzir-tel{font-weight:700;white-space:nowrap;color:var(--accent,#2563eb)}
+.vzir-acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:220px}
+.vzir-acts .vzir-note{flex:1 1 140px;min-width:0;min-height:34px;padding:4px 10px;border-radius:9px;border:1px solid var(--line,#cbd5e1);background:var(--card,#fff);color:inherit;font:inherit}
+.vzir-acts button{min-height:34px;padding:0 12px;border-radius:9px;white-space:nowrap}
+.vzir-acts button:not(.primary):not(.danger){background:transparent;color:var(--ink,#0f172a);border:1px solid var(--line,#cbd5e1);box-shadow:none}
+.vzir-acts button.danger{background:#dc2626;border-color:#dc2626;color:#fff}.vzir-acts button.danger:hover{background:#b91c1c}
+.vzir-pages{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:12px}
+

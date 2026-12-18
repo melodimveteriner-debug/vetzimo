@@ -24,11 +24,11 @@ export async function mountCenterSuite(ui,session){
   ['degisiklikler','Son Değişiklikler',()=>manage('releases')],
   ['yedekleme','Yedekleme',()=>backup(false)],['aktarim','Klinik Verisi İçe Aktar',()=>backup(true)],
   ['okc','Entegrasyonlar · ÖKC',()=>manage('okc')],['evde-hizmet','Evde Hizmet Paketleri',visitPackages],
-  ['iletisim','İletişim Mesajları',contactInbox],['merkez-iletisim','Merkez Bildirimleri',centerContact],['sms-whatsapp','SMS ve WhatsApp Business',smsWhatsApp],['ekip','Merkez Ekibi',centerTeam]
+  ['iletisim','İletişim Mesajları',contactInbox],['bilgi-talepleri','Bilgi Talepleri',infoRequests],['merkez-iletisim','Merkez Bildirimleri',centerContact],['sms-whatsapp','SMS ve WhatsApp Business',smsWhatsApp],['ekip','Merkez Ekibi',centerTeam]
  ];
  // Departman hesapları yalnız kendi bölümlerini görür (sunucu da aynı kuralı uygular).
  const department=session.department||'owner';
- const DEPARTMENT_TABS={support:['destek','iletisim'],dealer:['odeme-kanallari','abonelikler','ek-paket-yukle','ek-paketler','odemeler']};
+ const DEPARTMENT_TABS={support:['destek','iletisim'],dealer:['odeme-kanallari','abonelikler','ek-paket-yukle','ek-paketler','odemeler','bilgi-talepleri']};
  if(DEPARTMENT_TABS[department]){const keep=tabs.filter(([k])=>DEPARTMENT_TABS[department].includes(k));tabs.splice(0,tabs.length,...keep);}
  const localizedTabs={genel:'overview',muhasebe:'accounting',raporlar:'reports',paketler:'pricing',basvurular:'demo',tema:'settings'};
  for (const item of tabs) item[1]=localizedTabs[item[0]] ? uiText(localizedTabs[item[0]],item[1]) : uiLabel(item[1]);
@@ -95,7 +95,7 @@ export async function mountCenterSuite(ui,session){
  const groups=[
   // Başlıklar: günlük iş → bayiler → satış ve paketler → ödemeler → finans → iletişim → satış sitesi → uygulamalar → sistem.
   ['Panel',['genel','analiz']],
-  ['Bayiler',['bayiler','ek-paket-yukle','basvurular','abonelikler','destek']],
+  ['Bayiler',['bayiler','ek-paket-yukle','basvurular','bilgi-talepleri','abonelikler','destek']],
   ['Paketler ve satış',['paketler','ek-paketler','evde-hizmet']],
   ['Ödemeler',['odemeler','odeme-kanallari','magaza-banka']],
   ['Finans ve raporlar',['muhasebe','satislar','tahsilatlar','raporlar']],
@@ -108,7 +108,7 @@ export async function mountCenterSuite(ui,session){
  ];
  // Her sayfanın ne işe yaradığı başlığın altında görünür.
  const descriptions={genel:'Bugün müdahale etmeniz gerekenler, eksik kurulumlar ve temel göstergeler.',analiz:'Bayi, gelir ve kullanım eğilimleri.',
-  bayiler:'Bayi hesapları, yetkiler, abonelik ve kullanım ayrıntıları.',basvurular:'Demo istekleri: değerlendirme, onay ve dönüşüm.',abonelikler:'Bayi paket dönemleri; atama, yenileme ve bitiş tarihleri.',destek:'Bayilerden gelen destek talepleri ve yanıtlar.',
+  bayiler:'Bayi hesapları, yetkiler, abonelik ve kullanım ayrıntıları.',basvurular:'Demo istekleri: değerlendirme, onay ve dönüşüm.','bilgi-talepleri':'Yıl Özeti\'nin sonundaki "Yenilikler hakkında bilgi" düğmesine basan bayi kullanıcıları. Arayıp bilgi verin ve "Arandı" olarak işaretleyin.',abonelikler:'Bayi paket dönemleri; atama, yenileme ve bitiş tarihleri.',destek:'Bayilerden gelen destek talepleri ve yanıtlar.',
   paketler:'Pet, Büyükbaş ve Pet + Büyükbaş paketlerinin özellik, modül, sınır ve fiyatları.','ek-paket-yukle':'Havale / elden ödeme sonrası bayiyi arayıp SMS, WhatsApp ve diğer ek paketleri bayinin hesabına yükleyin.','ek-paketler':'SMS, WhatsApp ve diğer sınırlı haklar için ek paketler; gizleme ve elle kredi.','evde-hizmet':'Evde hizmet paket şablonları.',
   odemeler:'Bayi ödeme bildirimleri ve onaylar.','odeme-kanallari':'PayTR kart ödemesi ayarı; abonelik ve ek paket siparişleri, havale onayı.','magaza-banka':'Havale/EFT ile satış için IBAN ve alıcı bilgisi.',
   muhasebe:'Tüm bayilerin kasa hareketleri.',satislar:'Bayilerin satışlarda aldığı ödemeler.',tahsilatlar:'Bayilerin ek tahsilatları.',raporlar:'Dönemsel mali özet.',
@@ -1600,6 +1600,52 @@ export async function mountCenterSuite(ui,session){
  const contactStates={new:'Yeni',read:'Okundu',replied:'Yanıtlandı',archived:'Arşiv'};
  const contactTime=t=>t?new Date(t*1000).toLocaleString('tr-TR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'—';
  const contactBadge=state=>el('span',contactStates[state]||state,{className:'vzct-badge is-'+state});
+ // Yıl Özeti › "Yenilikler hakkında bilgi almak için tıklayın" talepleri: bayi adı, kullanıcı, bayi telefonu, IP, tarih-saat.
+ const infoStates={new:'Yeni',called:'Arandı',closed:'Kapandı'};
+ async function infoRequests(filter={status:'new',q:'',page:1}){
+  const data=await call('info-requests?'+new URLSearchParams(filter));
+  const c=data.counts||{},all=Object.values(c).reduce((a,n)=>a+n,0);
+  const chips=el('div','',{className:'vzct-chips',role:'tablist'});
+  for(const [key,label] of [['new','Yeni ('+(c.new||0)+')'],['called','Arandı ('+(c.called||0)+')'],['closed','Kapandı ('+(c.closed||0)+')'],['','Tümü ('+all+')']]){
+   const b=el('button',label,{type:'button',className:'vzct-chip'+(filter.status===key?' is-active':'')});
+   b.setAttribute('aria-pressed',String(filter.status===key));
+   b.addEventListener('click',()=>infoRequests({...filter,status:key,page:1}));chips.append(b);
+  }
+  const search=el('input','',{type:'search',placeholder:'Bayi, kullanıcı veya telefon ara',value:filter.q,className:'vzct-search'});
+  search.setAttribute('aria-label','Bilgi taleplerinde ara');
+  let timer;search.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>infoRequests({...filter,q:search.value.trim(),page:1}),350);});
+  const bar=el('div','',{className:'vzct-bar'});bar.append(chips,search);
+  const msg=el('p','',{className:'muted',role:'status'});
+  const act=async(fn,ok)=>{try{await fn();msg.textContent=ok;await infoRequests(filter);}catch(e){msg.textContent=e.message;}};
+  const rows=(data.items||[]).map(r=>{
+   const dealer=el('div','',{className:'vzir-who'});dealer.append(el('strong',r.dealer_name||'—'),el('small',(r.segment==='lv'?'Büyükbaş':'Kedi-köpek')+' · '+r.year+' Yıl Özeti'));
+   const user=el('div','',{className:'vzir-who'});user.append(el('strong',r.user_name||r.username||'—'),el('small',(r.username&&r.username!==r.user_name?r.username+' · ':'')+({dealer:'Bayi yöneticisi',branch:'Şube yöneticisi',staff:'Personel'}[r.role]||r.role||'')));
+   const tel=String(r.dealer_phone||'');
+   const phone=tel?el('a',tel,{href:'tel:'+tel.replace(/[^\d+]/g,''),className:'vzir-tel'}):el('span','Kayıtlı değil',{className:'muted'});
+   const status=el('div','',{className:'vzir-st'});status.append(el('span',infoStates[r.status]||r.status,{className:'vzct-badge is-'+(r.status==='new'?'new':r.status==='called'?'replied':'archived')}));
+   if(r.called_at)status.append(el('small',contactTime(r.called_at)+(r.called_by?' · '+r.called_by:'')));
+   if(r.note)status.append(el('small',r.note));
+   const tools=el('div','',{className:'vzir-acts'});
+   const note=el('input','',{type:'text',placeholder:'Görüşme notu',value:r.note||'',maxLength:500,className:'vzir-note'});note.setAttribute('aria-label','Görüşme notu');
+   const called=el('button',r.status==='called'?'Notu kaydet':'Arandı',{type:'button',className:'primary'});
+   called.addEventListener('click',()=>act(()=>call('info-request-status',{id:r.id,status:'called',note:note.value.trim()}),'Arandı olarak işaretlendi.'));
+   const close=el('button',r.status==='closed'?'Yeniden aç':'Kapat',{type:'button'});
+   close.addEventListener('click',()=>act(()=>call('info-request-status',{id:r.id,status:r.status==='closed'?'new':'closed',note:note.value.trim()}),'Durum güncellendi.'));
+   tools.append(note,called,close);
+   if(department==='owner'){const del=el('button','Sil',{type:'button',className:'danger'});del.addEventListener('click',()=>{if(confirm('Bu bilgi talebi silinsin mi?'))act(()=>call('info-request-delete',{id:r.id}),'Talep silindi.');});tools.append(del);}
+   return [status,contactTime(r.created_at),dealer,user,phone,r.ip||'—',tools];
+  });
+  const parts=[bar,msg,table(['Durum','Tarih ve saat','Bayi','Kullanıcı','Bayi telefonu','IP','İşlem'],rows)];
+  const pages=Math.max(1,Math.ceil((data.total||0)/(data.size||50)));
+  if(pages>1){
+   const nav=el('div','',{className:'vzir-pages'});
+   const prev=el('button','‹ Önceki',{type:'button',disabled:filter.page<=1});prev.addEventListener('click',()=>infoRequests({...filter,page:filter.page-1}));
+   const next=el('button','Sonraki ›',{type:'button',disabled:filter.page>=pages});next.addEventListener('click',()=>infoRequests({...filter,page:filter.page+1}));
+   nav.append(prev,el('span',filter.page+' / '+pages),next);parts.push(nav);
+  }
+  content.replaceChildren(...parts);
+  if(filter.q){search.focus();search.setSelectionRange(search.value.length,search.value.length);}
+ }
  async function contactInbox(filter={status:'',q:''}){
   const open=new URLSearchParams(location.search).get('mesaj');
   if(open&&!contactInbox.opened){contactInbox.opened=true;return contactDetail(Number(open));}

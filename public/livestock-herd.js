@@ -175,7 +175,7 @@ async function worklist(h) {
     return `<div class="hz-wl-row p${x.prio} ${late ? "late" : ""}" style="--i:${Math.min(i, 20)}" data-row>
       <span class="hz-wl-ic">${h.icon(TYPE[x.type]?.[1] || "info", 18)}</span>
       <div class="hz-wl-main"><b>${esc(x.tag || "—")}</b> <span>${T(x.title)}</span>${x.detail ? `<small>${T(x.detail)}</small>` : ""}</div>
-      <span class="hz-wl-due">${late ? h.chip(T("Gecikti") + " · " + fmtD(x.due), "danger") : x.due === today ? h.chip(T("Bugün"), "warn") : h.chip(fmtD(x.due))}</span>
+      <span class="hz-wl-due">${late ? h.chip(T("Gecikti") + " · " + fmtD(x.due), "danger") : x.due === today ? h.chip(T("Bugün"), "warn") : h.chip(fmtD(x.due))}${x.hour ? h.chip("⏰ " + esc(x.hour)) : ""}</span>
       <div class="hz-wl-act">${actions.map(([k, l, c]) => `<button type="button" class="button ${c}" data-act="${k}" data-i="${n}">${T(l)}</button>`).join("")}</div></div>`;
   }
   async function act(btn) {

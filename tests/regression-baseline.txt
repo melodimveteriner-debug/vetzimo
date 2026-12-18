@@ -72,6 +72,8 @@ livestock-farm
 livestock-forms
 livestock-herd
 livestock-load
+livestock-protocols
+livestock-route
 mail-prefs
 market-compare
 market-keywords
@@ -154,3 +156,5 @@ visit-track
 voice-clinical
 wait-queue
 xray-rules
+year-info
+year-review

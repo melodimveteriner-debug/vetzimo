@@ -8,9 +8,9 @@ const KINDS = {heat: "Kızgınlık", insemination: "Tohumlama", pregcheck: "Gebe
   colostrum: "Kolostrum ve göbek bakımı", weaning: "Sütten kesme", sync_in: "Sünger / CIDR takıldı", sync_out: "Sünger / CIDR çıkarıldı",
   fresh: "Taze inek kontrolü", famacha: "FAMACHA (anemi)", fec: "Dışkıda yumurta sayımı (EPG)", shearing: "Kırkım", ram: "Koç / teke katımı"};
 const EXIT_REASONS = {ureme: "Üreme sorunu", meme: "Meme / mastitis", ayak: "Ayak / topallık", metabolik: "Metabolik", verim: "Düşük verim", yas: "Yaş", kaza: "Kaza / yaralanma", hastalik: "Diğer hastalık", satis: "Damızlık / canlı satış", besi: "Besi sonu kesim", diger: "Diğer"};
-const DEVICES = {sunger: "Vajinal sünger", cidr: "CIDR", diger: "Diğer progesteron aygıtı"};
+const DEVICES = {sunger: "Vajinal sünger", cidr: "CIDR", prid: "PRID (vajinal spiral)", implant: "Kulak implantı (norgestomet)", melatonin: "Melatonin implantı (kulak dibi)", diger: "Diğer progesteron aygıtı"};
 const QUARTERS = {SO: "Sol ön", SA: "Sol arka", RO: "Sağ ön", RA: "Sağ arka"};
-const TABS = [["", "Pano"], ["isler", "İş listesi"], ["zeka", "Sürü zekâsı"], ["hayvanlar", "Hayvanlar"], ["isletmeler", "İşletmeler"], ["ciftlik", "Çiftlik yönetimi"], ["toplu", "Toplu uygulama"], ["ureme", "Üreme"], ["lab", "Laboratuvar"], ["ziyaret", "Saha ziyaretleri"], ["rapor", "Raporlar"], ["formlar", "Formlar ve çıktılar"], ["ayarlar", "Ayarlar"]];
+const TABS = [["", "Pano"], ["isler", "İş listesi"], ["zeka", "Sürü zekâsı"], ["hayvanlar", "Hayvanlar"], ["isletmeler", "İşletmeler"], ["ciftlik", "Çiftlik yönetimi"], ["toplu", "Toplu uygulama"], ["ureme", "Üreme"], ["lab", "Laboratuvar"], ["ziyaret", "Güzergah ve ziyaretler"], ["rapor", "Raporlar"], ["formlar", "Formlar ve çıktılar"], ["ayarlar", "Ayarlar"]];
 const TAB_ICON = {"": "grid", isler: "check", zeka: "pulse", hayvanlar: "tag", isletmeler: "barn", ciftlik: "herd", toplu: "syringe", ureme: "heart", lab: "flask", ziyaret: "pin", rapor: "chart", formlar: "doc", ayarlar: "gear"};
 const ICONS = {grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", doc: "M6 2h9l5 5v15H6zM14 2v6h6M9 13h8M9 17h8M9 9h2", tag: "M3 12V4h8l9 9-8 8zM7.5 7.5h.01", barn: "M3 21V10l9-6 9 6v11M9 21v-6h6v6M3 10h18",
   syringe: "M18 2l4 4M17 7l-3-3M15 5L5 15l4 4L19 9M7 17l-3 3M10 10l2 2M13 7l2 2", heart: "M12 20s-7-4.4-9-9a5 5 0 0 1 9-4 5 5 0 0 1 9 4c-2 4.6-9 9-9 9z",
@@ -122,7 +122,7 @@ export function mountLivestock(root, ctx) {
     const n = qRead().length, c = conflicts().length, l = lastSync();
     el.className = "lv-sync" + (n ? " pending" : "") + (c ? " conflict" : "") + (!navigator.onLine ? " offline" : "");
     el.innerHTML = `<i></i><span>${!navigator.onLine ? T("Bağlantı yok") : n ? T("Gönderilmeyi bekleyen") + ": " + n : T("Eşitlendi")}</span>` +
-      `<small>${T("Son eşitleme")}: ${l ? esc(new Date(l).toLocaleString()) : "—"}</small>` + (c ? `<button type="button" class="lv-link" data-lv-conflicts>${T("Çakışma")}: ${c}</button>` : "");
+      `<small>${T("Son eşitleme")}: ${l ? esc(new Date(l).toLocaleString(document.documentElement.lang || "tr")) : "—"}</small>` + (c ? `<button type="button" class="lv-link" data-lv-conflicts>${T("Çakışma")}: ${c}</button>` : "");
   }
   if (!window.__vzLvSync) { window.__vzLvSync = 1; addEventListener("online", () => window.__vzLvFlush?.()); setInterval(() => window.__vzLvFlush?.(), 30000); }
   window.__vzLvFlush = flush;
@@ -137,7 +137,7 @@ export function mountLivestock(root, ctx) {
       <div class="lv-hero-txt">
         <span class="lv-eyebrow"><i class="lv-beat"></i>${T("Sürü nabzı")} · ${T("Büyükbaş, koyun, keçi")}</span>
         <h1>${sub === "tarama" ? T("Hızlı tarama") : tab ? T(TABS.find(t => t[0] === tab)?.[1] || "Pano") : `${hello}`}</h1>
-        <p>${esc(now.toLocaleDateString(undefined, {weekday: "long", day: "numeric", month: "long", year: "numeric"}))}</p>
+        <p>${esc(now.toLocaleDateString(document.documentElement.lang || "tr", {weekday: "long", day: "numeric", month: "long", year: "numeric"}))}</p>
         <div class="lv-quick">${[["isler", "check", "İş listesi"], ["tarama", "bolt", "Hızlı tarama"], ["zeka", "pulse", "Sürü zekâsı"], ["hayvanlar", "tag", "Hayvanlar"]].map(([k, ic, l]) => `<a class="lv-qb" href="#buyukbas/${k}">${icon(ic)}<span>${T(l)}</span></a>`).join("")}</div>
       </div>
       <div class="lv-ring lv-ring-wait" data-lv-ring><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" class="bg"/><circle cx="60" cy="60" r="52" class="fg" pathLength="100"/></svg>
@@ -717,7 +717,7 @@ export function mountLivestock(root, ctx) {
             ${Object.entries(JSON.parse(e.findings || "{}")).map(([k, v]) => `<div><small>${esc(k)}</small> ${esc(v)}</div>`).join("")}<small class="lv-muted">${esc(e.author)}</small></div>`).join("")}
           ${active && x.status !== "kapandi" ? `<div class="lv-actions"><button type="button" class="button small" data-exam="${esc(x.id)}">${T("Muayene ekle")}</button><button type="button" class="button small" data-plan="${esc(x.id)}">${T("Tedavi planı")}</button><button type="button" class="button small" data-case-edit="${esc(x.id)}">${T("Tanı / durum")}</button><button type="button" class="button small" data-case-close="${esc(x.id)}">${T("Sonuçlandır")}</button></div>` : ""}
           ${active && x.status === "kapandi" ? `<div class="lv-actions"><button type="button" class="lv-link" data-relapse="${esc(x.id)}">${T("Nüks olarak yeni vaka aç")}</button></div>` : ""}</article>`).join("") : empty("Vaka yok."),
-      ureme: a.sex !== "D" ? empty("Üreme kayıtları dişi hayvanlar içindir.") : `${gestStrip(r, a.species, T)}<div class="lv-kv">
+      ureme: a.sex !== "D" ? empty("Üreme kayıtları dişi hayvanlar içindir.") : `<div data-lr-animal></div>${gestStrip(r, a.species, T)}<div class="lv-kv">
           <div><span>${T("Durum")}</span><b>${esc(T(r.label || "—"))}</b></div><div><span>${T("Son doğum")}</span><b>${fmtD(r.lastCalving)}</b></div><div><span>${T("Laktasyon günü")}</span><b>${r.dim ?? "—"}</b></div>
           <div><span>${T("Son tohumlama")}</span><b>${fmtD(r.lastInsem)}</b></div><div><span>${T("Bu dönem tohumlama sayısı")}</span><b>${r.insemCount}</b></div><div><span>${T("Beklenen doğum")}</span><b>${fmtD(r.expected)}</b></div>
           <div><span>${T("Gebelik muayenesi")}</span><b>${fmtD(r.pregCheckDue)}</b></div><div><span>${T("Beklenen kızgınlık")}</span><b>${fmtD(r.nextHeat)}</b></div><div><span>${T("Kuruya çıkış")}</span><b>${fmtD(r.dryOffDue)}</b></div>
@@ -764,6 +764,8 @@ export function mountLivestock(root, ctx) {
       <nav class="lv-subtabs">${subTabs.map(([k, l]) => `<button type="button" data-sub="${k}" ${k === sub2 ? 'aria-current="true"' : ""}>${T(l)}</button>`).join("")}</nav>
       <div class="lv-panel">${panel[sub2]}</div>`;
     body.querySelectorAll("[data-sub]").forEach(b => b.onclick = () => { viewAnimal.tab = b.dataset.sub; viewAnimal(); });
+    const lra = body.querySelector("[data-lr-animal]");
+    if (lra) import("./livestock-repro.js?v=1").then(m => m.mountAnimal(lra, reproH(), a)).catch(e => console.error(e));
     body.querySelectorAll(".lv-menu > button").forEach(b => b.onclick = e => { e.stopPropagation(); const l = b.nextElementSibling; const open = l.hidden; body.querySelectorAll(".lv-menu-list").forEach(x => x.hidden = true); l.hidden = !open; });
     document.addEventListener("click", () => body.querySelectorAll(".lv-menu-list").forEach(x => x.hidden = true), {once: true});
     body.querySelectorAll("[data-ev]").forEach(b => b.onclick = () => eventForm(c, b.dataset.ev));
@@ -965,7 +967,7 @@ export function mountLivestock(root, ctx) {
   async function viewRepro() {
     const d = await get({view: "repro"});
     const rows = d.rows.slice().sort((x, y) => String(x.expected || x.pregCheckDue || "9").localeCompare(String(y.expected || y.pregCheckDue || "9")));
-    body.innerHTML = `<div class="lv-cols three">
+    body.innerHTML = `<div data-lr></div><div class="lv-cols three">
       ${card("Doğumu yaklaşanlar (21 gün)", d.calvingSoon.length ? `<div class="lv-list">${d.calvingSoon.map(r => `<a class="lv-row" href="#buyukbas/hayvan/${esc(r.id)}"><b>${esc(r.tag || r.name || "—")}</b><span>${fmtD(r.expected)}</span></a>`).join("")}</div>` : empty("Yok."))}
       ${card("Gebelik muayenesi zamanı", d.pregCheck.length ? `<div class="lv-list">${d.pregCheck.map(r => `<a class="lv-row" href="#buyukbas/hayvan/${esc(r.id)}"><b>${esc(r.tag || r.name || "—")}</b><span>${fmtD(r.pregCheckDue)}</span></a>`).join("")}</div>` : empty("Yok."))}
       ${card("Kuruya çıkış zamanı", d.dryOff.length ? `<div class="lv-list">${d.dryOff.map(r => `<a class="lv-row" href="#buyukbas/hayvan/${esc(r.id)}"><b>${esc(r.tag || r.name || "—")}</b><span>${fmtD(r.dryOffDue)}</span></a>`).join("")}</div>` : empty("Yok."))}</div>
@@ -973,7 +975,11 @@ export function mountLivestock(root, ctx) {
         canWrite ? `<span class="lv-actions"><button type="button" class="button small" data-sync="sync_in">${T("Toplu sünger tak")}</button><button type="button" class="button small" data-sync="sync_out">${T("Toplu çıkar")}</button></span>` : "")}
       ${card("Üreme takibi", rows.length ? `<div class="lv-table-wrap"><table class="lv-table"><thead><tr><th>${T("Küpe")}</th><th>${T("Tür")}</th><th>${T("Durum")}</th><th>${T("Son doğum")}</th><th>${T("Laktasyon günü")}</th><th>${T("Son tohumlama")}</th><th>${T("Tohumlama sayısı")}</th><th>${T("Beklenen doğum")}</th></tr></thead><tbody>${rows.map(r => `<tr><td><a href="#buyukbas/hayvan/${esc(r.id)}">${esc(r.tag || r.name || "—")}</a></td><td>${T(SPECIES[r.species])}</td><td>${esc(T((r.label || "—").split(" · ")[0]))}${r.dry ? " · " + T("Kuru") : ""}</td><td>${fmtD(r.lastCalving)}</td><td>${r.dim ?? "—"}</td><td>${fmtD(r.lastInsem)}</td><td>${r.insemCount || "—"}</td><td>${fmtD(r.expected)}</td></tr>`).join("")}</tbody></table></div>` : empty("Üreme kaydı olan hayvan yok."))}`;
     body.querySelectorAll("[data-sync]").forEach(btn => btn.onclick = () => syncBulk(btn.dataset.sync, d));
+    const lr = body.querySelector("[data-lr]");
+    if (lr) import("./livestock-repro.js?v=1").then(m => m.mountProtocols(lr, reproH())).catch(e => console.error(e));
   }
+  /** Üreme protokolleri modülüne verilen yardımcılar (livestock-repro.js). */
+  const reproH = () => ({get, post, ask, T, esc, fmtD, card, chip, empty, toast, canWrite, farms, render});
 
   /* Toplu sünger / CIDR: takma için işletme + tür seçilir, dişiler listelenir; çıkarma için takılı olanlar gelir. */
   async function syncBulk(kind, d) {
@@ -1033,12 +1039,14 @@ export function mountLivestock(root, ctx) {
   async function viewVisits() {
     const d = await get({view: "visits"});
     const by = {}; d.visits.forEach(v => (by[v.day] ||= []).push(v));
-    body.innerHTML = `<div class="lv-toolbar">${canWrite ? `<button type="button" class="button primary" data-new>${T("Ziyaret planla")}</button>` : ""}</div>
+    body.innerHTML = `<div data-route></div><h3 class="lro-all">${T("Planlı tüm ziyaretler")}</h3>
       ${Object.keys(by).length ? Object.entries(by).map(([day, vs]) => `<section class="lv-day ${day === today() ? "today" : ""}"><h3>${fmtD(day)}${day === today() ? " · " + T("Bugün") : ""}</h3>${vs.map(v => `<div class="lv-visit"><b>${esc(v.tm || "—")}</b><div><a href="#buyukbas/isletme/${esc(v.farm_id)}">${esc(v.farm)}</a><p class="lv-muted">${esc(v.purpose)} · ${esc(v.vet)}</p>${v.summary ? `<p>${esc(v.summary)}</p>` : ""}</div>
-        ${chip(T({planli: "Planlı", yolda: "Yolda", tamam: "Tamamlandı", iptal: "İptal"}[v.status]), {tamam: "ok", yolda: "warn"}[v.status] || "")}${v.lat ? `<a class="lv-link" target="_blank" rel="noopener" href="https://www.openstreetmap.org/directions?to=${encodeURIComponent(v.lat + "," + v.lng)}">${T("Yol tarifi")}</a>` : ""}${canWrite ? `<button type="button" class="lv-link" data-edit="${esc(v.id)}">${T("Düzenle")}</button>` : ""}</div>`).join("")}</section>`).join("") : empty("Planlı ziyaret yok.")}
+        <div class="lv-visit-acts">${chip(T({planli: "Planlı", yolda: "Yolda", tamam: "Tamamlandı", iptal: "İptal"}[v.status]), {tamam: "ok", yolda: "warn"}[v.status] || "")}${v.lat ? `<a class="lv-link" target="_blank" rel="noopener" href="https://www.openstreetmap.org/directions?to=${encodeURIComponent(v.lat + "," + v.lng)}">${T("Yol tarifi")}</a>` : ""}${canWrite ? `<button type="button" class="lv-link" data-edit="${esc(v.id)}">${T("Düzenle")}</button>` : ""}</div></div>`).join("")}</section>`).join("") : empty("Planlı ziyaret yok.")}
       <p class="lv-muted">${T("Sahada bağlantı koparsa uygulama ve olay kayıtları bu cihazda bekler, bağlantı gelince aynı işlem anahtarıyla bir kez gönderilir.")}</p>`;
-    body.querySelector("[data-new]")?.addEventListener("click", () => visitForm());
-    body.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => visitForm(d.visits.find(v => v.id === b.dataset.edit)));
+    body.querySelectorAll(".lv-day [data-edit]").forEach(b => b.onclick = () => visitForm(d.visits.find(v => v.id === b.dataset.edit)));
+    // Güzergah: bugünkü ajanda, gerçek yol rotası, yola çıktı / yaklaştı / vardı (ayrı modül; açılamazsa liste yine çalışır).
+    const rb = body.querySelector("[data-route]");
+    import("./livestock-route.js?v=1").then(m => m.mountRoute(rb, {...reproH(), visitForm})).catch(e => { rb.innerHTML = `<p class="lv-muted lv-pad">${esc(e.message)}</p>`; });
   }
 
   async function viewReports() {
@@ -1140,7 +1148,7 @@ export function mountLivestock(root, ctx) {
 
   /* Sürü Zekâsı: ayrı modül, yalnız açıldığında yüklenir. */
   const herdView = kind => async () => {
-    const m = await import("./livestock-herd.js?v=3");
+    const m = await import("./livestock-herd.js?v=4");
     await m.herdView(kind, {ctx, get, post, body, T, esc, ask, modal, card, chip, empty, fmtD, fmtDT, go, toast, icon, countUp, render, canWrite, farms, eventForm, when, nowLocal, today, opKey, id, root, form, dlg, KINDS, SPECIES, EXIT_REASONS, qs, branch});
   };
   /* Çiftlik yönetimi: ekip, bildirim, rasyon, hesap, belge, sayım, risk, mera — ayrı modül, yalnız açıldığında yüklenir. */

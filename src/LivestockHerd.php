@@ -24,19 +24,37 @@ final class LivestockHerd
     /** Hazır protokoller (gün = başlangıçtan itibaren). kind: tek dokunuşla açılacak kayıt türü. */
     public const BUILTIN = [
         'ovsynch' => ['name' => 'Ovsynch-56', 'species' => ['sigir', 'manda'], 'purpose' => 'Zamanlı tohumlama (TAI)', 'steps' => [
-            [0, 'GnRH enjeksiyonu', ''], [7, 'PGF2α enjeksiyonu', ''], [9, 'GnRH enjeksiyonu (PGF2α\'dan 56 saat sonra)', ''], [10, 'Zamanlı tohumlama (GnRH\'den 16–20 saat sonra)', 'insemination']]],
+            [0, 'GnRH enjeksiyonu', '', '08:00'], [7, 'PGF2α enjeksiyonu', '', '08:00'], [9, 'GnRH enjeksiyonu (PGF2α\'dan 56 saat sonra)', '', '16:00'], [10, 'Zamanlı tohumlama (GnRH\'den 16–20 saat sonra)', 'insemination', '08:00']]],
         'cosynch72' => ['name' => 'CoSynch-72', 'species' => ['sigir', 'manda'], 'purpose' => 'Zamanlı tohumlama (TAI)', 'steps' => [
-            [0, 'GnRH enjeksiyonu', ''], [7, 'PGF2α enjeksiyonu', ''], [10, 'GnRH + zamanlı tohumlama (PGF2α\'dan 72 saat sonra)', 'insemination']]],
+            [0, 'GnRH enjeksiyonu', '', '08:00'], [7, 'PGF2α enjeksiyonu', '', '08:00'], [10, 'GnRH + zamanlı tohumlama (PGF2α\'dan 72 saat sonra)', 'insemination', '08:00']]],
+        'cosynch48' => ['name' => 'CoSynch-48', 'species' => ['sigir', 'manda'], 'purpose' => 'Zamanlı tohumlama (düve ve inek)', 'steps' => [
+            [0, 'GnRH enjeksiyonu', '', '08:00'], [7, 'PGF2α enjeksiyonu', '', '08:00'], [9, 'GnRH + zamanlı tohumlama (PGF2α\'dan 48 saat sonra)', 'insemination', '08:00']]],
+        'cosynch5' => ['name' => '5 günlük CoSynch + CIDR', 'species' => ['sigir', 'manda'], 'purpose' => 'Kısa progesteron protokolü, düvelerde yüksek gebelik', 'steps' => [
+            [0, 'GnRH + CIDR takma', 'sync_in', '08:00'], [5, 'CIDR çıkarma + 1. PGF2α', 'sync_out', '08:00'], [6, '2. PGF2α (ilkinden 24 saat sonra)', '', '08:00'], [8, 'GnRH + zamanlı tohumlama (CIDR çıkarmadan 72 saat sonra)', 'insemination', '08:00']]],
+        'g6g' => ['name' => 'G6G-Ovsynch', 'species' => ['sigir'], 'purpose' => 'Ovsynch öncesi ön senkronizasyon (ilk tohumlama)', 'steps' => [
+            [0, 'PGF2α enjeksiyonu', '', '08:00'], [2, 'GnRH enjeksiyonu', '', '08:00'], [8, 'GnRH enjeksiyonu (Ovsynch başlangıcı)', '', '08:00'], [15, 'PGF2α enjeksiyonu', '', '08:00'], [17, 'GnRH enjeksiyonu (56 saat)', '', '16:00'], [18, 'Zamanlı tohumlama', 'insemination', '08:00']]],
+        'resynch' => ['name' => 'Resynch (gebe çıkmayanlar)', 'species' => ['sigir', 'manda'], 'purpose' => 'Tohumlamadan 25 gün sonra yeniden senkronizasyon', 'steps' => [
+            [0, 'GnRH enjeksiyonu (tohumlamadan 25. gün)', '', '08:00'], [7, 'Gebelik muayenesi; gebe değilse PGF2α', 'pregcheck', '08:00'], [9, 'GnRH enjeksiyonu (56 saat)', '', '16:00'], [10, 'Zamanlı tohumlama', 'insemination', '08:00']]],
+        'pgf2x' => ['name' => 'Çift PGF2α (11 gün arayla)', 'species' => ['sigir', 'manda'], 'purpose' => 'Siklik düve/ineklerde kızgınlık toplama', 'steps' => [
+            [0, '1. PGF2α enjeksiyonu', '', '08:00'], [11, '2. PGF2α enjeksiyonu', '', '08:00'], [13, 'Kızgınlık gözlemi (sabah-akşam)', 'heat', '07:00'], [14, 'Tohumlama (2. PGF2α\'dan 72–80 saat sonra)', 'insemination', '08:00']]],
+        'prid' => ['name' => 'PRID-Synch (vajinal spiral)', 'species' => ['sigir', 'manda'], 'purpose' => 'Progesteron spirali ile zamanlı tohumlama', 'steps' => [
+            [0, 'GnRH + PRID spiral takma', 'sync_in', '08:00'], [6, 'PGF2α enjeksiyonu (çıkarmadan 24 saat önce)', '', '08:00'], [7, 'PRID çıkarma', 'sync_out', '08:00'], [9, 'GnRH + zamanlı tohumlama (çıkarmadan 56 saat sonra)', 'insemination', '16:00']]],
+        'crestar' => ['name' => 'Kulak implantı (norgestomet)', 'species' => ['sigir', 'manda'], 'purpose' => 'Kulak derisi altına progestagen implant ile senkronizasyon', 'steps' => [
+            [0, 'Kulak implantı takma + GnRH', 'sync_in', '08:00'], [8, 'PGF2α enjeksiyonu (çıkarmadan 48 saat önce)', '', '08:00'], [10, 'Kulak implantı çıkarma + eCG', 'sync_out', '08:00'], [12, 'Zamanlı tohumlama (çıkarmadan 48–56 saat sonra)', 'insemination', '08:00']]],
         'presynch' => ['name' => 'Presynch-Ovsynch', 'species' => ['sigir', 'manda'], 'purpose' => 'İlk tohumlama öncesi ön senkronizasyon', 'steps' => [
             [0, 'PGF2α enjeksiyonu', ''], [14, 'PGF2α enjeksiyonu', ''], [26, 'GnRH enjeksiyonu', ''], [33, 'PGF2α enjeksiyonu', ''], [35, 'GnRH enjeksiyonu (56 saat)', ''], [36, 'Zamanlı tohumlama', 'insemination']]],
         'doubleovsynch' => ['name' => 'Double-Ovsynch', 'species' => ['sigir'], 'purpose' => 'Yüksek verimli ineklerde ilk tohumlama', 'steps' => [
             [0, 'GnRH enjeksiyonu', ''], [7, 'PGF2α enjeksiyonu', ''], [10, 'GnRH enjeksiyonu', ''], [17, 'GnRH enjeksiyonu', ''], [24, 'PGF2α enjeksiyonu', ''], [26, 'GnRH enjeksiyonu (56 saat)', ''], [27, 'Zamanlı tohumlama', 'insemination']]],
         'cidr' => ['name' => 'CIDR-Synch', 'species' => ['sigir', 'manda'], 'purpose' => 'Progesteron destekli senkronizasyon', 'steps' => [
-            [0, 'GnRH + CIDR takma', 'sync_in'], [7, 'CIDR çıkarma + PGF2α', 'sync_out'], [10, 'GnRH + zamanlı tohumlama', 'insemination']]],
+            [0, 'GnRH + CIDR takma', 'sync_in', '08:00'], [7, 'CIDR çıkarma + PGF2α', 'sync_out', '08:00'], [10, 'GnRH + zamanlı tohumlama (çıkarmadan 56–72 saat sonra)', 'insemination', '08:00']]],
         'koyunsunger' => ['name' => 'Koyun sünger + eCG', 'species' => ['koyun'], 'purpose' => 'Mevsim dışı / toplu kızgınlık', 'steps' => [
-            [0, 'Sünger takma', 'sync_in'], [12, 'Sünger çıkarma + eCG', 'sync_out'], [14, 'Koç katımı / tohumlama (48–56 saat)', 'ram']]],
+            [0, 'Sünger takma', 'sync_in', '17:00'], [12, 'Sünger çıkarma + eCG', 'sync_out', '17:00'], [14, 'Koç katımı / tohumlama (48–56 saat)', 'ram', '17:00']]],
+        'koyunkisa' => ['name' => 'Koyun kısa süreli sünger (6 gün)', 'species' => ['koyun', 'keci'], 'purpose' => 'Kısa progestagen + PGF2α + eCG', 'steps' => [
+            [0, 'Sünger takma', 'sync_in', '17:00'], [6, 'Sünger çıkarma + PGF2α + eCG', 'sync_out', '17:00'], [8, 'Koç / teke katımı veya tohumlama (48–56 saat)', 'ram', '17:00']]],
+        'melatonin' => ['name' => 'Melatonin kulak implantı', 'species' => ['koyun', 'keci'], 'purpose' => 'Mevsim dışı üreme; implant kulak dibine deri altına', 'steps' => [
+            [0, 'Melatonin implantı kulak dibine (deri altı) + koçları sürüden ayırın', 'note', '09:00'], [35, 'Koç / teke katımı başlasın', 'ram', '09:00'], [52, 'Tekrar kızgınlık kontrolü (2. siklus)', 'heat', '09:00'], [70, 'Koç / teke çıkarma', 'note', '09:00'], [100, 'Gebelik muayenesi (ultrason)', 'pregcheck', '09:00']]],
         'kecisunger' => ['name' => 'Keçi sünger + eCG + PGF2α', 'species' => ['keci'], 'purpose' => 'Toplu kızgınlık', 'steps' => [
-            [0, 'Sünger takma', 'sync_in'], [9, 'PGF2α enjeksiyonu (çıkarmadan 48 saat önce)', ''], [11, 'Sünger çıkarma + eCG', 'sync_out'], [13, 'Teke katımı / tohumlama', 'ram']]],
+            [0, 'Sünger takma', 'sync_in', '17:00'], [9, 'PGF2α enjeksiyonu (çıkarmadan 48 saat önce)', '', '17:00'], [11, 'Sünger çıkarma + eCG', 'sync_out', '17:00'], [13, 'Teke katımı / tohumlama', 'ram', '17:00']]],
         'taze' => ['name' => 'Taze inek kontrolü (0–10 gün)', 'species' => ['sigir', 'manda'], 'purpose' => 'Geçiş dönemi hastalıklarını erken yakalama', 'steps' => [
             [1, 'Ateş, iştah, akıntı, BHB kontrolü', 'fresh'], [3, 'Ateş, iştah, akıntı, BHB kontrolü', 'fresh'], [5, 'Ateş, iştah, akıntı, BHB kontrolü', 'fresh'], [7, 'Kontrol + BCS', 'fresh'], [10, 'Son kontrol', 'fresh']]],
         'buzagi' => ['name' => 'Buzağı bakım programı', 'species' => ['sigir', 'manda'], 'purpose' => 'Kolostrum, pasif bağışıklık, büyüme', 'steps' => [
@@ -314,7 +332,7 @@ final class LivestockHerd
                 $due = self::addDays($r['start'], (int)$s['day']);
                 if ($due > $until) break;
                 $add(['type' => 'protocol', 'prio' => $due < $today ? 1 : 2, 'due' => $due, 'farm' => $r['farm'], 'farmId' => $r['farm_id'], 'animal' => $r['animal_id'], 'tag' => $r['tag'] ?: $r['aname'],
-                    'title' => $s['title'], 'detail' => $r['name'].' · '.($i + 1).'/'.count($steps), 'kind' => $s['kind'] ?? '', 'run' => $r['id'], 'idx' => $i]);
+                    'title' => $s['title'], 'detail' => $r['name'].' · '.($i + 1).'/'.count($steps), 'kind' => $s['kind'] ?? '', 'run' => $r['id'], 'idx' => $i, 'hour' => (string)($s['hour'] ?? '')]);
             }
         }
         // 2) Üreme panosu (gebelik muayenesi, kuruya çıkış, doğum, sünger)
@@ -379,13 +397,64 @@ final class LivestockHerd
         return ['items' => array_slice($items, 0, 1500), 'count' => $count, 'byType' => $byType, 'today' => $today, 'until' => $until];
     }
 
+    /**
+     * Zil / telefon hatırlatması: bugün (ve geciken) protokol adımları tek özet bildirimde; saati belli adımlar
+     * saatinden 2 saat önce ayrıca hatırlatılır. Hekim unutmasın diye anahtar günlük/saatlik değişir; "tamamlandı" denen bir daha çıkmaz.
+     * @return list<array<string,mixed>>
+     */
+    public function alerts(array $a, int $now): array
+    {
+        $p = (string)($a['partner_id'] ?? '');
+        if ($p === '') return [];
+        $this->ensure();
+        $branch = ($a['role'] ?? '') === 'dealer' ? null : (string)($a['branch_id'] ?? '');
+        if ($branch === '') $branch = ($a['role'] ?? '') === 'dealer' ? null : '-';
+        [$w, $args] = $this->lv->branchSql($branch);
+        $tz = new \DateTimeZone(Livestock::TZ);
+        $nowAt = (new \DateTimeImmutable('@'.$now))->setTimezone($tz);
+        $today = $nowAt->format('Y-m-d');
+        $rows = $this->lv->all("SELECT r.id,r.name,r.start,r.steps,r.done,a.tag,a.name aname,f.name farm FROM lv_protocol_run r JOIN lv_animal a ON a.partner_id=r.partner_id AND a.id=r.animal_id
+            JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=r.partner_id AND f.id=r.farm_id WHERE r.partner_id=? AND r.status='aktif' AND a.status='aktif' AND f.archived=0$w LIMIT 2000", [$p, ...$args]);
+        $due = 0; $late = 0; $farms = []; $titles = []; $soon = [];
+        foreach ($rows as $r) {
+            $steps = self::data($r['steps']); $done = self::data($r['done']);
+            foreach ($steps as $i => $st) {
+                if (isset($done[$i])) continue;
+                $day = self::addDays($r['start'], (int)($st['day'] ?? 0));
+                if ($day > $today) break;
+                $day < $today ? $late++ : $due++;
+                $farms[$r['farm']] = true; $titles[$st['title']] = ($titles[$st['title']] ?? 0) + 1;
+                $hour = (string)($st['hour'] ?? '');
+                if ($day === $today && $hour !== '') {
+                    $at = new \DateTimeImmutable($today.' '.$hour, $tz);
+                    $diff = $at->getTimestamp() - $now;
+                    if ($diff > -1800 && $diff <= 7200) $soon[$hour][] = ($r['tag'] ?: $r['aname']).' · '.$st['title'];
+                }
+                break;
+            }
+        }
+        $items = [];
+        if ($due + $late > 0) {
+            arsort($titles);
+            $top = array_slice(array_map(static fn($t, $n) => $n.' × '.$t, array_keys($titles), $titles), 0, 3);
+            $items[] = ['key' => 'herd:'.str_replace('-', '', $today).':'.$due.'-'.$late, 'kind' => 'herd', 'tone' => $late ? 'warn' : 'info',
+                'title' => 'Üreme protokolü: bugün '.($due + $late).' adım'.($late ? ' ('.$late.' gecikmiş)' : ''),
+                'body' => implode(' · ', $top).' — '.implode(', ', array_slice(array_keys($farms), 0, 3)), 'href' => '#buyukbas/isler', 'time' => $now, 'auto' => true];
+        }
+        ksort($soon);
+        foreach ($soon as $hour => $list) $items[] = ['key' => 'herd:h'.str_replace('-', '', $today).str_replace(':', '', $hour), 'kind' => 'herd', 'tone' => 'warn',
+            'title' => 'Saat '.$hour.' protokol adımı ('.count($list).' hayvan)', 'body' => implode(' · ', array_slice($list, 0, 4)).(count($list) > 4 ? ' +'.(count($list) - 4) : ''),
+            'href' => '#buyukbas/isler', 'time' => $now, 'auto' => true];
+        return $items;
+    }
+
     /* ------------------------------------------------------------ protokoller */
 
     private function protocolList(string $p): array
     {
         $out = [];
         foreach (self::BUILTIN as $id => $x) $out[] = ['id' => $id, 'builtin' => true, 'name' => $x['name'], 'species' => $x['species'], 'purpose' => $x['purpose'],
-            'steps' => array_map(static fn($s) => ['day' => $s[0], 'title' => $s[1], 'kind' => $s[2]], $x['steps'])];
+            'steps' => array_map(static fn($s) => ['day' => $s[0], 'title' => $s[1], 'kind' => $s[2], 'hour' => $s[3] ?? ''], $x['steps'])];
         foreach ($this->lv->all('SELECT * FROM lv_protocol WHERE partner_id=? AND archived=0 ORDER BY name', [$p]) as $r)
             $out[] = ['id' => $r['id'], 'builtin' => false, 'name' => $r['name'], 'species' => array_values(array_filter(explode(',', $r['species']))), 'purpose' => $r['purpose'], 'steps' => self::data($r['steps'])];
         return $out;
@@ -394,13 +463,15 @@ final class LivestockHerd
     private function protocols(string $p, array $a, ?string $branch, array $q): array
     {
         [$w, $args] = $this->scope($p, $a, $branch, $q);
+        $animal = (string)($q['animal'] ?? '');
+        if ($animal !== '' && preg_match('/\A[a-f0-9]{24}\z/', $animal)) { $w .= ' AND r.animal_id=?'; $args[] = $animal; }
         $runs = $this->lv->all("SELECT r.id,r.animal_id,r.protocol_id,r.name,r.start,r.steps,r.done,r.status,a.tag,a.name aname,f.name farm FROM lv_protocol_run r JOIN lv_animal a ON a.partner_id=r.partner_id AND a.id=r.animal_id JOIN lv_farm f FORCE INDEX(PRIMARY) ON f.partner_id=r.partner_id AND f.id=r.farm_id
             WHERE r.partner_id=? AND (r.status='aktif' OR r.updated_at>=DATE_SUB(NOW(), INTERVAL 30 DAY))$w ORDER BY r.status='aktif' DESC, r.start DESC LIMIT 500", [$p, ...$args]);
         $today = self::today();
         foreach ($runs as &$r) {
             $steps = self::data($r['steps']); $done = self::data($r['done']);
             $r['total'] = count($steps); $r['doneCount'] = count($done); $r['next'] = null;
-            foreach ($steps as $i => $s) if (!isset($done[$i])) { $r['next'] = ['idx' => $i, 'title' => $s['title'], 'due' => self::addDays($r['start'], (int)$s['day']), 'late' => self::addDays($r['start'], (int)$s['day']) < $today, 'kind' => $s['kind'] ?? '']; break; }
+            foreach ($steps as $i => $s) if (!isset($done[$i])) { $r['next'] = ['idx' => $i, 'title' => $s['title'], 'due' => self::addDays($r['start'], (int)$s['day']), 'late' => self::addDays($r['start'], (int)$s['day']) < $today, 'kind' => $s['kind'] ?? '', 'hour' => (string)($s['hour'] ?? '')]; break; }
             $r['steps'] = array_map(static fn($s, $i) => $s + ['due' => self::addDays($r['start'], (int)$s['day']), 'done' => $done[$i] ?? null], $steps, array_keys($steps));
             unset($r['done']);
         }
@@ -420,7 +491,9 @@ final class LivestockHerd
             if ($day === null) throw new RuntimeException('Her adıma gün yazın.', 422);
             $kind = (string)($s->kind ?? '');
             if ($kind !== '' && !in_array($kind, Livestock::EVENT_KINDS, true)) $kind = '';
-            $steps[] = ['day' => (int)$day, 'title' => $title, 'kind' => $kind];
+            $hour = (string)($s->hour ?? '');
+            if (!preg_match('/\A([01]\d|2[0-3]):[0-5]\d\z/', $hour)) $hour = '';
+            $steps[] = ['day' => (int)$day, 'title' => $title, 'kind' => $kind, 'hour' => $hour];
         }
         if (!$steps || count($steps) > 30) throw new RuntimeException('Protokole 1–30 adım ekleyin.', 422);
         usort($steps, static fn($x, $y) => $x['day'] <=> $y['day']);

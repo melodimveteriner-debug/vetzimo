@@ -240,3 +240,7 @@ button.cf-row{font:inherit}
 .cf-mix li span:first-of-type{flex:1}
 .cf-mix li span:last-of-type{text-align:right;flex:none}
 .cf-mix small{color:var(--muted);font-size:.8rem}
+
+/* Veteriner hekim çağır kartı */
+.cf-call{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;border:1px solid color-mix(in srgb,var(--bad) 30%,transparent)}
+.cf-call>div{flex:1 1 220px;min-width:0}.cf-call .cf-btn{flex:1 1 200px}

@@ -113,6 +113,7 @@ a.lv-row:hover{background:var(--lv-soft)}
 .lv-day.today h3{color:var(--accent)}
 .lv-visit{display:grid;grid-template-columns:60px 1fr auto;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--paper);margin-bottom:6px}
 .lv-visit p{margin:2px 0}
+.lv-visit-acts{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;align-self:start}.lv-visit-acts .lv-link{white-space:nowrap}
 .lv-lab-rows{display:grid;gap:6px}
 .lv-lab-row{display:grid;grid-template-columns:1.4fr 1fr .8fr auto;gap:6px}
 .lv-quarter-row{display:grid;grid-template-columns:110px repeat(4,1fr);gap:6px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
@@ -791,3 +792,112 @@ i.inc,.cf-col i.inc{background:var(--lv-ok)}i.exp,.cf-col i.exp{background:var(-
 @media (max-width:560px){.rx-goals{grid-template-columns:1fr}.rx-top{grid-template-columns:1fr;justify-items:start}.rx-kpis{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){.rx-ring,.rx-meter i,.rx-risk.rx-bad .rx-dot{animation:none}}
 @media print{.rx-health{display:none}}
+/* Büyükbaş açılır pencereleri — profesyonel düzen (tüm lv-dialog formları). Eşit onay kutuları, hizalı alanlar, sabit başlık/alt bar. */
+.lv-dialog{overflow:hidden;border:1px solid color-mix(in srgb,var(--line) 80%,transparent)}
+.lv-dialog header{position:relative;padding:16px 20px 14px;background:linear-gradient(180deg,color-mix(in srgb,var(--accent,#2563eb) 7%,var(--paper)),var(--paper))}
+.lv-dialog header::before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:4px;border-radius:0 4px 4px 0;background:var(--accent,#2563eb)}
+.lv-dialog h2{font-size:1.12rem;letter-spacing:-.01em}
+.lv-dialog .lv-x{border-radius:10px;transition:background .15s}
+.lv-dialog .lv-x:hover,.lv-dialog .lv-x:focus-visible{background:var(--lv-soft)}
+.lv-dialog footer{background:color-mix(in srgb,var(--ink,#16202a) 2.5%,var(--paper));padding:12px 20px}
+.lv-dialog .lv-grid{align-items:start;align-content:start;gap:14px 14px;padding:18px 20px 20px}
+.lv-dialog .lv-f{align-content:start;gap:6px}
+.lv-dialog .lv-f>span{font-size:.78rem;letter-spacing:.01em}
+.lv-dialog .lv-f input:not([type=checkbox]):not([type=radio]),.lv-dialog .lv-f select,.lv-dialog .lv-f textarea,.lv-dialog .lv-scan input{min-height:44px;height:auto;border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:.94rem;background:var(--paper);color:var(--ink);box-sizing:border-box;transition:border-color .15s,box-shadow .15s}
+.lv-dialog .lv-f input[type=date],.lv-dialog .lv-f input[type=time],.lv-dialog .lv-f input[type=datetime-local]{height:44px}
+.lv-dialog .lv-f textarea{min-height:88px;resize:vertical}
+.lv-dialog .lv-f input:focus,.lv-dialog .lv-f select:focus,.lv-dialog .lv-f textarea:focus,.lv-dialog .lv-scan input:focus{outline:none;border-color:var(--accent,#2563eb);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#2563eb) 20%,transparent)}
+/* Tek tip onay kutusu: her yerde 18px, tik işaretli, esnemez */
+.lv-dialog input[type=checkbox],.lv-check input[type=checkbox],.lv-routes input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:0 0 18px!important;width:18px!important;height:18px!important;min-width:18px!important;min-height:0!important;max-width:18px;margin:0!important;padding:0!important;border:1.6px solid color-mix(in srgb,var(--ink,#16202a) 35%,transparent);border-radius:5px;background:var(--paper);display:inline-grid;place-content:center;cursor:pointer;transition:background .12s,border-color .12s}
+.lv-dialog input[type=checkbox]::before,.lv-check input[type=checkbox]::before,.lv-routes input[type=checkbox]::before{content:"";width:10px;height:10px;transform:scale(0);transition:transform .12s;clip-path:polygon(14% 44%,0 65%,50% 100%,100% 16%,80% 0,43% 62%);background:#fff}
+.lv-dialog input[type=checkbox]:checked,.lv-check input[type=checkbox]:checked,.lv-routes input[type=checkbox]:checked{background:var(--accent,#2563eb);border-color:var(--accent,#2563eb)}
+.lv-dialog input[type=checkbox]:checked::before,.lv-check input[type=checkbox]:checked::before,.lv-routes input[type=checkbox]:checked::before{transform:scale(1)}
+.lv-dialog input[type=checkbox]:focus-visible,.lv-check input[type=checkbox]:focus-visible{outline:2px solid var(--accent,#2563eb);outline-offset:2px}
+.lv-dialog .lv-check{gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;min-height:44px;cursor:pointer;align-self:end;background:var(--paper)}
+.lv-dialog .lv-check:has(input:checked){border-color:color-mix(in srgb,var(--accent,#2563eb) 55%,var(--line));background:color-mix(in srgb,var(--accent,#2563eb) 6%,var(--paper))}
+/* Uygulama yolları: eşit genişlikte kutucuk ızgarası */
+.lv-dialog .lv-routes{padding:12px 14px 14px;border-radius:12px;background:color-mix(in srgb,var(--ink,#16202a) 2%,var(--paper))}
+.lv-dialog .lv-routes legend{padding:0 6px;font-weight:700;font-size:.88rem}
+.lv-dialog .lv-routes legend small{font-weight:500;color:var(--muted)}
+.lv-dialog .lv-route-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.lv-dialog .lv-route{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 12px;border-radius:10px;line-height:1.2;font-size:.86rem;min-width:0}
+.lv-dialog .lv-route>span,.lv-dialog .lv-route{overflow-wrap:anywhere}
+.lv-dialog .lv-route:has(input:checked){background:color-mix(in srgb,var(--accent,#2563eb) 7%,var(--paper))}
+.lv-dialog .lv-routes .lv-link{justify-self:start}
+.lv-dialog .lv-scan{margin:0}
+@media (max-width:640px){
+  .lv-dialog .lv-grid{padding:14px 16px 18px}
+  .lv-dialog .lv-route-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .lv-dialog header{padding:14px 16px 12px}
+  .lv-dialog footer{padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px))}
+}
+.lv-dialog .lv-grid>.lv-scan{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:10px;border:1px dashed var(--line);border-radius:12px;background:var(--lv-soft)}
+.lv-dialog .lv-grid>.lv-scan .button{min-height:44px;white-space:nowrap}
+.lv-dialog .lv-grid>.lv-scan small{grid-column:1/-1}
+.lv-dialog .lv-grid>.lv-scan small:empty{display:none}
+/* Üreme protokolleri (livestock-repro.js) */
+.lr-card>header{flex-wrap:wrap;gap:8px}
+.lr-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:4px 0 10px}
+.lr-kpis>div{padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--paper);display:grid;gap:2px}
+.lr-kpis b{font-size:1.5rem;line-height:1.1}.lr-kpis span{font-size:.78rem;color:var(--muted)}
+.lr-kpis .now{border-color:color-mix(in srgb,var(--accent,#2563eb) 50%,var(--line));background:color-mix(in srgb,var(--accent,#2563eb) 6%,var(--paper))}
+.lr-kpis .late{border-color:color-mix(in srgb,#b42318 45%,var(--line));background:color-mix(in srgb,#b42318 6%,var(--paper))}.lr-kpis .late b{color:#b42318}
+.lr-hint{font-size:.8rem;margin:4px 0 10px}
+.lr-h{font-size:.95rem;margin:14px 0 8px}
+.lr-due{display:grid;gap:8px}
+.lr-row{display:grid;grid-template-columns:34px minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+.lr-row>i,.lr-tl i{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:color-mix(in srgb,var(--accent,#2563eb) 10%,transparent);color:var(--accent,#2563eb);font-style:normal}
+.lr-row.now{border-left:4px solid var(--accent,#2563eb)}.lr-row.late{border-left:4px solid #b42318}.lr-row.late>i{background:color-mix(in srgb,#b42318 12%,transparent);color:#b42318}
+.lr-main{display:grid;gap:2px;min-width:0}.lr-main small{color:var(--muted);font-size:.76rem}
+.lr-when{display:grid;justify-items:end;gap:2px;font-size:.86rem}.lr-when span{font-variant-numeric:tabular-nums;font-weight:700}
+.lr-act{display:flex;gap:6px;flex-wrap:wrap}
+.lr-more{margin-top:12px}.lr-more summary{cursor:pointer;font-weight:700;padding:6px 0}
+.lr-bar{display:inline-block;width:70px;height:7px;border-radius:9px;background:var(--line);vertical-align:middle;overflow:hidden}.lr-bar i{display:block;height:100%;width:var(--p);background:var(--accent,#2563eb);border-radius:9px}
+.lr-group h4{margin:12px 0 8px;font-size:.84rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.lr-protos{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.lr-proto{display:grid;gap:8px;align-content:start;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--paper)}
+.lr-proto header{display:flex;justify-content:space-between;gap:8px;align-items:center}.lr-proto p{margin:0;font-size:.8rem}.lr-proto .button{justify-self:start}
+.lr-tl{list-style:none;margin:0;padding:0;display:grid;gap:6px;position:relative}
+.lr-tl li{display:grid;grid-template-columns:32px minmax(0,1fr);gap:8px;align-items:start;position:relative}
+.lr-tl li:not(:last-child)::after{content:"";position:absolute;left:15px;top:34px;bottom:-6px;width:2px;background:var(--line)}
+.lr-tl li>div{display:grid;gap:1px;font-size:.84rem;min-width:0}.lr-tl li small{color:var(--muted);font-size:.74rem}
+.lr-tl li.done i{background:color-mix(in srgb,#0f7a55 14%,transparent);color:#0f7a55}.lr-tl li.done span{text-decoration:line-through;opacity:.7}
+.lr-tl li.skip span{opacity:.5}.lr-tl li.late i{background:color-mix(in srgb,#b42318 12%,transparent);color:#b42318}.lr-tl li.now i{background:var(--accent,#2563eb);color:#fff}
+.lr-plan{padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--lv-soft,transparent)}
+.lr-run{padding:10px 0;border-top:1px solid var(--line);display:grid;gap:8px}.lr-run:first-of-type{border-top:0}
+.lr-run-h{display:flex;justify-content:space-between;gap:8px;align-items:center}
+@media (max-width:640px){.lr-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.lr-row{grid-template-columns:34px minmax(0,1fr) auto}.lr-row .lr-act{grid-column:1/-1}}
+@media (prefers-reduced-motion:no-preference){.lr-tl li{animation:lrIn .3s ease both;animation-delay:calc(var(--i,0)*40ms)}@keyframes lrIn{from{opacity:0;transform:translateY(4px)}}}
+
+/* Saha güzergahı (bugün yapılacaklar, gerçek yol rotası, yola çıktı / vardı) */
+.lr-route{display:grid;gap:12px}
+.lro-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:flex-end}
+.lro-head h2{margin:0;font-size:1.2rem}.lro-head p{margin:2px 0 0;max-width:70ch}
+.lro-day{display:flex;gap:6px;align-items:center}.lro-day input{min-height:40px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--paper);color:inherit}
+.lro-pad{padding:4px 16px 14px;display:grid;gap:8px}.lro-pad .lv-check{max-width:520px}
+.lro-start .lv-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.lro-map{margin:0 16px 16px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:linear-gradient(color-mix(in srgb,var(--line) 55%,transparent) 1px,transparent 1px) 0 0/32px 32px,linear-gradient(90deg,color-mix(in srgb,var(--line) 55%,transparent) 1px,transparent 1px) 0 0/32px 32px,linear-gradient(160deg,color-mix(in srgb,var(--accent,#2563eb) 6%,var(--paper)),var(--paper))}
+.lro-map svg{display:block;width:100%;height:auto;max-height:340px}
+.lro-line{fill:none;stroke:var(--accent,#2563eb);stroke-width:4;stroke-linecap:round;stroke-linejoin:round;opacity:.85}
+.lro-line.est{stroke-dasharray:8 7;opacity:.6}
+.lro-base circle{fill:#0f7a55;stroke:var(--paper);stroke-width:3}.lro-base text,.lro-pin text{fill:#fff;font:700 11px system-ui,sans-serif;text-anchor:middle}
+.lro-pin circle{fill:var(--accent,#2563eb);stroke:var(--paper);stroke-width:3}.lro-pin.urgent circle{fill:#b42318}.lro-pin.tamam circle{fill:#667085}
+.lro-warn{margin:0;padding:10px 14px;border-radius:12px;border:1px solid color-mix(in srgb,#b54708 40%,var(--line));background:color-mix(in srgb,#b54708 7%,var(--paper));font-size:.86rem}
+.lro-warn.small{padding:3px 8px;display:inline-block;font-size:.76rem}
+.lro-stops{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.lro-stop{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:12px;align-items:start;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--paper);position:relative}
+.lro-stop.urgent{border-color:color-mix(in srgb,#b42318 45%,var(--line));box-shadow:inset 4px 0 0 #b42318}
+.lro-stop.yolda{box-shadow:inset 4px 0 0 #b54708}.lro-stop.vardi,.lro-stop.tamam{box-shadow:inset 4px 0 0 #0f7a55}.lro-stop.tamam{opacity:.72}
+.lro-n{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:color-mix(in srgb,var(--accent,#2563eb) 12%,transparent);color:var(--accent,#2563eb)}
+.lro-stop.urgent .lro-n{background:#b42318;color:#fff}.lro-stop.tamam .lro-n{background:color-mix(in srgb,#0f7a55 14%,transparent);color:#0f7a55}
+.lro-main{display:grid;gap:3px;min-width:0}.lro-main p{margin:0;overflow-wrap:anywhere}
+.lro-top{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.lro-top a{color:inherit;text-decoration:none}.lro-top b{font-size:1rem}
+.lro-leg{font-size:.84rem;font-weight:600;color:var(--accent,#2563eb)}
+.lro-acts{display:grid;grid-template-columns:repeat(2,minmax(0,auto));gap:6px 8px;align-items:center;justify-items:stretch;max-width:300px}.lro-acts .button{white-space:nowrap}.lro-acts .lv-link{white-space:nowrap;text-align:center;justify-self:center}
+.lro-live{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 16px;border-radius:14px;color:#fff;background:linear-gradient(110deg,#0f7a55,#1d4ed8)}
+.lro-live>div{display:grid;flex:1;min-width:180px}.lro-live span{opacity:.9;font-size:.86rem}.lro-live .lv-link{color:#fff}
+.lro-pulse{width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 0 0 0 rgba(255,255,255,.7)}
+.lro-all{margin:18px 0 6px;font-size:1rem}
+@media (prefers-reduced-motion:no-preference){.lro-pulse{animation:lroP 1.6s infinite}@keyframes lroP{70%{box-shadow:0 0 0 12px rgba(255,255,255,0)}100%{box-shadow:0 0 0 0 rgba(255,255,255,0)}}
+  .lro-line{stroke-dasharray:1400;stroke-dashoffset:1400;animation:lroD 1.2s ease forwards;animation-delay:calc(var(--i,0)*.25s)}.lro-line.est{animation:none;stroke-dasharray:8 7;stroke-dashoffset:0}@keyframes lroD{to{stroke-dashoffset:0}}}
+@media (max-width:640px){.lro-stop{grid-template-columns:34px minmax(0,1fr)}.lro-acts{grid-column:1/-1;grid-template-columns:1fr 1fr;max-width:none}.lro-map{margin:0 10px 12px}}

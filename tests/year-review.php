@@ -29,6 +29,26 @@ ok(S.find(s => s.tone === "gold").say.includes("112"), "ciro büyümesi seslendi
 ok(S.every(s => typeof s.say === "string"), "her slaytta seslendirme metni");
 const empty = m.buildSlides({}, [], api, {year: 2031, from: "2031-01-01", to: "2031-12-31"});
 ok(empty.length === 2 && empty[0].html.includes("2") && empty.at(-1).outro, "bos veride giris+kapanis, gelen " + empty.length);
+ok(S.at(-1).html.includes('data-act="info"') && S.at(-1).html.includes("vetzimo-logo") && S[0].html.includes("vetzimo-logo"), "logo + bilgi talebi düğmesi");
+ok(S.every(s => s.html.includes("yr-art") || s.outro || s.tone), "görsel sahneler");
+const limited = m.buildSlides({limited: true, kpi: {exams: 5, customers: 3}, patients: {active: 4, new: 1, species: [{name: "Kedi", active: 4}]}}, [], api, per);
+ok(!limited.some(s => s.html.includes("₺")), "kısıtlı özette tutar gösterilmez");
+const lv = {segment: "lv", farms: 7, animals: {active: 420, new: 60, species: [{key: "sigir", name: "Sığır", active: 400, new: 55}, {key: "koyun", name: "Koyun", active: 20, new: 5}]},
+  repro: {inseminations: 120, pregnant: 88, calvings: 70, heats: 30, protocols: 12, syncs: 9}, health: {cases: 40, healed: 31, treatments: 210, vaccines: 300, hoof: 15, mastitis: 9, weights: 5},
+  visits: 96, milkLiters: 350000, timeline: Array.from({length: 12}, (_, i) => ({key: "2026-" + String(i + 1).padStart(2, "0"), count: i * 3})),
+  topFarms: [{name: "<i>Çiftlik</i> A", count: 30}], products: [{name: "Oksitetrasiklin", count: 40}], vets: [{name: "Hekim B", visits: 50}]};
+const L = m.buildSlides(lv, [], api, per);
+const lall = L.map(s => s.html).join("");
+ok(L.length >= 8 && !lall.includes("<i>Çiftlik") && lall.includes("420") && L.at(-1).html.includes('data-act="info"') && !lall.includes("₺"), "büyükbaş slaytları, gelen " + L.length);
+const lempty = m.buildSlides({segment: "lv"}, [], api, per);
+ok(lempty.length >= 2 && lempty.at(-1).outro, "boş büyükbaş özeti çökmez");
+ok(typeof m.pickVoice === "function", "pickVoice dışa açık");
+const V = (name, lang) => ({name, lang, localService: true});
+const pv = m.pickVoice("tr", [V("Microsoft Tolga - Turkish", "tr-TR"), V("Microsoft Emel - Turkish", "tr-TR"), V("Google US English", "en-US")]);
+ok(pv.voice && pv.voice.name.includes("Emel") && pv.female, "Türkçe kadın sesi seçilir");
+const pv2 = m.pickVoice("tr", [V("Yelda", "tr-TR"), V("Cem", "tr-TR")]);
+ok(pv2.voice.name === "Yelda", "Yelda seçilir");
+ok(m.pickVoice("tr", []) == null, "ses yoksa boş");
 console.log("OK");
 JS;
 $file = tempnam(sys_get_temp_dir(), 'yr').'.mjs';
@@ -41,6 +61,6 @@ foreach ($procs as $p) { $out = trim(stream_get_contents($p)); pclose($p); if ($
 $index = file_get_contents($root.'/public/index.php');
 if (!str_contains($index, "isset(\$_GET['year'])") || !str_contains($index, "strncmp((string)\$row['updated'],\$year,4)===0")) { echo "HATA: releases yıl filtresi\n"; $fail++; }
 $app = file_get_contents($root.'/public/app.js');
-if (substr_count($app, 'tt==="overview"&&vzYr(e)') !== 1 || substr_count($app, 'import("./year-review.js?v=1")') !== 1) { echo "HATA: Genel Bakış bağlantısı\n"; $fail++; }
+if (substr_count($app, 'tt==="overview"&&vzYr(e)') !== 1 || substr_count($app, 'import("./year-review.js?v=2")') !== 1 || substr_count($app, 'sub||vzYr(root.querySelector(".lv"),"lv")') !== 1) { echo "HATA: Genel Bakış bağlantısı\n"; $fail++; }
 if ($fail) exit(1);
 echo "year-review: TAMAM\n";

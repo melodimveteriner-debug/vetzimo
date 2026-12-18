@@ -154,6 +154,7 @@ final class Livestock
         (new LivestockFarm($this->db, $this))->ensure();
         (new LivestockFeed($this->db, $this))->ensure();
         (new LivestockRecords($this->db, $this))->ensure();
+        (new LivestockRoute($this->db, $this))->ensure();
         self::$ready = true;
     }
 
@@ -644,7 +645,7 @@ final class Livestock
             $st['nextHeat'] = (new \DateTimeImmutable($st['lastInsem']))->modify('+'.$set['cycle'].' days')->format('Y-m-d');
         } elseif ($st['lastCalving'] && $st['dim'] !== null && $st['dim'] < $set['vwp']) { $st['state'] = 'lohusa'; $st['label'] = 'Bekleme döneminde'; }
         else { $st['state'] = 'bos'; $st['label'] = 'Tohumlamaya hazır'; }
-        if ($st['sync'] && !$st['pregnant']) { $st['state'] = 'sungerli'; $st['label'] = ($st['sync']['device'] === 'cidr' ? 'CIDR takılı' : 'Süngerli'); }
+        if ($st['sync'] && !$st['pregnant']) { $st['state'] = 'sungerli'; $st['label'] = match ($st['sync']['device']) { 'cidr' => 'CIDR takılı', 'prid' => 'PRID takılı', 'implant' => 'Kulak implantı takılı', default => 'Süngerli' }; }
         elseif ($st['heatWindow'] && !$st['pregnant'] && $st['heatWindow']['to'] >= self::now()) { $st['state'] = 'kizginlik'; $st['label'] = 'Kızgınlık bekleniyor'; }
         if ($st['dry']) $st['label'] .= ' · Kuru';
         return $st;
@@ -1057,7 +1058,7 @@ final class Livestock
     }
 
     /**
-     * Ek modüller (çiftlik ekibi, yem-rasyon-hesap, kayıtlar): ext.farm.*, ext.feed.*, ext.rec.* — mevcut işlemlerle ad çakışmaz.
+     * Ek modüller (çiftlik ekibi, yem-rasyon-hesap, kayıtlar, saha güzergahı): ext.farm.*, ext.feed.*, ext.rec.*, ext.route.* — mevcut işlemlerle ad çakışmaz.
      * Çiftlik uygulamasının yapay aktörü ("farmer") klinik tarafındaki bu uçlara giremez.
      */
     private function ext(string $p, array $a, ?string $branch, string $name, array $q, ?object $b): array
@@ -1068,6 +1069,8 @@ final class Livestock
             'farm' => new LivestockFarm($this->db, $this),
             'feed' => new LivestockFeed($this->db, $this),
             'rec' => new LivestockRecords($this->db, $this),
+            'route' => new LivestockRoute($this->db, $this),
+            'year' => new LivestockYear($this),
             default => throw new RuntimeException($b ? 'İşlem bulunamadı.' : 'Görünüm bulunamadı.', 404),
         };
         return $b ? $obj->clinicPost($p, $a, $rest, $b) : $obj->clinicGet($p, $a, $branch, $rest, $q);
@@ -1703,7 +1706,7 @@ final class Livestock
                 $days = self::num($b, 'days', 5, 21, 'Kalış süresi') ?? ($this->settings($p)[$an['species']]['sponge'] ?? 12);
                 // Aygıt (sünger/CIDR) 'aygit' alanıyla gelir; 'device' istemci cihaz kimliğidir ve aygıt seçimini ezmemelidir.
                 $ayg = (string)($b->aygit ?? $b->device ?? '');
-                $d = ['device' => in_array($ayg, ['sunger', 'cidr', 'diger'], true) ? $ayg : ($an['species'] === 'sigir' || $an['species'] === 'manda' ? 'cidr' : 'sunger'),
+                $d = ['device' => in_array($ayg, ['sunger', 'cidr', 'prid', 'implant', 'melatonin', 'diger'], true) ? $ayg : ($an['species'] === 'sigir' || $an['species'] === 'manda' ? 'cidr' : 'sunger'),
                     'product' => self::str($b, 'product', 160), 'lot' => self::str($b, 'lot', 60), 'days' => (int)$days, 'ecg' => !empty($b->ecg),
                     'due' => (new \DateTimeImmutable(substr($at, 0, 10)))->modify('+'.(int)$days.' days')->format('Y-m-d'), 'group' => self::str($b, 'group', 80), 'notes' => self::str($b, 'notes', 300)];
                 break;
@@ -2043,6 +2046,7 @@ final class Livestock
         LivestockFarm::clearFarms($this->db, $p, $farms);
         LivestockFeed::clearFarms($this->db, $p, $farms);
         LivestockRecords::clearFarms($this->db, $p, $farms);
+        LivestockRoute::clearFarms($this->db, $p, $farms);
         foreach (['lv_animal', 'lv_batch', 'lv_tank', 'lv_visit'] as $t) $this->db->prepare("DELETE FROM $t WHERE partner_id=? AND farm_id IN ($in)")->execute([$p, ...$farms]);
         $this->db->prepare("DELETE FROM lv_farm WHERE partner_id=? AND id IN ($in)")->execute([$p, ...$farms]);
         $this->patchSettings($p, static function (array $keep): array { unset($keep['demoFarms']); $keep['demoCleared'] = true; return $keep; });
@@ -2054,7 +2058,7 @@ final class Livestock
     {
         $this->ensure();
         foreach (['lv_farm', 'lv_animal', 'lv_tag_history', 'lv_case', 'lv_exam', 'lv_rule', 'lv_plan', 'lv_admin', 'lv_release', 'lv_batch', 'lv_event', 'lv_tank', 'lv_lab', 'lv_visit', 'lv_recall', 'lv_audit', 'lv_settings'] as $t) {
-            if ($t === 'lv_farm') { LivestockHerd::purge($this->db, $p); LivestockFarm::purge($this->db, $p); LivestockFeed::purge($this->db, $p); LivestockRecords::purge($this->db, $p); }
+            if ($t === 'lv_farm') { LivestockHerd::purge($this->db, $p); LivestockFarm::purge($this->db, $p); LivestockFeed::purge($this->db, $p); LivestockRecords::purge($this->db, $p); LivestockRoute::purge($this->db, $p); }
             $this->db->prepare("DELETE FROM $t WHERE partner_id=?")->execute([$p]);
         }
     }

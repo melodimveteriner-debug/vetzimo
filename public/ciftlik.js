@@ -30,6 +30,7 @@ const age = b => { if (!b) return '—'; const d = (Date.now() - new Date(b + 'T
 
 /* ---------------------------------------------------------------- simgeler */
 const P = {
+  pin: 'M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5',
   herd: 'M4 15c0-3 2-5 5-5h5c2 0 4 1 5 3l2 1v3h-2M6 15v4M10 15v4M15 15v4M18 15v4M6 10l-1-3M12 10V7',
   home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
   list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
@@ -101,7 +102,7 @@ async function api(method, q = {}, body = null, auth = true) {
   return d;
 }
 const get = (view, q = {}) => api('GET', { view, ...q });
-const QUEUE = ['event', 'report', 'msg', 'feed.move', 'fin.save'];
+const QUEUE = ['event', 'report', 'msg', 'feed.move', 'fin.save', 'call'];
 
 /** Kayıt gönder; bağlantı yoksa ve işlem tekrar güvenliyse sıraya al. */
 async function send(body, label) {
@@ -310,6 +311,7 @@ async function homePage() {
   const m = shell('ana', `
     <section class="cf-card"><p class="cf-muted cf-small" style="margin:0">${esc(greet())},</p><p class="cf-title">${esc(h.me.name)}</p>
       <div class="cf-chips" style="margin-top:8px">${chip(h.me.roleLabel)}${h.farm.kindLabel ? chip(h.farm.kindLabel, 'gray') : ''}${h.nextVisit ? chip(`Hekim ziyareti: ${fmtD(h.nextVisit.day)}${h.nextVisit.tm ? ' ' + String(h.nextVisit.tm).slice(0, 5) : ''}`, 'info') : ''}</div></section>
+    ${callCard(h)}
     ${fails.length ? `<div class="cf-alert bad">${ic('alert')}<p>${fails.length} kayıt gönderilemedi: ${esc(fails[0].label || '')} — ${esc(fails[0].error)} <button class="cf-btn sm ghost" type="button" data-clearfail>Tamam</button></p></div>` : ''}
     <div class="cf-kpis"><div class="cf-kpi ok"><b>${nf(total)}</b><span>Aktif hayvan</span></div><div class="cf-kpi ${h.withdrawals.length ? 'bad' : ''}"><b>${nf(h.withdrawals.length)}</b><span>Arınmada</span></div>
       <div class="cf-kpi ${due ? 'warn' : ''}"><b>${nf(due)}</b><span>Bugünkü iş</span></div><div class="cf-kpi"><b>${nf(h.pendingReports)}</b><span>Onay bekleyen bildirim</span></div></div>
@@ -323,7 +325,39 @@ async function homePage() {
     <section class="cf-card"><h2><span class="cf-h2l">${ic('phone')}Veteriner hekiminiz</span></h2><p style="margin:0"><b>${esc(h.clinic.name)}</b></p>${h.clinic.phone ? `<p class="cf-out" style="margin:6px 0 0"><span style="user-select:all">${esc(h.clinic.phone)}</span><a class="cf-btn sm" href="tel:${esc(String(h.clinic.phone).replace(/[^\d+]/g, ''))}">${ic('phone')}Ara</a></p>` : ''}</section>
     <p class="cf-foot">Son güncelleme ${esc(fmtDT(h.generated))}</p>`);
   m.querySelector('[data-clearfail]')?.addEventListener('click', () => { LS.set(K.fail, null); render(); });
+  m.querySelector('[data-call]')?.addEventListener('click', () => callSheet(h));
   m.querySelector('#cfWdAll')?.addEventListener('click', e => { m.querySelectorAll('#cfWd [hidden]').forEach(x => { x.hidden = false; }); e.currentTarget.remove(); });
+}
+/* ---------------------------------------------------------------- veteriner hekim çağır + hekim yolda */
+function callCard(h) {
+  const r = h.route || {}, road = r.road, call = r.call;
+  const live = road ? (road.arrived ? `<div class="cf-alert ok">${ic('check')}<p><b>Veteriner hekim işletmenize ulaştı.</b></p></div>`
+    : `<div class="cf-alert ${road.approaching ? 'warn' : 'info'}">${ic('pin')}<p><b>${road.approaching ? 'Veteriner hekim yaklaştı' : 'Veteriner hekim yolda'}</b>${road.etaAt ? ` · tahmini varış <b>${esc(road.etaAt)}</b>` : ''}${road.dist != null ? ` · ${road.dist >= 1000 ? (road.dist / 1000).toFixed(1) + ' km' : road.dist + ' m'} kaldı` : ''}. Lütfen hayvanları hazırlayın.</p></div>`) : '';
+  if (!perm('report')) return live;
+  return `${live}<section class="cf-card cf-call"><div><b>Veteriner hekim mi lazım?</b><p class="cf-muted cf-small" style="margin:2px 0 0">${call ? `Çağrınız hekime iletildi (${call.day === today() ? 'bugün' : esc(fmtD(call.day))}${call.urgent ? ', acil' : ''}). Hekim yola çıkınca SMS ile haber verilir.` : 'Çağrınız hekimin güzergahına düşer; yola çıkınca ve yaklaşınca SMS ile haber verilir.'}</p></div>
+    ${call ? '' : `<button type="button" class="cf-btn red" data-call>${ic('phone')}Veteriner Hekim Çağır</button>`}</section>`;
+}
+async function callSheet(h) {
+  let list = []; try { list = await loadAnimals(); } catch { /* hayvan seçimi isteğe bağlı */ }
+  const d = sheet('Veteriner Hekim Çağır', `<form class="cf-form" id="cfCall" novalidate>
+    ${field('Neden çağırıyorsunuz?', '<textarea name="text" maxlength="600" required placeholder="ör. 3 inekte ateş ve iştahsızlık, doğum güçlüğü, aşı zamanı…"></textarea>')}
+    ${field('Ne zaman?', seg('when', { bugun: 'Bugün', yarin: 'Yarın' }, 'bugun'))}
+    ${list.length ? field('Hayvan (isteğe bağlı)', `<input name="animalTag" list="cfCallAn" autocomplete="off" placeholder="Küpe no"><datalist id="cfCallAn">${list.slice(0, 400).map(a => `<option value="${esc(a.tag || a.name)}">`).join('')}</datalist>`) : ''}
+    ${check('urgent', 'Acil — hayvanın hayati durumu var')}
+    <p class="cf-err" id="cfCallErr"></p><button class="cf-btn red" type="submit">${ic('phone')}Hekimi çağır</button>
+    <p class="cf-hint">Hayati acil durumlarda kliniği telefonla da arayın${h.clinic.phone ? ': ' + esc(h.clinic.phone) : ''}.</p></form>`);
+  const f = d.querySelector('#cfCall');
+  f.onsubmit = async ev => {
+    ev.preventDefault(); const err = f.querySelector('#cfCallErr'); err.textContent = '';
+    const v = formData(f);
+    if (!v.text) { err.textContent = 'Neden çağırdığınızı kısaca yazın.'; return; }
+    let an = null; if (v.animalTag) { an = findAnimal(list, v.animalTag); if (!an) { err.textContent = 'Hayvan bu işletmede bulunamadı.'; return; } }
+    await busy(f.querySelector('[type=submit]'), async () => {
+      try { const r = await send({ op: 'call', text: v.text, when: v.when || 'bugun', urgent: !!v.urgent, animal: an?.id || '' }, 'Veteriner hekim çağrısı');
+        toast(r.queued ? 'Bağlantı yok: çağrı telefonda bekliyor, bağlantı gelince hekime iletilecek.' : 'Çağrınız veteriner hekime iletildi.'); d.close(); HOME._t = 0; render(); }
+      catch (e) { err.textContent = e.message; }
+    });
+  };
 }
 function speciesBars(counts) {
   const by = {}; for (const c of counts) { by[c.species] ??= { D: 0, E: 0 }; by[c.species][c.sex === 'E' ? 'E' : 'D'] += +c.n; }
