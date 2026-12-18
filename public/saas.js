@@ -45,7 +45,7 @@ if (form) {
     const h1=document.querySelector("main h1"); if (h1) h1.textContent=name+" paketini satın alın";
     const intro=h1?.parentElement?.querySelector("p"); if (intro) intro.textContent="Üç kısa adımda kliniğiniz VetZimo’da: hesabınızı açın, sözleşmeyi onaylayın, kartla ya da havaleyle ödeyin.";
     const steps=document.createElement("ol");steps.className="buy-steps";
-    for (const t of ["Bilgilerinizi girin; cep telefonunuza gelen 6 haneli kodu onaylayın.","VetZimo Kullanım Sözleşmesini imzalayın ve şifrenizi belirleyin.","Giriş yapınca ödeme ekranı açılır: kredi kartı (PayTR, 3D Secure) veya havale / EFT."]) {const li=document.createElement("li");li.textContent=t;steps.append(li);}
+    for (const t of ["Bilgilerinizi girin; cep telefonunuza gelen 6 haneli kodu onaylayın.","VetZimo Kullanım Sözleşmesini imzalayın ve şifrenizi belirleyin.","Giriş yapınca ödeme ekranı açılır: kredi kartı (TEB Sanal POS, 3D Secure) veya havale / EFT."]) {const li=document.createElement("li");li.textContent=t;steps.append(li);}
     const have=document.createElement("p");have.className="buy-login";const a=document.createElement("a");a.href="/app";a.textContent="Zaten hesabınız var mı? Giriş yapın, ödeme ekranı açılsın.";have.append(a);
     (intro||h1)?.after(steps,have);
     if (submit) submit.textContent="Hesabımı aç ve ödemeye geç ↗";

@@ -284,7 +284,7 @@ export async function mountCenterSms(root, {call}) {
     // ── paketler
     const p = h("section", "mk-card");
     p.append(h("h3", "", "VetZimo SMS paketleri (bayilere satılan)"),
-      h("p", "mk-muted", "Netgsm'den aldığınız SMS'leri bayilere paket olarak satarsınız. Bayi Ayarlar › Hesap ve abonelik › Abonelik mağazası › VetZimo SMS sekmesinden kartla (PayTR) veya havaleyle alır; ödeme onaylanınca kredisi tanımlanır. 1 kredi = 1 SMS parçası (160 standart / 155 Türkçe / 70 Unicode karakter)."));
+      h("p", "mk-muted", "Netgsm'den aldığınız SMS'leri bayilere paket olarak satarsınız. Bayi Ayarlar › Hesap ve abonelik › Abonelik mağazası › VetZimo SMS sekmesinden kartla (TEB Sanal POS) veya havaleyle alır; ödeme onaylanınca kredisi tanımlanır. 1 kredi = 1 SMS parçası (160 standart / 155 Türkçe / 70 Unicode karakter)."));
     if (!data.packages.length) p.append(h("p", "mk-muted", "SMS paketi tanımlı değil."));
     else { const ul = h("ul", "mk-list"); for (const x of data.packages) ul.append(h("li", "", x.name + " · " + Number(x.quantity).toLocaleString("tr-TR") + " SMS · " + money(x.amount) + (x.active ? "" : " · satışta değil"))); p.append(ul); }
     p.append(h("a", "mk-btn", "Paketleri ve fiyatları düzenle, bayiye elle kredi tanımla", {href: "/yonetim?tab=ek-paketler"}));

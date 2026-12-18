@@ -14,7 +14,7 @@ final class MarketFooter
         if (!str_contains($html, '<footer')) return $html;
         $footer = self::render($company, $now);
         $html = preg_replace_callback('~<footer\b[^>]*>.*?</footer>~s', static fn() => $footer, $html, 1) ?? $html;
-        if (!str_contains($html, '/market-footer.css')) $html = str_replace('</head>', '<link rel="stylesheet" href="/market-footer.css?v=2"></head>', $html);
+        if (!str_contains($html, '/market-footer.css')) $html = str_replace('</head>', '<link rel="stylesheet" href="/market-footer.css?v=3"></head>', $html);
         return $html;
     }
 
@@ -55,6 +55,8 @@ final class MarketFooter
             .'</div>'
             .'<div class="mf-wrap mf-trust" aria-label="Güvence"><span><b aria-hidden="true">🔒</b> SSL ile şifreli bağlantı</span><span><b aria-hidden="true">🛡️</b> KVKK aydınlatma ve açık rıza</span>'
             .'<span><b aria-hidden="true">📱</b> Telefon, tablet ve bilgisayarda</span><span><b aria-hidden="true">🇹🇷</b> Türkiye’de geliştirildi</span></div>'
+            .'<div class="mf-wrap mf-pay" aria-label="Kabul edilen kartlar"><p class="mf-pay-label"><b aria-hidden="true">💳</b> Kartla güvenli ödeme · TEB Sanal POS · 3D Secure</p><ul class="mf-pay-cards">'
+            .'<li><img src="/img/pay/troy.svg" alt="TROY" width="64" height="30" loading="lazy"></li><li><img src="/img/pay/mastercard.svg" alt="Mastercard" width="64" height="30" loading="lazy"></li><li><img src="/img/pay/visa.svg" alt="Visa" width="64" height="30" loading="lazy"></li></ul></div>'
             .'<div class="mf-wrap mf-bottom"><p><!-- vz-legal-foot -->© '.$year.' '.self::e((string)($c['marka'] ?? 'VetZimo')).'<!-- /vz-legal-foot --></p></div>'
             .'</footer>';
     }

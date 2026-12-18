@@ -251,43 +251,83 @@ export async function mountCenterSuite(ui,session){
   await m.mountAnalytics(content,{call,el,status,openPartner:id=>detail(id)});
  }
  async function addonPackages(){
-  const m=await import('./center-addons.js?v=5');await m.mountAddonAdmin(content,{call,el,status});
+  const m=await import('./center-addons.js?v=6');await m.mountAddonAdmin(content,{call,el,status});
  }
  async function addonLoad(){
-  const m=await import('./center-addons.js?v=5');await m.mountAddonLoad(content,{call,el,status,partner:params.get('partner')||''});
+  const m=await import('./center-addons.js?v=6');await m.mountAddonLoad(content,{call,el,status,partner:params.get('partner')||''});
  }
  async function paymentChannels(){
-  // Abonelik satışı: kart (PayTR iFrame) ve havale. Kart ödemesi PayTR bildirimiyle otomatik onaylanır.
-  const [cfg,{rows}]=await Promise.all([call('paytr'),call('saas-orders')]);
-  const enabled=el('label','Kartla ödemeyi aç (PayTR)');enabled.prepend(el('input','',{type:'checkbox',name:'enabled',checked:cfg.enabled}));
-  const test=el('label','Test modu (gerçek para çekilmez)');test.prepend(el('input','',{type:'checkbox',name:'test',checked:cfg.test}));
-  const guide=el('ol','',{className:'center-guide'});
-  for(const t of ['PayTR mağaza panelinde Bilgi sayfasından Mağaza No, Mağaza Parola (merchant_key) ve Mağaza Gizli Anahtar (merchant_salt) bilgilerini kopyalayın.',
-   'PayTR panelinde Destek & Kurulum › Ayarlar › Bildirim URL alanına aşağıdaki adresi yazın.','Önce test modunda bir deneme ödemesi yapın, sipariş "Ödendi" olunca test modunu kapatın.'])guide.append(el('li',t));
-  const callback=el('p','',{className:'center-callback'});callback.append(el('strong','Bildirim URL: '),el('code',cfg.callback));
-  const form=makeForm([enabled,test,field('merchantId','PayTR Mağaza No',{required:false,value:cfg.merchantId,inputMode:'numeric',maxLength:12}),
-   field('key','Mağaza Parola (merchant_key)'+(cfg.hasKey?' · kayıtlı, değiştirmek için yazın':''),{required:false,type:'password',autocomplete:'off',maxLength:64}),
-   field('salt','Mağaza Gizli Anahtar (merchant_salt)'+(cfg.hasSalt?' · kayıtlı, değiştirmek için yazın':''),{required:false,type:'password',autocomplete:'off',maxLength:64})],'Ödeme ayarlarını kaydet',async values=>{
-   await call('paytr',{enabled:values.enabled==='on',test:values.test==='on',merchantId:values.merchantId,key:values.key,salt:values.salt});
-   status.textContent='Ödeme ayarları kaydedildi.';await paymentChannels();
-  });
+  // Abonelik satışı: kart (TEB Sanal POS · 3D Pay Hosting) ve havale. Kart ödemesi bankanın API'sinden teyit edilince otomatik açılır.
+  // TEB açık değilken eski PayTR ayarları kullanılır (geçiş dönemi); TEB açılınca yeni kart ödemelerinin tamamı TEB'den alınır.
+  const [teb,{rows,gateway}]=await Promise.all([call('tebpos'),call('saas-orders')]);
   const labels={pending:'Ödeme bekleniyor',review:'Havale kontrolü',paid:'Ödendi',failed:'Başarısız',rejected:'Reddedildi'};
+  const attemptLabels={open:'Bankada / dönüş bekleniyor',hold:'Banka teyidi bekleniyor',paid:'Tahsil edildi',declined:'Banka reddetti',expired:'Yarıda bırakıldı',
+   dup:'Çift ödeme',voided:'Çift ödeme iptal edildi',refund:'İade gerekli',refunding:'İade sürüyor',refunded:'İade edildi'};
+  const confirmButton=(text,sure,fn)=>{let armed=false;const b=button(text,async()=>{if(!armed){armed=true;b.textContent=sure;return;}await fn();});return b;};
+  const attempts=r=>{
+   if(!(r.attempts||[]).length)return '';
+   const box=el('div','',{className:'center-package-actions'});
+   for(const a of r.attempts.slice(0,4)){
+    const line=el('small',(a.test?'TEST · ':'')+'TEB '+a.oid.slice(-8)+' · '+(attemptLabels[a.status]||a.status)+(a.auth_code?' · onay '+a.auth_code:'')+(a.note?' · '+a.note:''));
+    box.append(line);
+    if(['open','hold'].includes(a.status)&&a.launches>0)box.append(button('Bankadan sorgula',async()=>{const res=await call('teb-check',{oid:a.oid});status.textContent='Banka yanıtı: '+(attemptLabels[res.result]||res.result);await paymentChannels();}));
+    if(a.status==='hold'&&r.status==='pending')box.append(confirmButton('TEB panelinde gördüm · onayla','Emin misiniz? Paketi aç',async()=>{await call('teb-approve',{oid:a.oid,verified:true});await paymentChannels();}));
+    if(a.status==='refund'&&department==='owner')box.append(confirmButton('Çift ödemeyi iade et','Emin misiniz? '+currency(a.amount)+' iade et',async()=>{await call('teb-refund',{oid:a.oid,confirm:true});status.textContent='İade bankaya iletildi.';await paymentChannels();}));
+   }
+   return box;
+  };
   const list=table(['Tarih','Bayi','Paket','Tutar','Yöntem','Durum','Dönem','İşlem'],rows.map(r=>[new Date(r.created_at*1000).toLocaleString('tr-TR'),r.partner_name||r.partner_id,r.plan_name+(r.period==='addon'?'':' · '+(r.period==='yearly'?'Yıllık':'Aylık')),currency(r.amount),
-   r.method==='card'?'Kredi kartı':'EFT / Havale',labels[r.status]||r.status,r.starts_on?r.starts_on+' → '+r.ends_on:'—',
+   r.method==='card'?((r.attempts||[]).length?'Kart · TEB':'Kredi kartı'):'EFT / Havale',labels[r.status]||r.status,r.starts_on?r.starts_on+' → '+r.ends_on:'—',
    r.method==='bank'&&['pending','review'].includes(r.status)?(()=>{const box=el('div','',{className:'center-package-actions'});
     if(r.reference)box.append(el('small','Ref: '+r.reference));
     box.append(button('Tutarı doğruladım · onayla',async()=>{await call('saas-orders',{id:r.id,action:'approved',verified:true});await paymentChannels()}),
-     button('Reddet',async()=>{await call('saas-orders',{id:r.id,action:'rejected'});await paymentChannels()}));return box})():'']));
-  if(department==='dealer'){content.replaceChildren(el('h3','Havale ve kart siparişleri'),el('p','Havale ile ödenen siparişlerde tutarı bankada doğrulayıp onaylayın; onayla birlikte bayinin paket dönemi açılır veya ek paket kredisi tanımlanır. Kartla ödemeler otomatik onaylanır.',{className:'muted'}),list);return;}
-  content.replaceChildren(el('h3','Kartla ödeme · PayTR'),guide,callback,form,
-   el('p','Havale ile satış için "Mağaza Havale Ayarları" sekmesinden IBAN girin ve açın.',{className:'muted'}),
+     button('Reddet',async()=>{await call('saas-orders',{id:r.id,action:'rejected'});await paymentChannels()}));return box})():attempts(r)]));
+  if(department==='dealer'){content.replaceChildren(el('h3','Havale ve kart siparişleri'),el('p','Havale ile ödenen siparişlerde tutarı bankada doğrulayıp onaylayın; onayla birlikte bayinin paket dönemi açılır veya ek paket kredisi tanımlanır. Kartla (TEB) ödemeler banka teyidiyle otomatik onaylanır.',{className:'muted'}),list);return;}
+  // TEB ayar formu
+  const enabled=el('label','Kartla ödemeyi aç (TEB Sanal POS)');enabled.prepend(el('input','',{type:'checkbox',name:'enabled',checked:teb.enabled}));
+  const test=el('label','Test ortamı (gerçek para çekilmez)');test.prepend(el('input','',{type:'checkbox',name:'test',checked:teb.test}));
+  const guide=el('ol','',{className:'center-guide'});
+  for(const t of ['TEB’den sanal POS (3D Pay Hosting) üye işyeri bilgilerinizi alın: Mağaza No (Client ID) ve 3D Store Key.',
+   'TEB sanal POS yönetim panelinde “API kullanıcısı” rolüyle ayrı bir kullanıcı oluşturun; bu kullanıcı adı ve şifresi ödemeyi bankadan teyit etmek ve çift ödemeyi iptal etmek için kullanılır.',
+   'Aşağıdaki dönüş adresini TEB’e bildirin (başarılı ve başarısız dönüş aynı adrestir).',
+   'Önce “Test ortamı” işaretliyken TEB’in test kartıyla bir deneme ödemesi yapın; sipariş “Ödendi” olunca test ortamını kapatıp canlı bilgileri girin.',
+   'Kart bilgisi VetZimo’ya hiç gelmez; paket yalnız banka “tahsil edildi” dediğinde açılır.'])guide.append(el('li',t));
+  const callback=el('p','',{className:'center-callback'});callback.append(el('strong','Dönüş adresi (okUrl / failUrl): '),el('code',teb.returnUrl));
+  const state=el('p',gateway==='teb'?'✅ Kart ödemeleri TEB Sanal POS üzerinden alınıyor'+(teb.test?' (TEST ortamı)':'')+'.':gateway==='paytr'?'⚠️ TEB açık değil: kart ödemeleri geçici olarak eski PayTR ayarıyla alınıyor.':'⛔ Kartla ödeme kapalı.',{className:'muted'});
+  const form=makeForm([enabled,test,field('clientId','Mağaza No (Client ID)',{required:false,value:teb.clientId,inputMode:'numeric',maxLength:20,autocomplete:'off'}),
+   field('storeKey','3D Store Key (mağaza anahtarı)'+(teb.hasStoreKey?' · kayıtlı, değiştirmek için yazın':''),{required:false,type:'password',autocomplete:'new-password',maxLength:128}),
+   field('apiUser','API kullanıcı adı',{required:false,value:teb.apiUser,autocomplete:'off',maxLength:64}),
+   field('apiPass','API şifresi'+(teb.hasApiPass?' · kayıtlı, değiştirmek için yazın':''),{required:false,type:'password',autocomplete:'new-password',maxLength:128}),
+   field('gate','3D ödeme adresi (boş bırakılırsa varsayılan)',{required:false,value:teb.gate,maxLength:200,autocomplete:'off'}),
+   field('api','API adresi (boş bırakılırsa varsayılan)',{required:false,value:teb.api,maxLength:200,autocomplete:'off'})],'TEB ayarlarını kaydet',async values=>{
+   const on=values.test==='on',def=teb.defaults[on?'test':'live'],other=teb.defaults[on?'live':'test'];
+   // Test/canlı değiştirilince eski ortamın varsayılan adresi yeni ortama taşınmasın.
+   const gate=!values.gate||values.gate===other.gate?def.gate:values.gate, api=!values.api||values.api===other.api?def.api:values.api;
+   await call('tebpos',{enabled:values.enabled==='on',test:on,clientId:values.clientId,storeKey:values.storeKey,apiUser:values.apiUser,apiPass:values.apiPass,gate,api});
+   status.textContent='TEB ayarları kaydedildi.';await paymentChannels();
+  });
+  // Eski PayTR (yalnız TEB kapalıyken kullanılır; bekleyen eski ödemelerin bildirimi her zaman işlenir)
+  const legacy=el('details','',{className:'center-legacy-pay'});legacy.append(el('summary','Eski kart altyapısı (PayTR) · TEB açıkken kullanılmaz'));
+  legacy.addEventListener('toggle',async()=>{if(!legacy.open||legacy.dataset.ready)return;legacy.dataset.ready='1';const cfg=await call('paytr');
+   const pe=el('label','PayTR ile kartla ödeme (yalnız TEB kapalıyken)');pe.prepend(el('input','',{type:'checkbox',name:'enabled',checked:cfg.enabled}));
+   const pt=el('label','Test modu (gerçek para çekilmez)');pt.prepend(el('input','',{type:'checkbox',name:'test',checked:cfg.test}));
+   const cb=el('p','',{className:'center-callback'});cb.append(el('strong','PayTR bildirim URL: '),el('code',cfg.callback));
+   legacy.append(cb,makeForm([pe,pt,field('merchantId','PayTR Mağaza No',{required:false,value:cfg.merchantId,inputMode:'numeric',maxLength:12}),
+    field('key','Mağaza Parola (merchant_key)'+(cfg.hasKey?' · kayıtlı, değiştirmek için yazın':''),{required:false,type:'password',autocomplete:'off',maxLength:64}),
+    field('salt','Mağaza Gizli Anahtar (merchant_salt)'+(cfg.hasSalt?' · kayıtlı, değiştirmek için yazın':''),{required:false,type:'password',autocomplete:'off',maxLength:64})],'PayTR ayarlarını kaydet',async values=>{
+    await call('paytr',{enabled:values.enabled==='on',test:values.test==='on',merchantId:values.merchantId,key:values.key,salt:values.salt});
+    status.textContent='PayTR ayarları kaydedildi.';await paymentChannels();
+   }));
+  });
+  content.replaceChildren(el('h3','Kartla ödeme · TEB Sanal POS (3D Secure)'),state,guide,callback,form,
+   el('p','Havale ile satış için "Mağaza Havale Ayarları" sekmesinden IBAN girin ve açın.',{className:'muted'}),legacy,
    el('h3','Abonelik ve ek paket siparişleri'),list);
  }
  async function centerContact(){
   const m=await import('./center-team.js?v=4');await m.mountCenterContact(content,{call,el});
  }
  async function smsWhatsApp(){
-  const m=await import('./center-sms.js?v=8');await m.mountCenterSms(content,{call,el});
+  const m=await import('./center-sms.js?v=9');await m.mountCenterSms(content,{call,el});
  }
  async function centerTeam(){
   const m=await import('./center-team.js?v=4');await m.mountCenterTeam(content,{call,el});
@@ -983,7 +1023,7 @@ export async function mountCenterSuite(ui,session){
   if(section==='ek-paket'){
    // Bayi zaten seçili: ek paket ekranındaki bayi arama kutusu bu bölümde gizlenir.
    const box=el('div','',{className:'ph-addon'});content.replaceChildren(title('Ek paket ve SMS yükle','SMS, WhatsApp, kullanıcı, şube ve depolama'),box);
-   const m=await import('./center-addons.js?v=5');await m.mountAddonLoad(box,{call,el,status,partner:id});
+   const m=await import('./center-addons.js?v=6');await m.mountAddonLoad(box,{call,el,status,partner:id});
    return;
   }
   if(section==='odemeler'){

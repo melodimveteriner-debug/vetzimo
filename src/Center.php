@@ -355,7 +355,7 @@ final class Center
         if ($n) $add($out, 'dealer-pending', 'warn', 'Aktivasyonu tamamlanmamış bayi yöneticisi', 'Davet bağlantısını açmamış bayi hesapları.', $n, 'bayiler');
         // Kurulum eksikleri
         $pay = (new SaasPayment($this->db, (string)($config['encryptionKey'] ?? ''), $config))->methods();
-        if (!$pay['card']) $add($out, 'paytr', 'setup', 'Kartla ödeme (PayTR) kapalı', 'Bayiler paket ve ek paketi kartla satın alamaz.', 0, 'odeme-kanallari');
+        if (!$pay['card']) $add($out, 'paytr', 'setup', 'Kartla ödeme (TEB Sanal POS) kapalı', 'Bayiler paket ve ek paketi kartla satın alamaz. Ödeme Kanalları’ndan TEB bilgilerini girin.', 0, 'odeme-kanallari');
         if (!$pay['bank']) $add($out, 'bank', 'setup', 'Havale ile satış kapalı', 'Mağaza havale bilgilerini (IBAN) girin.', 0, 'magaza-banka');
         try { $smtp = (new Notifications($this->db, (string)($config['encryptionKey'] ?? '')))->settings()['smtpEnabled'] ?? false; } catch (\Throwable) { $smtp = false; }
         if (!$smtp) $add($out, 'smtp', 'setup', 'E-posta (SMTP) ayarı yok', 'Aktivasyon, şifre ve bildirim e-postaları gitmez.', 0, 'bildirimler');

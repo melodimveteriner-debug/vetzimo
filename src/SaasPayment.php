@@ -7,9 +7,11 @@ use PDO;
 use RuntimeException;
 
 /**
- * Abonelik mağazası: demo/denemeden pakete geçiş ve yenileme. Kredi kartı (PayTR iFrame) ya da EFT/havale.
- * Kart ödemesi PayTR'nin sunucudan sunucuya bildirimiyle (imza doğrulanarak) onaylanınca abonelik otomatik açılır;
- * havale bildirimi yönetici onayıyla açılır. PayTR mağaza bilgileri yönetici panelinden girilir, gizli anahtarlar şifreli saklanır.
+ * Abonelik mağazası: demo/denemeden pakete geçiş, yenileme, üst paket ve ek paket. Kredi kartı ya da EFT/havale.
+ * Kart: TEB Sanal POS (3D Pay Hosting, TebPos) açıksa her yeni kart ödemesi TEB'den alınır; TEB kapalıyken eski PayTR yolu çalışır.
+ * Paket/kredi YALNIZ ödeme bankadan teyit edilince açılır (TEB: bankanın API sorgusu; PayTR: imzalı bildirim),
+ * aynı sipariş iki kez açılmaz (satır kilidi + durum koşulu), çift tahsilat otomatik iptal edilir (Void) ya da iade için yöneticiye düşer.
+ * Havale bildirimi yönetici onayıyla açılır. Mağaza bilgileri yönetici panelinden girilir, gizli anahtarlar şifreli saklanır.
  */
 final class SaasPayment
 {
@@ -65,7 +67,19 @@ final class SaasPayment
 
     public function methods(): array
     {
-        return ['card' => $this->settings()['enabled'], 'bank' => $this->bank() !== null];
+        return ['card' => $this->gateway() !== '', 'bank' => $this->bank() !== null];
+    }
+
+    /** Yeni kart ödemelerinin gideceği altyapı: TEB açıksa her zaman TEB; değilse (eski kurulum) PayTR; ikisi de kapalıysa ''. */
+    public function gateway(): string
+    {
+        if ($this->teb()->enabled()) return 'teb';
+        return $this->settings()['enabled'] ? 'paytr' : '';
+    }
+
+    private function teb(): TebPos
+    {
+        return new TebPos($this->db, $this->key, $this->config);
     }
 
     // ---------------- Fiyat ----------------
@@ -103,7 +117,7 @@ final class SaasPayment
         if (!$row) {
             $bank = $this->bank();
             if ($method === 'bank' && !$bank) throw new RuntimeException('Havale ile ödeme şu anda kapalı.', 422);
-            if ($method === 'card' && !$this->settings()['enabled']) throw new RuntimeException('Kartla ödeme şu anda kapalı.', 422);
+            if ($method === 'card' && $this->gateway() === '') throw new RuntimeException('Kartla ödeme şu anda kapalı.', 422);
             $this->db->prepare('INSERT INTO saas_order(id,partner_id,plan_id,plan_name,period,amount,method,status,instruction,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
                 ->execute([$id, $actor['partner_id'], $plan['id'], mb_substr($plan['name'], 0, 120), $period, $amount, $method, 'pending',
                     $method === 'bank' ? 'Açıklamaya sipariş numarasını yazın: '.strtoupper(substr($id, 0, 10)).' · '.$bank : '', mb_substr((string)($actor['name'] ?? ''), 0, 120), $now]);
@@ -111,7 +125,9 @@ final class SaasPayment
             $row = $q->fetch(PDO::FETCH_ASSOC);
         }
         if ($row['plan_id'] !== $plan['id'] || $row['period'] !== $period) throw new RuntimeException('Sipariş anahtarı başka bir paket için kullanılmış.', 409);
-        if ($row['method'] === 'card' && $row['status'] === 'pending') return ['id' => $id, 'method' => 'card', 'iframe' => $this->token($row, $actor, $ip, $origin)];
+        if ($row['method'] === 'card' && $row['status'] === 'pending' && ($card = $this->cardStart($row, $actor, $ip, $origin, $now)) !== null) return ['id' => $id, 'method' => 'card'] + $card;
+        $q->execute([$id]);
+        $row = $q->fetch(PDO::FETCH_ASSOC);
         return ['id' => $id, 'method' => $row['method'], 'status' => $row['status'], 'instruction' => $row['instruction']];
     }
 
@@ -133,7 +149,7 @@ final class SaasPayment
         if (!$row) {
             $bank = $this->bank();
             if ($method === 'bank' && !$bank) throw new RuntimeException('Havale ile ödeme şu anda kapalı.', 422);
-            if ($method === 'card' && !$this->settings()['enabled']) throw new RuntimeException('Kartla ödeme şu anda kapalı.', 422);
+            if ($method === 'card' && $this->gateway() === '') throw new RuntimeException('Kartla ödeme şu anda kapalı.', 422);
             $mark = ' [ek:'.$pkg['kind'].':'.$pkg['quantity'].']';
             $text = $method === 'bank' ? mb_substr('Açıklamaya sipariş numarasını yazın: '.strtoupper(substr($id, 0, 10)).' · '.$bank, 0, 400 - strlen($mark)) : '';
             $this->db->prepare('INSERT INTO saas_order(id,partner_id,plan_id,plan_name,period,amount,method,status,instruction,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
@@ -143,7 +159,9 @@ final class SaasPayment
             $row = $q->fetch(PDO::FETCH_ASSOC);
         }
         if ($row['plan_id'] !== mb_substr('addon:'.$pkg['id'], 0, 32)) throw new RuntimeException('Sipariş anahtarı başka bir paket için kullanılmış.', 409);
-        if ($row['method'] === 'card' && $row['status'] === 'pending') return ['id' => $id, 'method' => 'card', 'iframe' => $this->token($row, $actor, $ip, $origin)];
+        if ($row['method'] === 'card' && $row['status'] === 'pending' && ($card = $this->cardStart($row, $actor, $ip, $origin, $now)) !== null) return ['id' => $id, 'method' => 'card'] + $card;
+        $q->execute([$id]);
+        $row = $q->fetch(PDO::FETCH_ASSOC);
         return ['id' => $id, 'method' => $row['method'], 'status' => $row['status'], 'instruction' => self::visible($row['instruction'])];
     }
 
@@ -180,6 +198,219 @@ final class SaasPayment
             throw new RuntimeException('Ödeme sayfası açılamadı'.(isset($res['reason']) ? ': '.mb_substr((string)$res['reason'], 0, 160) : '.'), 502);
         }
         return 'https://www.paytr.com/odeme/guvenli/'.$res['token'];
+    }
+
+    // ---------------- Kart: TEB Sanal POS ----------------
+    /**
+     * Bekleyen kart siparişi için ödeme başlatır. TEB: yeni bir deneme (benzersiz banka sipariş no) açar ve bayiyi bankaya
+     * taşıyacak tek kullanımlık adres döner. Aynı siparişin önceki denemesi bankada tahsil edilmişse yeni deneme açılmaz (null).
+     */
+    private function cardStart(array $row, array $actor, string $ip, string $origin, int $now): ?array
+    {
+        $gw = $this->gateway();
+        if ($gw === '') throw new RuntimeException('Kartla ödeme şu anda kapalı.', 422);
+        if ($gw === 'paytr') return ['gateway' => 'paytr', 'iframe' => $this->token($row, $actor, $ip, $origin)];
+        $teb = $this->teb();
+        $teb->ensure();
+        // Önceki (bankaya gidilmiş) denemeler önce bankadan sorulur: ödeme alınmışsa ikinci kez ödetilmez.
+        $q = $this->db->prepare("SELECT oid FROM saas_card_attempt WHERE order_id=? AND status IN ('open','hold') AND launches>0 ORDER BY created_at DESC LIMIT 3");
+        $q->execute([$row['id']]);
+        foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $oid) if (in_array($this->tebSettle((string)$oid, null, $now), ['paid', 'dup'], true)) return null;
+        $q = $this->db->prepare("SELECT status FROM saas_order WHERE id=?");
+        $q->execute([$row['id']]);
+        if ($q->fetchColumn() !== 'pending') return null;
+        $q = $this->db->prepare("SELECT COUNT(*) FROM saas_card_attempt WHERE order_id=?");
+        $q->execute([$row['id']]);
+        if ((int)$q->fetchColumn() >= 12) throw new RuntimeException('Bu sipariş için çok fazla ödeme denemesi yapıldı. Yeni bir sipariş oluşturun veya havale seçin.', 429);
+        $oid = substr($row['id'], 0, 24).'-'.bin2hex(random_bytes(4));
+        $token = bin2hex(random_bytes(16));
+        $this->db->prepare("INSERT INTO saas_card_attempt(oid,order_id,partner_id,gateway,amount,token,status,test,ip,created_at) VALUES (?,?,?,'teb',?,?,'open',?,?,?)")
+            ->execute([$oid, $row['id'], $row['partner_id'], (int)$row['amount'], $token, $teb->settings()['test'] ? 1 : 0, mb_substr($ip, 0, 64), $now]);
+        return ['gateway' => 'teb', 'go' => '/api/saas/teb/go/'.$token];
+    }
+
+    /** Tek kullanımlık yönlendirme: yalnız siparişin sahibi bayi, 30 dakika içinde, en fazla 3 kez açabilir. */
+    public function tebLaunch(string $token, array $actor, string $origin, int $now): array
+    {
+        if (!preg_match('/\A[a-f0-9]{32}\z/', $token)) throw new RuntimeException('Ödeme bağlantısı geçersiz.', 404);
+        $teb = $this->teb();
+        $teb->ensure();
+        $q = $this->db->prepare("SELECT a.*,o.status AS order_status,o.amount AS order_amount FROM saas_card_attempt a JOIN saas_order o ON o.id=a.order_id WHERE a.token=?");
+        $q->execute([$token]);
+        $a = $q->fetch(PDO::FETCH_ASSOC);
+        if (!$a || !hash_equals((string)$a['partner_id'], (string)$actor['partner_id'])) throw new RuntimeException('Ödeme bağlantısı geçersiz.', 404);
+        if ($a['status'] !== 'open' || $a['order_status'] !== 'pending' || (int)$a['order_amount'] !== (int)$a['amount']) throw new RuntimeException('Bu ödeme adımı tamamlanmış ya da kapanmış. Mağazadan durumu kontrol edin.', 409);
+        if ($now - (int)$a['created_at'] > 1800 || (int)$a['launches'] >= 3) throw new RuntimeException('Ödeme bağlantısının süresi doldu. Mağazadan yeniden “Güvenli ödemeye geç” deyin.', 410);
+        $u = $this->db->prepare("UPDATE saas_card_attempt SET launches=launches+1,launched_at=? WHERE oid=? AND status='open' AND launches<3");
+        $u->execute([$now, $a['oid']]);
+        if (!$u->rowCount()) throw new RuntimeException('Ödeme bağlantısının süresi doldu.', 410);
+        return $teb->form($a, $origin);
+    }
+
+    /**
+     * Bankadan dönen tarayıcı isteği (okUrl/failUrl). Gövde ham olarak okunur, imza doğrulanır; paket kararı yine de bankanın
+     * API'sindeki kesin duruma göre verilir. Sonuç: paid (açıldı) / failed / checking (banka teyidi bekleniyor).
+     */
+    public function tebReturn(string $raw, int $now): string
+    {
+        if ($raw === '' || strlen($raw) > 16384) return 'failed';
+        $teb = $this->teb();
+        $teb->ensure();
+        $ret = $teb->readReturn(TebPos::parseBody($raw));
+        if (!preg_match('/\A[a-f0-9]{24}-[a-f0-9]{8}\z/', $ret['oid'])) return 'failed';
+        $r = $this->tebSettle($ret['oid'], $ret, $now);
+        return match ($r) { 'paid', 'dup' => 'paid', 'declined', 'unknown', 'expired', 'voided', 'refunded', 'refund' => 'failed', default => 'checking' };
+    }
+
+    /**
+     * Bir denemenin kesin sonucunu bankadan sorup uygular. Tek doğruluk kaynağı bankanın ORDERSTATUS yanıtıdır:
+     * - approved + tutar eşit → sipariş kilitlenir, hâlâ bekliyorsa paket/kredi açılır; zaten ödenmişse bu tahsilat çifttir → Void.
+     * - declined / (bankada yok + imzalı ret dönüşü) → deneme reddedildi (sipariş açık kalır, tekrar denenebilir).
+     * - yanıt yok / çelişki → bekletilir (hold), zamanlanmış görev ve yönetici tekrar sorar.
+     */
+    private function tebSettle(string $oid, ?array $ret, int $now): string
+    {
+        $q = $this->db->prepare('SELECT * FROM saas_card_attempt WHERE oid=?');
+        $q->execute([$oid]);
+        $a = $q->fetch(PDO::FETCH_ASSOC);
+        if (!$a) return 'unknown';
+        if (!in_array($a['status'], ['open', 'hold'], true)) return (string)$a['status'];
+        $bank = $this->teb()->status($oid);
+        $mark = fn(string $status, string $note, array $from = ['open', 'hold']) => $this->db->prepare('UPDATE saas_card_attempt SET status=?,note=?,checks=checks+1,checked_at=?,finished_at=?,md_status=?,proc_code=? WHERE oid=? AND status IN ('.implode(',', array_fill(0, count($from), '?')).')')
+            ->execute(array_merge([$status, mb_substr($note, 0, 255), $now, $now, $ret['md'] ?? $a['md_status'], $ret['proc'] ?? $a['proc_code'], $oid], $from));
+        if ($bank['state'] === 'approved' && $bank['amount'] !== (int)$a['amount']) {
+            $mark('hold', 'Banka tutarı ('.$bank['amount'].' kuruş) sipariş tutarıyla uyuşmuyor');
+            if ($a['status'] !== 'hold') $this->alert((string)$a['order_id'], 'TEB ödemesi incelenmeli', 'bankadaki tutar sipariş tutarıyla uyuşmuyor; paket açılmadı. TEB panelinden kontrol edin.', 'teb-hold:'.$oid);
+            return 'hold';
+        }
+        if ($bank['state'] === 'approved') {
+            $result = 'unknown';
+            $mine = true; // bu süreç durumu kendisi değiştirdiyse yan etkiler (bildirim, iptal) yalnız bir kez yapılır
+            $this->db->beginTransaction();
+            try {
+                $o = $this->db->prepare("SELECT * FROM saas_order WHERE id=? FOR UPDATE");
+                $o->execute([$a['order_id']]);
+                $order = $o->fetch(PDO::FETCH_ASSOC);
+                $l = $this->db->prepare("SELECT status FROM saas_card_attempt WHERE oid=? FOR UPDATE");
+                $l->execute([$oid]);
+                $now2 = (string)$l->fetchColumn();
+                if (!in_array($now2, ['open', 'hold'], true)) { $result = $now2; $mine = false; }
+                elseif ($order && $order['status'] === 'pending' && $order['method'] === 'card' && (int)$order['amount'] === (int)$a['amount']) {
+                    $this->activate($order, $now);
+                    $this->db->prepare("UPDATE saas_card_attempt SET status='paid',auth_code=?,trans_id=?,proc_code='00',md_status=?,note='',checks=checks+1,checked_at=?,finished_at=? WHERE oid=?")
+                        ->execute([$bank['auth'], $bank['trans'], $ret['md'] ?? $a['md_status'], $now, $now, $oid]);
+                    $this->db->prepare("UPDATE saas_order SET reference=? WHERE id=?")->execute([mb_substr('TEB '.$oid.($bank['auth'] !== '' ? ' · onay '.$bank['auth'] : ''), 0, 100), $order['id']]);
+                    $result = 'paid';
+                } else {
+                    $this->db->prepare("UPDATE saas_card_attempt SET status='dup',auth_code=?,trans_id=?,note='Sipariş zaten ödenmiş: ikinci tahsilat',checks=checks+1,checked_at=?,finished_at=? WHERE oid=?")
+                        ->execute([$bank['auth'], $bank['trans'], $now, $now, $oid]);
+                    $result = 'dup';
+                }
+                $this->db->commit();
+            } catch (\Throwable $e) { if ($this->db->inTransaction()) $this->db->rollBack(); throw $e; }
+            if ($mine && $result === 'paid') {
+                $this->alert((string)$a['order_id'], 'Kartla ödeme alındı', ($order['period'] ?? '') === 'addon' ? 'TEB Sanal POS ile ödendi; ek paket kredisi otomatik tanımlandı.' : 'TEB Sanal POS ile ödendi; abonelik otomatik açıldı/yenilendi.', 'card:'.$a['order_id']);
+            }
+            if ($mine && $result === 'dup') {
+                // Çift tahsilat: aynı gün otomatik iptal; olmazsa yöneticiye iade görevi.
+                $voided = $this->teb()->void($oid);
+                $this->db->prepare("UPDATE saas_card_attempt SET status=?,note=? WHERE oid=? AND status='dup'")
+                    ->execute([$voided ? 'voided' : 'refund', $voided ? 'Çift ödeme bankada otomatik iptal edildi' : 'Çift ödeme: TEB iadesi gerekli', $oid]);
+                $this->alert((string)$a['order_id'], $voided ? 'Çift kart ödemesi iptal edildi' : 'Çift kart ödemesi: iade gerekli',
+                    $voided ? 'aynı sipariş için ikinci tahsilat bankada otomatik iptal edildi.' : 'aynı sipariş ikinci kez ödendi; Ödeme Kanalları’ndan “İade et” ile geri verin.', 'teb-dup:'.$oid);
+            }
+            return $result;
+        }
+        $retDeclined = $ret && $ret['valid'] && !$ret['approved'];
+        // Bankanın imzalı ret dönüşü kesin olumsuzdur (paket açtırmaz, yalnız denemeyi kapatır).
+        if ($bank['state'] === 'declined' || ($bank['state'] !== 'approved' && $retDeclined)) {
+            $mark('declined', $ret['message'] ?? ($bank['state'] === 'declined' ? 'Banka ödemeyi onaylamadı' : 'Ödeme tamamlanmadı'));
+            return 'declined';
+        }
+        if ($bank['state'] === 'missing' && !$ret && $now - (int)$a['created_at'] > 7200) {
+            $mark('expired', 'Bankaya ödeme ulaşmadı (yarıda bırakıldı)');
+            return 'expired';
+        }
+        // Belirsiz: imzalı "onaylandı" dönüşü var ama banka teyidi yok ya da çelişkili → bekletilir ve yöneticiye bildirilir.
+        $hold = $ret && $ret['valid'] && $ret['approved'];
+        $this->db->prepare('UPDATE saas_card_attempt SET status=?,note=?,checks=checks+1,checked_at=?,md_status=?,proc_code=?,auth_code=? WHERE oid=? AND status IN (\'open\',\'hold\')')
+            ->execute([$hold || $a['status'] === 'hold' ? 'hold' : 'open', $hold ? 'Banka teyidi bekleniyor' : (string)$a['note'], $now, $ret['md'] ?? $a['md_status'], $ret['proc'] ?? $a['proc_code'], $ret['auth'] ?? $a['auth_code'], $oid]);
+        if ($hold && $a['status'] !== 'hold') $this->alert((string)$a['order_id'], 'TEB ödemesi teyit bekliyor', 'banka “onaylandı” dedi ama API teyidi alınamadı; paket teyitten sonra açılacak. Gerekirse Ödeme Kanalları’ndan sorgulayın.', 'teb-hold:'.$oid);
+        return $hold ? 'hold' : 'open';
+    }
+
+    /** Zamanlanmış görev: bankaya gidip dönüşü gelmeyen (tarayıcı kapanan) ve bekletilen denemeleri bankadan sorar. */
+    public function tebReconcile(int $now, int $limit = 40): array
+    {
+        $teb = $this->teb();
+        $teb->ensure();
+        $this->db->prepare("UPDATE saas_card_attempt SET status='expired',note='Bankaya gidilmedi',finished_at=? WHERE status='open' AND launches=0 AND created_at<?")
+            ->execute([$now, $now - 86400]);
+        $q = $this->db->prepare("SELECT oid FROM saas_card_attempt WHERE status IN ('open','hold') AND launches>0 AND launched_at<? AND created_at>? AND checked_at<? ORDER BY checked_at LIMIT ".max(1, min(200, $limit)));
+        $q->execute([$now - 90, $now - 14 * 86400, $now - 240]);
+        $out = [];
+        foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $oid) {
+            try { $r = $this->tebSettle((string)$oid, null, $now); }
+            catch (\Throwable $e) { error_log('VetZimo TEB reconcile: '.get_class($e)); $r = 'error'; }
+            $out[$r] = ($out[$r] ?? 0) + 1;
+        }
+        return $out;
+    }
+
+    /** Yönetici: denemeyi bankadan yeniden sorgula. */
+    public function adminTebCheck(object $b, int $now): array
+    {
+        $oid = (string)($b->oid ?? '');
+        if (!preg_match('/\A[a-f0-9]{24}-[a-f0-9]{8}\z/', $oid)) throw new RuntimeException('Deneme numarası geçersiz.', 422);
+        $this->teb()->ensure();
+        return ['result' => $this->tebSettle($oid, null, $now)];
+    }
+
+    /** Yönetici (yalnız merkez sahibi): çift tahsilatın iadesi. Yalnız "iade gerekli" durumundaki deneme için, tam tutar. */
+    public function adminTebRefund(object $b, int $now): array
+    {
+        $oid = (string)($b->oid ?? '');
+        if (!preg_match('/\A[a-f0-9]{24}-[a-f0-9]{8}\z/', $oid) || ($b->confirm ?? false) !== true) throw new RuntimeException('İadeyi onaylayın.', 422);
+        $this->teb()->ensure();
+        $u = $this->db->prepare("UPDATE saas_card_attempt SET status='refunding',checked_at=? WHERE oid=? AND status='refund'");
+        $u->execute([$now, $oid]);
+        if (!$u->rowCount()) throw new RuntimeException('İade bekleyen çift ödeme bulunamadı.', 409);
+        $q = $this->db->prepare('SELECT amount FROM saas_card_attempt WHERE oid=?');
+        $q->execute([$oid]);
+        $ok = false;
+        try { $ok = $this->teb()->void($oid) || $this->teb()->refund($oid, (int)$q->fetchColumn()); }
+        finally {
+            $this->db->prepare("UPDATE saas_card_attempt SET status=?,note=?,finished_at=? WHERE oid=? AND status='refunding'")
+                ->execute([$ok ? 'refunded' : 'refund', $ok ? 'Çift ödeme iade edildi' : 'İade bankada reddedildi; TEB panelinden iade edin', $now, $oid]);
+        }
+        if (!$ok) throw new RuntimeException('Banka iadeyi kabul etmedi. TEB üye işyeri panelinden iade edin.', 502);
+        return ['ok' => true];
+    }
+
+    /** Yönetici: bankada (TEB panelinde) tahsilatı gördüğü bekletilen deneme için paketi elle açar (havale onayı gibi). */
+    public function adminTebApprove(object $b, int $now): void
+    {
+        $oid = (string)($b->oid ?? '');
+        if (!preg_match('/\A[a-f0-9]{24}-[a-f0-9]{8}\z/', $oid)) throw new RuntimeException('Deneme numarası geçersiz.', 422);
+        if (($b->verified ?? false) !== true) throw new RuntimeException('Tahsilatı TEB panelinde gördüğünüzü işaretleyin.', 422);
+        $this->teb()->ensure();
+        $this->db->beginTransaction();
+        try {
+            $q = $this->db->prepare('SELECT order_id FROM saas_card_attempt WHERE oid=?');
+            $q->execute([$oid]);
+            $orderId = (string)$q->fetchColumn();
+            $o = $this->db->prepare("SELECT * FROM saas_order WHERE id=? FOR UPDATE");
+            $o->execute([$orderId]);
+            $order = $o->fetch(PDO::FETCH_ASSOC);
+            $l = $this->db->prepare("SELECT status,amount FROM saas_card_attempt WHERE oid=? FOR UPDATE");
+            $l->execute([$oid]);
+            $a = $l->fetch(PDO::FETCH_ASSOC);
+            if (!$order || !$a || $a['status'] !== 'hold' || $order['status'] !== 'pending' || (int)$order['amount'] !== (int)$a['amount']) throw new RuntimeException('Onay bekleyen kart denemesi bulunamadı.', 409);
+            $this->activate($order, $now);
+            $this->db->prepare("UPDATE saas_card_attempt SET status='paid',note='Yönetici TEB panelinden doğruladı',finished_at=? WHERE oid=?")->execute([$now, $oid]);
+            $this->db->prepare("UPDATE saas_order SET reference=? WHERE id=?")->execute([mb_substr('TEB '.$oid.' · elle doğrulandı', 0, 100), $orderId]);
+            $this->db->commit();
+        } catch (\Throwable $e) { if ($this->db->inTransaction()) $this->db->rollBack(); throw $e; }
     }
 
     public function reference(array $actor, object $b): void
@@ -260,8 +491,20 @@ final class SaasPayment
 
     public function adminOrders(): array
     {
-        return array_map(static fn($r) => ['amount' => (int)$r['amount'], 'created_at' => (int)$r['created_at']] + $r,
+        $rows = array_map(static fn($r) => ['amount' => (int)$r['amount'], 'created_at' => (int)$r['created_at'], 'attempts' => []] + $r,
             $this->db->query('SELECT o.*,p.name AS partner_name FROM saas_order o LEFT JOIN partner_account p ON p.id=o.partner_id ORDER BY o.created_at DESC LIMIT 300')->fetchAll(PDO::FETCH_ASSOC));
+        // TEB denemeleri (kart sipariş satırının altında: durum, banka onay kodu, not). Kart/anahtar bilgisi tutulmaz.
+        $cards = array_values(array_filter(array_column(array_filter($rows, static fn($r) => $r['method'] === 'card'), 'id')));
+        if ($cards) {
+            $this->teb()->ensure();
+            $q = $this->db->prepare('SELECT oid,order_id,amount,status,launches,test,proc_code,md_status,auth_code,note,created_at,finished_at FROM saas_card_attempt WHERE order_id IN ('.implode(',', array_fill(0, count($cards), '?')).') ORDER BY created_at DESC');
+            $q->execute($cards);
+            $by = [];
+            foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $a) $by[$a['order_id']][] = ['amount' => (int)$a['amount'], 'created_at' => (int)$a['created_at'], 'finished_at' => (int)$a['finished_at'], 'launches' => (int)$a['launches'], 'test' => (int)$a['test'] === 1] + $a;
+            foreach ($rows as &$r) $r['attempts'] = $by[$r['id']] ?? [];
+            unset($r);
+        }
+        return $rows;
     }
 
     /** Paket sırası: pakette "rank" varsa o, yoksa yıllık (yoksa aylık×12) fiyat. Büyük olan üst pakettir. */

@@ -236,6 +236,20 @@ try {
         exit;
     }
     // Bakanlık köprüsü ajanı tarayıcı değildir (Origin göndermez) ve çerezle değil kendi anahtarıyla doğrulanır.
+    // TEB Sanal POS dönüşü: bankanın ödeme sayfasından tarayıcının gönderdiği form (Origin bankadır, çerez kullanılmaz).
+    // Paket kararı imzalı dönüşe değil bankanın API'sindeki kesin duruma göre verilir; hata olursa zamanlanmış görev tekrar sorar.
+    if (!$externalWeb && $path==='/api/saas/teb/return' && $method==='POST') {
+        $tebNow=time();
+        $tebResult='checking';
+        try {
+            $tebDb=Database::connect($config['dsn'],$config['username'],$config['password']);
+            (new DealerLogin($tebDb,$config['rateSecret']))->throttle('teb-return:'.($_SERVER['REMOTE_ADDR'] ?? ''),$tebNow);
+            $tebRaw=(string)file_get_contents('php://input',false,null,0,16385);
+            $tebResult=(new VetNet\Cpanel\SaasPayment($tebDb,(string)($config['encryptionKey'] ?? ''),$config))->tebReturn($tebRaw,$tebNow);
+        } catch (\Throwable $tebError) { error_log('VetZimo TEB return: '.get_class($tebError)); }
+        header('Location: /clinic#kredi-magazasi/'.match($tebResult){'paid'=>'odeme-tamam','failed'=>'odeme-hata',default=>'odeme-kontrol'},true,303);
+        exit;
+    }
     $bridgeAgent=!$externalWeb && (str_starts_with($path,'/api/bridge/agent/') || str_starts_with($path,'/api/phone/agent/') || $path==='/api/saas/paytr/callback' || $path==='/api/owner-pay/paytr' || str_starts_with($path,'/api/partner-intake/')) && !isset($_SERVER['HTTP_ORIGIN']);
     // "Referrer-Policy: no-referrer" altında tarayıcılar sayfa içi (gezinen) form gönderiminde Origin'i "null" yollar.
     // Bu durumda tarayıcının kendisinin eklediği, sayfanın değiştiremediği Sec-Fetch-Site başlığı aynı kaynağı kanıtlar.
@@ -1106,6 +1120,25 @@ try {
         echo $result;
         exit;
     }
+    if (preg_match('~\A/api/saas/teb/go/([a-f0-9]{32})\z~',$path,$tebGo) && $method==='GET') {
+        // Bayiyi TEB'in 3D Secure ödeme sayfasına taşıyan tek kullanımlık sayfa (kart bilgisi VetZimo'ya gelmez).
+        header('Content-Type: text/html; charset=utf-8');
+        try {
+            $actor=$workspaces->actor($_COOKIE,$now);
+            if ($actor['role']!=='dealer') throw new RuntimeException('Bayi yöneticisi yetkisi gerekli.',403);
+            $tebForm=(new VetNet\Cpanel\SaasPayment($db,(string)($config['encryptionKey'] ?? ''),$config))->tebLaunch($tebGo[1],$actor,$origin,$now);
+            $tebNonce=base64_encode(random_bytes(18));
+            header("Content-Security-Policy: default-src 'none'; img-src 'self'; script-src 'nonce-".$tebNonce."'; style-src 'unsafe-inline'; form-action 'self' https:; base-uri 'none'; frame-ancestors 'none'");
+            echo VetNet\Cpanel\TebPos::launchPage($tebForm,$tebNonce);
+        } catch (RuntimeException $tebError) {
+            if ($tebError->getCode()===401 || !isset($actor)) $tebError=new RuntimeException('Oturumunuz kapalı. Giriş yapıp mağazadan ödemeyi yeniden başlatın; kartınızdan hiçbir tutar çekilmedi.',401);
+            http_response_code(in_array($tebError->getCode(),[401,403,404,409,410,422],true)?$tebError->getCode():400);
+            header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+            echo '<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ödeme</title><style>:root{color-scheme:light dark}body{font:16px system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;padding:16px;box-sizing:border-box}main{max-width:420px;text-align:center}a{font-weight:700}</style></head><body><main><p>'
+                .htmlspecialchars($tebError->getMessage(),ENT_QUOTES,'UTF-8').'</p><p><a href="/clinic#kredi-magazasi/siparisler">Mağazaya dön</a></p></main></body></html>';
+        }
+        exit;
+    }
     if (in_array($path,['/api/saas/store','/api/saas/store/order','/api/saas/store/reference','/api/saas/store/addon'],true)) {
         // Abonelik mağazası: demo/denemeden pakete geçiş ve yenileme (kart: PayTR, havale: yönetici onayı).
         $actor=$workspaces->actor($_COOKIE,$now);
@@ -1113,7 +1146,7 @@ try {
         $payment=new VetNet\Cpanel\SaasPayment($db,(string)($config['encryptionKey'] ?? ''),$config);
         $methods=$payment->methods();
         if ($method==='GET' && $path==='/api/saas/store') reply([
-            'scopeId'=>$actor['membership_id'],'card'=>$methods['card'],'bank'=>$methods['bank'],'orders'=>$payment->orders($actor['partner_id']),
+            'scopeId'=>$actor['membership_id'],'card'=>$methods['card'],'cardGateway'=>$payment->gateway(),'bank'=>$methods['bank'],'orders'=>$payment->orders($actor['partner_id']),
             'subscription'=>(new VetNet\Cpanel\Commerce($db))->subscription($actor['partner_id']),
             'addons'=>(new VetNet\Cpanel\AddonPackages($db))->eligible($actor['partner_id'])?array_values(array_filter((new VetNet\Cpanel\AddonPackages($db))->catalog(true),static fn($r)=>$r['amount']!==null)):[],
             'addonKinds'=>array_map(static fn($k)=>$k[0],VetNet\Cpanel\AddonPackages::KINDS),
@@ -1215,7 +1248,7 @@ try {
         $center=new Center($db,$config);
         // Departmanlar yalnız kendi işlemlerini yapar (sunucuda zorunlu); diğer her şey merkez sahibine aittir.
         $departmentActions=[
-            'dealer'=>['GET'=>['info-requests','saas-orders','paytr','subscriptions','plans','addons','addon-partner','partners','partner','partner-hub','appearance'],'POST'=>['info-request-status','saas-orders','subscription','subscription-upgrade','subscription-upgrade-end','addon-load','addon-credit','partner-note','reauth']],
+            'dealer'=>['GET'=>['info-requests','saas-orders','paytr','tebpos','subscriptions','plans','addons','addon-partner','partners','partner','partner-hub','appearance'],'POST'=>['info-request-status','saas-orders','teb-check','teb-approve','subscription','subscription-upgrade','subscription-upgrade-end','addon-load','addon-credit','partner-note','reauth']],
             'support'=>['GET'=>['appearance','contact-messages','contact-message'],'POST'=>['reauth','contact-reply','contact-status','contact-delete']],
         ];
         $allowedDepartments=array_keys(array_filter($departmentActions,static fn(array $m): bool=>in_array($action,$m[$method] ?? [],true)));
@@ -1344,7 +1377,10 @@ try {
         if ($method==='GET' && $action==='analytics') reply((new VetNet\Cpanel\CenterAnalytics($db))->get(($_GET['refresh'] ?? '')==='1',$now));
         if ($method==='GET' && in_array($action,['saas-orders','paytr'],true)) {
             $saas=new VetNet\Cpanel\SaasPayment($db,(string)($config['encryptionKey'] ?? ''),$config);
-            reply($action==='paytr'?$saas->settings()+['callback'=>$origin.'/api/saas/paytr/callback']:['rows'=>$saas->adminOrders()]);
+            reply($action==='paytr'?$saas->settings()+['callback'=>$origin.'/api/saas/paytr/callback']:['rows'=>$saas->adminOrders(),'gateway'=>$saas->gateway()]);
+        }
+        if ($method==='GET' && $action==='tebpos') {
+            reply((new VetNet\Cpanel\TebPos($db,(string)($config['encryptionKey'] ?? ''),$config))->settings()+['returnUrl'=>$origin.'/api/saas/teb/return']);
         }
         if ($method==='GET' && $action==='addon-partner') {
             $id=(string)($_GET['id'] ?? ''); if (!preg_match('/\A[A-Za-z0-9_-]{1,80}\z/',$id)) throw new RuntimeException('Bayi seçin.',422);
@@ -1588,6 +1624,18 @@ try {
                 }
                 if ($done) $center->audit($actor['account_id'],'lead.bulk.'.$op,(string)count($done));
                 reply(['ok'=>true,'done'=>$done,'failed'=>$failed]);
+            }
+            if ($action==='tebpos') {
+                $tebSaved=(new VetNet\Cpanel\TebPos($db,(string)($config['encryptionKey'] ?? ''),$config))->saveSettings($body);
+                $center->audit($actor['account_id'],'tebpos.saved',$tebSaved['enabled']?'on':'off');
+                reply($tebSaved+['returnUrl'=>$origin.'/api/saas/teb/return']);
+            }
+            if (in_array($action,['teb-check','teb-approve','teb-refund'],true)) {
+                $saas=new VetNet\Cpanel\SaasPayment($db,(string)($config['encryptionKey'] ?? ''),$config);
+                if ($action==='teb-check') reply($saas->adminTebCheck($body,$now));
+                $center->audit($actor['account_id'],'tebpos.'.substr($action,4),substr((string)($body->oid ?? ''),0,40));
+                if ($action==='teb-approve') { $saas->adminTebApprove($body,$now); reply(['ok'=>true]); }
+                reply($saas->adminTebRefund($body,$now));
             }
             if (in_array($action,['saas-orders','paytr'],true)) {
                 $saas=new VetNet\Cpanel\SaasPayment($db,(string)($config['encryptionKey'] ?? ''),$config);

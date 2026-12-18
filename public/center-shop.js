@@ -4,7 +4,7 @@ import {saasTerms,termValue} from "./saas-market.js?v=3";
 import {termDate,termStatus} from "./saas-subscription.js";
 
 // VetZimo Mağaza: abonelik paketleri, kendi telefonunuzun SMS/WhatsApp paketleri, VetZimo SMS (kurumsal başlık) paketleri,
-// ek kapasite ve siparişler ayrı sekmelerde. Ödeme: kredi/banka kartı (PayTR, 3D Secure) ya da EFT/havale.
+// ek kapasite ve siparişler ayrı sekmelerde. Ödeme: kredi/banka kartı (TEB Sanal POS, 3D Secure) ya da EFT/havale.
 const money=value=>new Intl.NumberFormat("tr-TR",{style:"currency",currency:"TRY"}).format(value/100);
 const unitMoney=value=>new Intl.NumberFormat("tr-TR",{style:"currency",currency:"TRY",minimumFractionDigits:2,maximumFractionDigits:3}).format(value/100);
 const quantity=value=>new Intl.NumberFormat("tr-TR").format(value);
@@ -41,7 +41,7 @@ const reduced=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function ensureStyles(){
   if (document.getElementById("vzs-style")) return;
   const link=document.createElement("link");
-  link.id="vzs-style";link.rel="stylesheet";link.href="/store-shop.css?v=3";
+  link.id="vzs-style";link.rel="stylesheet";link.href="/store-shop.css?v=4";
   document.head.append(link);
 }
 
@@ -65,7 +65,8 @@ export async function mountCreditShop(ui,{section=""}={}) {
   const vz=data.vetzimoSms||{available:false,active:false};
   const currentPlan=data.plans.find(p=>p.name===current?.plan_name);
   const pendingOrders=data.orders.filter(o=>o.status==="pending"||o.status==="review").length;
-  const noPay="Çevrim içi ödeme henüz açılmadı. Kart (PayTR) ve havale bilgileri VetZimo yönetimi tarafından tanımlandığında buradan ödeyebilirsiniz.";
+  const teb=data.cardGateway!=="paytr";
+  const noPay="Çevrim içi ödeme henüz açılmadı. Kart (TEB Sanal POS) ve havale bilgileri VetZimo yönetimi tarafından tanımlandığında buradan ödeyebilirsiniz.";
   const tellNoPay=()=>{status.textContent=noPay;status.scrollIntoView?.({block:"nearest"});};
 
   // ── Vitrin: hareketli renkli başlık + abonelik durumu + kalan krediler
@@ -76,8 +77,8 @@ export async function mountCreditShop(ui,{section=""}={}) {
     <h1>${trial?"Deneme sürenizi kesintisiz bir aboneliğe çevirin.":"Kliniğinizi büyütecek her şey tek mağazada."}</h1>
     <p>${trial?"Girdiğiniz tüm kayıtlar korunur; pakete geçtiğiniz anda kaldığınız yerden devam edersiniz.":"Abonelik, kendi telefonunuzdan giden SMS ve WhatsApp paketleri, kurumsal başlıklı VetZimo SMS ve ek kapasite. Kartla anında ya da havaleyle."}</p>`;
   const trust=div("vzs-trust");
-  trust.innerHTML=[["shield","3D Secure · PayTR"],["bank","EFT / Havale"],["infinity","Ek krediler süresiz"],["bolt","Onayda anında tanımlanır"]]
-    .map(([i,t])=>`<span>${icon(i)}${esc(t)}</span>`).join("");
+  trust.innerHTML=[["shield",teb?"3D Secure · TEB Sanal POS":"3D Secure · PayTR"],["bank","EFT / Havale"],["infinity","Ek krediler süresiz"],["bolt","Onayda anında tanımlanır"]]
+    .map(([i,t])=>`<span>${icon(i)}${esc(t)}</span>`).join("")+(teb?`<span class="vzs-cards" aria-label="Kabul edilen kartlar">${["troy:TROY","mastercard:Mastercard","visa:Visa"].map(x=>{const[f,n]=x.split(":");return `<img src="/img/pay/${f}.svg" alt="${n}" width="40" height="20">`;}).join("")}</span>`:"");
   left.append(trust);
   const card=div("vzs-plan-card");
   const pct=current?Math.min(100,Math.max(3,Math.round(daysLeft/termDays*100))):0;
@@ -91,6 +92,7 @@ export async function mountCreditShop(ui,{section=""}={}) {
   hero.append(div("vzs-blob a"),div("vzs-blob b"),div("vzs-blob c"),left,card);
   view.append(hero);
   if (section==="odeme-tamam") view.append(el("p","Ödemeniz alındı. Banka onayı birkaç saniye içinde gelir; paketiniz ya da krediniz otomatik tanımlanır ve aşağıda “Ödendi” olarak görünür.",{className:"vzs-alert ok",role:"status"}));
+  if (section==="odeme-kontrol") view.append(el("p","Ödemeniz bankayla doğrulanıyor. Banka teyidi gelir gelmez paketiniz ya da krediniz otomatik tanımlanır; bu sayfayı kapatsanız bile işlem tamamlanır. Ödeme alınmamışsa paket açılmaz ve kartınızdan para çekilmez.",{className:"vzs-alert",role:"status"}));
   if (section==="odeme-hata") view.append(el("p","Ödeme tamamlanmadı. Kartınızdan para çekilmedi; tekrar deneyebilir veya havale seçebilirsiniz.",{className:"vzs-alert bad",role:"alert"}));
   if (!methods.length) view.append(el("p","Çevrim içi ödeme henüz açılmadı. Paket için destek talebi oluşturabilirsiniz.",{className:"vzs-alert"}));
 
@@ -98,7 +100,7 @@ export async function mountCreditShop(ui,{section=""}={}) {
   const tabs=div("vzs-tabs");tabs.setAttribute("role","tablist");tabs.setAttribute("aria-label","Mağaza bölümleri");
   const panel=div("vzs-panel");panel.setAttribute("role","tabpanel");panel.tabIndex=-1;
   view.append(tabs,panel,link("Klinik paneline dön","#overview","button vzs-back"));
-  const legacy={"ek-paket":"telefon","ek-paketler":"telefon",vetzimo:"vetzimo-sms","odeme-tamam":"siparisler","odeme-hata":"abonelik"};
+  const legacy={"ek-paket":"telefon","ek-paketler":"telefon",vetzimo:"vetzimo-sms","odeme-tamam":"siparisler","odeme-kontrol":"siparisler","odeme-hata":"abonelik"};
   let tab=TABS.some(([k])=>k===section)?section:legacy[section]||"abonelik";
   const drawTabs=()=>{
     tabs.replaceChildren(...TABS.map(([k,t,sub])=>{
@@ -287,7 +289,7 @@ export async function mountCreditShop(ui,{section=""}={}) {
       "Ek paket siparişiniz oluşturuldu. Havale talimatı Siparişlerim sekmesinde; ödeme onaylanınca kredi tanımlanır.");
   }
 
-  // Ödeme adımı: sipariş özeti + yöntem; kartta PayTR güvenli sayfası açılır. Aynı adımda tekrar gönderim aynı siparişi döndürür (requestId).
+  // Ödeme adımı: sipariş özeti + yöntem; kartta TEB'in 3D Secure ödeme sayfasına geçilir (eski kurulumda PayTR çerçevesi). Aynı adımda tekrar gönderim aynı siparişi döndürür (requestId).
   function openCheckout(title,lines,amount,amountNote,note,submit,back,doneText){
     const requestId=crypto.randomUUID();
     const box=div("vzs-checkout");
@@ -298,6 +300,12 @@ export async function mountCreditShop(ui,{section=""}={}) {
     const pay=div("vzs-pay");
     const form=makeForm([selectField("method","Ödeme yöntemi",methods)],"Güvenli ödemeye geç",async values=>{
       const r=await submit(values.method,requestId);
+      if (r.method==="card"&&r.go&&/^\/api\/saas\/teb\/go\/[a-f0-9]{32}$/.test(r.go)) {
+        pay.replaceChildren(el("p","TEB güvenli ödeme sayfasına yönlendiriliyorsunuz. Kart bilgileriniz VetZimo'ya gelmez; ödeme bankanın sayfasında 3D Secure ile yapılır.",{className:"suite-muted",role:"status"}));
+        location.assign(r.go);
+        return;
+      }
+      if (r.method==="card"&&r.status==="paid") { await mountCreditShop(ui,{section:"siparisler"});status.textContent="Bu siparişin ödemesi bankadan alınmış; paketiniz ya da krediniz tanımlandı. Tekrar ödeme alınmadı.";return; }
       if (r.method==="card"&&r.iframe) {
         const frame=el("iframe","",{src:r.iframe,className:"store-pay-frame",title:"PayTR güvenli ödeme",allow:"payment"});
         frame.setAttribute("scrolling","yes");
@@ -355,9 +363,9 @@ export async function mountCreditShop(ui,{section=""}={}) {
     }
   }
   // Ödeme dönüşünde sonucu sayfayı yeniden çizmeden, en fazla 1 dakika arka planda yoklar; onaylanınca bir kez günceller.
-  if (section==="odeme-tamam"&&data.orders.some(o=>o.method==="card"&&o.status==="pending")) {
+  if ((section==="odeme-tamam"||section==="odeme-kontrol")&&data.orders.some(o=>o.method==="card"&&o.status==="pending")) {
     const pend=new Set(data.orders.filter(o=>o.method==="card"&&o.status==="pending").map(o=>o.id));let tries=0;
-    const check=async()=>{if(!view.isConnected||!location.hash.includes("odeme-tamam")||++tries>12)return;
+    const check=async()=>{if(!view.isConnected||!/odeme-(tamam|kontrol)/.test(location.hash)||++tries>24)return;
       try{const d=await opsFetch("/api/saas/store");if((d.orders||[]).some(o=>pend.has(o.id)&&o.status!=="pending")){mountCreditShop(ui,{section});return;}}catch{}
       setTimeout(check,5000);};
     setTimeout(check,5000);

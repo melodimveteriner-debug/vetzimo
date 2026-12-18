@@ -17,7 +17,7 @@
 .vzs-blob.b{width:240px;height:240px;right:22%;bottom:-120px;background:#f472b6;animation-duration:17s}
 .vzs-blob.c{width:200px;height:200px;right:-60px;top:-70px;background:#fbbf24;opacity:.42;animation-duration:21s}
 .vzs-trust{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
-.vzs-trust span{display:inline-flex;align-items:center;gap:7px;padding:7px 11px;border-radius:999px;font-size:.8rem;font-weight:650;background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(6px)}
+.vzs-trust .vzs-cards{gap:5px;padding:5px 6px;background:rgba(255,255,255,.13)}.vzs-cards img{display:block;width:40px;height:22px;padding:3px 4px;box-sizing:border-box;border-radius:5px;background:#fff;object-fit:contain}.vzs-trust span{display:inline-flex;align-items:center;gap:7px;padding:7px 11px;border-radius:999px;font-size:.8rem;font-weight:650;background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(6px)}
 .vzs-plan-card{padding:18px;border-radius:20px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.26);backdrop-filter:blur(14px);box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
 .vzs-plan-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .vzs-plan-top small{color:rgba(255,255,255,.8)}

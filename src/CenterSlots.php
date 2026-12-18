@@ -14,6 +14,7 @@ final class CenterSlots
 {
     public const PAYTR = '0000000000000000000000000000b001';
     public const SMS = '0000000000000000000000000000b002';
+    public const TEBPOS = '0000000000000000000000000000b003'; // TEB sanal POS ayarları (yalnız TebPos yazar)
     private const NOTIFY_KEYS = ['host','port','username','sender','admin','recipient','phoneId','apiVersion','template','language',
         'smtpEnabled','waEnabled','password','token','hourlyLimit'];
     private const BLUR_KEYS = ['mobile','tablet','desktop'];
