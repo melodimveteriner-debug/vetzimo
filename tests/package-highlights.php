@@ -22,8 +22,13 @@ function newTable(string $html): array {
     return $out;
 }
 function check(Commerce $c,string $where): void {
-    $tab=newTable($c->marketPackages());
-    foreach ($c->publishedCatalog() as $plan) foreach (Commerce::highlights($plan) as $label=>$on)
+    // Tablo ve katalog ayrı okunur; arada başka süreç kaydederse tutarlı bir anı yakalayana kadar yeniden okunur.
+    for ($try=0;;$try++) {
+        $before=$c->publishedCatalog(); $tab=newTable($c->marketPackages()); $cat=$c->publishedCatalog();
+        if ($before==$cat || $try>=50) break;
+        usleep(20000);
+    }
+    foreach ($cat as $plan) foreach (Commerce::highlights($plan) as $label=>$on)
         ok(($tab[$label][$plan['name']] ?? null)===$on,"$where: {$plan['name']} / $label tabloda farklı");
 }
 
