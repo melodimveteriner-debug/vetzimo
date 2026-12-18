@@ -54,6 +54,8 @@ Bakanlık Köprüsü gibi kamu sistemlerine kayıt ileten araçlar, Kullanıcı'
 - Ücretsiz deneme süresinin sonunda ücretli pakete geçilmezse hesap salt okunur hâle getirilebilir.
 - Abonelikler, dönem sonundan önce iptal edilmedikçe aynı süreyle yenilenir. Ücret değişiklikleri en az 30 gün önceden bildirilir ve bir sonraki dönemden itibaren uygulanır.
 - Vadesinde ödenmeyen bedeller için Kullanıcı'ya yazılı bildirim yapılır; ödemenin bildirimden itibaren 15 gün içinde yapılmaması hâlinde hizmet askıya alınabilir. Askı süresince veriler korunur.
+- Kartla abonelik ödemeleri Türkiye Ekonomi Bankası A.Ş. (TEB) Sanal POS altyapısında 3D Secure ile, havale ödemeleri Şirket hesabına Havale/EFT ile alınır; kart bilgileri Şirket'e ulaşmaz ve saklanmaz.
+- Kullanıcı'nın hasta sahiplerinden tahsilat için kendi adına bağladığı TEB Sanal POS veya PayTR hesaplarında tutar doğrudan Kullanıcı'ya geçer; Şirket yalnız yazılım altyapısı sağlar ve 6493 sayılı Kanun kapsamında ödeme hizmeti sunmaz. Tarafların ödeme, iade ve sorumluluk hükümleri, bu şartların ayrılmaz parçası olan **Ödeme, İade ve Sorumluluk Koşulları**'nda kanun maddeleriyle birlikte düzenlenmiştir.
 - Hizmet, mesleki ve ticari amaçla sunulduğundan taraflar arasındaki ilişki 6502 sayılı Tüketicinin Korunması Hakkında Kanun kapsamında değildir; Kullanıcı'nın tüketici sayıldığı istisnai hâllerde emredici tüketici hükümleri saklıdır.
 
 ## 9. Hizmet seviyesi ve bakım

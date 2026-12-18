@@ -41,7 +41,7 @@ const reduced=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function ensureStyles(){
   if (document.getElementById("vzs-style")) return;
   const link=document.createElement("link");
-  link.id="vzs-style";link.rel="stylesheet";link.href="/store-shop.css?v=4";
+  link.id="vzs-style";link.rel="stylesheet";link.href="/store-shop.css?v=5";
   document.head.append(link);
 }
 
@@ -78,7 +78,7 @@ export async function mountCreditShop(ui,{section=""}={}) {
     <p>${trial?"Girdiğiniz tüm kayıtlar korunur; pakete geçtiğiniz anda kaldığınız yerden devam edersiniz.":"Abonelik, kendi telefonunuzdan giden SMS ve WhatsApp paketleri, kurumsal başlıklı VetZimo SMS ve ek kapasite. Kartla anında ya da havaleyle."}</p>`;
   const trust=div("vzs-trust");
   trust.innerHTML=[["shield",teb?"3D Secure · TEB Sanal POS":"3D Secure · PayTR"],["bank","EFT / Havale"],["infinity","Ek krediler süresiz"],["bolt","Onayda anında tanımlanır"]]
-    .map(([i,t])=>`<span>${icon(i)}${esc(t)}</span>`).join("")+(teb?`<span class="vzs-cards" aria-label="Kabul edilen kartlar">${["troy:TROY","mastercard:Mastercard","visa:Visa"].map(x=>{const[f,n]=x.split(":");return `<img src="/img/pay/${f}.svg" alt="${n}" width="40" height="20">`;}).join("")}</span>`:"");
+    .map(([i,t])=>`<span>${icon(i)}${esc(t)}</span>`).join("")+(teb?`<span class="vzs-cards" aria-label="Kabul edilen kartlar">${["troy:TROY","mastercard:Mastercard","visa:Visa"].map(x=>{const[f,n]=x.split(":");return `<img src="/img/pay/${f}.svg" alt="${n}" width="40" height="20">`;}).join("")}</span>`:"")+`<a class="vzs-terms" href="/platform/yasal/odeme-kosullari" target="_blank" rel="noopener">${icon("shield")}${esc("Ödeme ve İade Koşulları")}</a>`;
   left.append(trust);
   const card=div("vzs-plan-card");
   const pct=current?Math.min(100,Math.max(3,Math.round(daysLeft/termDays*100))):0;

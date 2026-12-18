@@ -250,6 +250,18 @@ try {
         header('Location: /clinic#kredi-magazasi/'.match($tebResult){'paid'=>'odeme-tamam','failed'=>'odeme-hata',default=>'odeme-kontrol'},true,303);
         exit;
     }
+    // Hasta sahibi kart ödemesi (bayinin kendi TEB Sanal POS'u) dönüşü: aynı ilke, tahsilat yalnız banka teyidiyle yazılır.
+    if (!$externalWeb && $path==='/api/owner-pay/teb/return' && $method==='POST') {
+        $tebNow=time();
+        $ownerTeb=['result'=>'checking','link'=>true];
+        try {
+            $tebDb=Database::connect($config['dsn'],$config['username'],$config['password']);
+            (new DealerLogin($tebDb,$config['rateSecret']))->throttle('owner-teb-return:'.($_SERVER['REMOTE_ADDR'] ?? ''),$tebNow);
+            $ownerTeb=(new VetNet\Cpanel\OwnerPayment($tebDb,(string)($config['encryptionKey'] ?? ''),$config))->tebReturn((string)file_get_contents('php://input',false,null,0,16385),$tebNow);
+        } catch (\Throwable $tebError) { error_log('VetZimo owner TEB return: '.get_class($tebError)); }
+        header('Location: /odeme-sonuc?d='.$ownerTeb['result'].($ownerTeb['link']?'':'&k=app'),true,303);
+        exit;
+    }
     $bridgeAgent=!$externalWeb && (str_starts_with($path,'/api/bridge/agent/') || str_starts_with($path,'/api/phone/agent/') || $path==='/api/saas/paytr/callback' || $path==='/api/owner-pay/paytr' || str_starts_with($path,'/api/partner-intake/')) && !isset($_SERVER['HTTP_ORIGIN']);
     // "Referrer-Policy: no-referrer" altında tarayıcılar sayfa içi (gezinen) form gönderiminde Origin'i "null" yollar.
     // Bu durumda tarayıcının kendisinin eklediği, sayfanın değiştiremediği Sec-Fetch-Site başlığı aynı kaynağı kanıtlar.
@@ -937,13 +949,43 @@ try {
         echo VetNet\Cpanel\UiLocale::page(VetNet\Cpanel\OwnerPayment::linkPage($payMatch[1]),$config);
         exit;
     }
+    if ($path==='/odeme-sonuc' && $method==='GET') {
+        // Hasta sahibi kart ödemesi sonucu (TEB dönüşünden sonra). Oturum gerektirmez, kişisel veri göstermez.
+        header('Cache-Control: no-store');
+        header('Referrer-Policy: no-referrer');
+        header("Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+        header('Content-Type: text/html; charset=utf-8');
+        echo VetNet\Cpanel\OwnerPayment::resultPage((string)($_GET['d'] ?? ''),($_GET['k'] ?? '')==='app');
+        exit;
+    }
+    if (preg_match('~\A/api/owner-pay/teb/go/([a-f0-9]{32}-[a-f0-9]{32})\z~',$path,$tebGo) && $method==='GET') {
+        // Hasta sahibini kliniğin TEB 3D Secure ödeme sayfasına taşır (imzalı bağlantı; kart bilgisi VetZimo'ya gelmez).
+        header('Content-Type: text/html; charset=utf-8');
+        header('Cache-Control: no-store');
+        header('Referrer-Policy: no-referrer');
+        try {
+            (new DealerLogin($db,$config['rateSecret']))->throttle('owner-teb-go:'.($_SERVER['REMOTE_ADDR'] ?? ''),$now);
+            $tebForm=(new VetNet\Cpanel\OwnerPayment($db,(string)($config['encryptionKey'] ?? ''),$config))->tebLaunch($tebGo[1],$origin,$now);
+            $tebNonce=base64_encode(random_bytes(18));
+            header("Content-Security-Policy: default-src 'none'; img-src 'self'; script-src 'nonce-".$tebNonce."'; style-src 'unsafe-inline'; form-action 'self' https:; base-uri 'none'; frame-ancestors 'none'");
+            echo VetNet\Cpanel\TebPos::launchPage($tebForm,$tebNonce);
+        } catch (RuntimeException $tebError) {
+            http_response_code(in_array($tebError->getCode(),[404,409,410,422,429],true)?$tebError->getCode():400);
+            header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+            echo VetNet\Cpanel\OwnerPayment::resultPage('error',false,$tebError->getMessage());
+        }
+        exit;
+    }
     if (preg_match('~\A/api/pay-link/([A-Za-z0-9]{10})\z~',$path,$payMatch) && in_array($method,['GET','POST'],true)) {
         $pay=new VetNet\Cpanel\OwnerPayment($db,(string)($config['encryptionKey'] ?? ''),$config);
         header('Cache-Control: no-store');
         try {
             if ($method==='GET') reply($pay->linkInfo($payMatch[1],$now));
             (new DealerLogin($db,$config['rateSecret']))->throttle('pay-link:'.($_SERVER['REMOTE_ADDR'] ?? ''),$now);
-            reply($pay->linkAction($payMatch[1],input(2048),(string)($_SERVER['REMOTE_ADDR'] ?? ''),$origin,$now));
+            $payBody=input(2048);
+            // Ödeme başlatmadan önce ödeme koşulları ve aydınlatma metni onaylanmış olmalı (kayıt: tarih, sürüm, IP).
+            if (($payBody->op ?? '')!=='notify' && ($payBody->terms ?? false)!==true) throw new RuntimeException('Ödeme koşullarını ve aydınlatma metnini onaylayın.',422);
+            reply($pay->linkAction($payMatch[1],$payBody,(string)($_SERVER['REMOTE_ADDR'] ?? ''),$origin,$now));
         } catch (RuntimeException $error) {
             if (in_array($error->getCode(),[404,410],true)) (new DealerLogin($db,$config['rateSecret']))->throttle('pay-link-miss:'.($_SERVER['REMOTE_ADDR'] ?? ''),$now);
             throw $error;
@@ -964,6 +1006,7 @@ try {
         (new DealerLogin($db,$config['rateSecret']))->throttle('owner-pay:'.$ownerActor['membership_id'],$now);
         $body=input(4096);
         if (($body->op ?? '')==='notify') reply($pay->notifyBank($ownerActor,$body));
+        if (($body->terms ?? false)!==true) throw new RuntimeException('Ödeme koşullarını ve aydınlatma metnini onaylayın.',422);
         reply($pay->start($ownerActor,$body,(string)($_SERVER['REMOTE_ADDR'] ?? ''),$origin,$now));
     }
     if ($path==='/uretici' && $method==='GET') {
@@ -1102,16 +1145,21 @@ try {
     if ($path==='/api/clinic/owner-payments' && in_array($method,['GET','POST'],true)) {
         $clinicActor=$workspaces->actor($_COOKIE,$now,$method==='POST');
         $pay=new VetNet\Cpanel\OwnerPayment($db,(string)($config['encryptionKey'] ?? ''),$config);
-        if ($method==='GET') reply($pay->dealer($clinicActor)+['callback'=>$origin.'/api/owner-pay/paytr']);
+        if ($method==='GET') reply($pay->dealer($clinicActor)+['callback'=>$origin.'/api/owner-pay/paytr','tebReturn'=>$origin.'/api/owner-pay/teb/return']);
         if (!hash_equals((string)($clinicActor['membership_id'] ?? ''),$_SERVER['HTTP_X_VETNET_SCOPE'] ?? '')) throw new RuntimeException('Çalışma alanı oturumu değişti.',409);
         $body=input(20000);
-        if (($body->op ?? '')==='settings') reply($pay->saveSettings($clinicActor,$body)+['callback'=>$origin.'/api/owner-pay/paytr']);
+        if (($body->op ?? '')==='settings') {
+            // Kart (TEB/PayTR) veya havale açılırken Ödeme, İade ve Sorumluluk Koşulları'nın onayı zorunludur (TBK m.21).
+            if ((($body->card ?? false)===true || ($body->bank ?? false)===true || (is_object($body->teb ?? null) && ($body->teb->enabled ?? false)===true)) && ($body->terms ?? false)!==true) throw new RuntimeException('Ödeme, İade ve Sorumluluk Koşulları\'nı onaylayın.',422);
+        }
+        if (($body->op ?? '')==='settings') reply($pay->saveSettings($clinicActor,$body)+['callback'=>$origin.'/api/owner-pay/paytr','tebReturn'=>$origin.'/api/owner-pay/teb/return']);
         if (($body->op ?? '')==='request') {
             requireFeature($clinicActor,'debtReminders',true);
             (new DealerLogin($db,$config['rateSecret']))->throttle('pay-request:'.$clinicActor['account_id'],$now);
             reply($pay->request((new VetNet\Cpanel\Commerce($db))->packageActor($clinicActor),$body,$now,$origin));
         }
-        reply($pay->decide($clinicActor,$body,$now)+['callback'=>$origin.'/api/owner-pay/paytr']);
+        if (($body->op ?? '')==='teb-refund') reply($pay->tebRefund($clinicActor,$body)+['callback'=>$origin.'/api/owner-pay/paytr','tebReturn'=>$origin.'/api/owner-pay/teb/return']);
+        reply($pay->decide($clinicActor,$body,$now)+['callback'=>$origin.'/api/owner-pay/paytr','tebReturn'=>$origin.'/api/owner-pay/teb/return']);
     }
     if ($path==='/api/saas/paytr/callback' && $method==='POST') {
         // PayTR sunucu bildirimi: imza doğrulanır, ödeme başarılıysa abonelik açılır. PayTR "OK" yanıtı bekler.

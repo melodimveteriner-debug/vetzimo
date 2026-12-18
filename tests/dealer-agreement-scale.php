@@ -11,7 +11,7 @@ const N = 10000;
 $dsn=getenv('VETNET_TEST_DSN');
 $db=Database::connect($dsn,'root','');
 $pid=static fn(int $i): string => sprintf('olc-%05d',$i);
-// Bayi grubu: 0 = 1. sürüm imzalı, 1 = 3. sürüm imzalı, 2 = 4. sürüm imzalı, 3 = hiç imzasız
+// Bayi grubu: 0 = 1. sürüm imzalı, 1 = 4. sürüm imzalı, 2 = 5. sürüm imzalı, 3 = hiç imzasız
 $group=static fn(int $i): int => $i % 4;
 if (($argv[1] ?? '')==='child') {
     // Alt süreç: verilen dilimdeki bayilerin yöneticileri "giriş yapar"; yenileme gerekiyorsa imzalar.
@@ -28,7 +28,7 @@ if (($argv[1] ?? '')==='child') {
 }
 (new Installer($db,dirname(__DIR__)))->install('Ölçek Test','05551000159','olcek@example.test','Olcek-test-secret-42');
 $ag=new DealerAgreement($db);
-ok($ag->current()['version']===DealerAgreement::RESIGN_FROM,'Güncel sözleşme sürümü 4 değil');
+ok($ag->current()['version']===DealerAgreement::RESIGN_FROM,'Güncel sözleşme sürümü 5 değil');
 // 10.000 bayi + imza kayıtları (toplu ekleme)
 $t=microtime(true);
 $db->beginTransaction();
@@ -39,7 +39,7 @@ for ($b=0;$b<N;$b+=500) {
         $pa[]=sprintf("(%s,%s,%s,%s,1,'2026-12-01','2026-12-01')",$db->quote($p),$db->quote('OLC'.$i),$db->quote('Ölçek Klinik '.$i),$db->quote($p.'@example.test'));
         $ia[]=sprintf("(%s,'phone','+9055%08d')",$db->quote('acc-'.$p),$i);
         $g=$group($i);
-        if ($g<3) $sg[]=sprintf("(%s,%s,%d,'%s','Eski İmzacı','','data:image/png;base64,AA','127.0.0.1','test',%d)",$db->quote($p),$db->quote('acc-'.$p),[1,3,4][$g],str_repeat('a',64),time()-86400*30);
+        if ($g<3) $sg[]=sprintf("(%s,%s,%d,'%s','Eski İmzacı','','data:image/png;base64,AA','127.0.0.1','test',%d)",$db->quote($p),$db->quote('acc-'.$p),[1,4,5][$g],str_repeat('a',64),time()-86400*30);
     }
     $db->exec('INSERT INTO partner_account(id,code,name,email,active,created_at,updated_at) VALUES '.implode(',',$pa));
     $db->exec("INSERT INTO identity_account(id,kind,identifier) VALUES ".implode(',',$ia));
@@ -61,7 +61,7 @@ $check=microtime(true)-$t;
 $per=$check/N*1000;
 ok($per<15,sprintf('Bayi başına denetim çok yavaş: %.2f ms',$per));
 // Dizin kullanılıyor mu: sorgu tüm tabloyu taramamalı
-$ex=$db->query("EXPLAIN SELECT 1 FROM dealer_agreement WHERE partner_id='olc-05000' AND version>=4 LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+$ex=$db->query("EXPLAIN SELECT 1 FROM dealer_agreement WHERE partner_id='olc-05000' AND version>=5 LIMIT 1")->fetch(PDO::FETCH_ASSOC);
 ok(($ex['key'] ?? '')!=='' && (int)$ex['rows']<10,'Sözleşme denetimi dizin kullanmıyor: '.json_encode($ex));
 // 2) 6 eşzamanlı süreç: 10.000 bayinin yöneticisi aynı anda giriş yapar ve gerekiyorsa imzalar
 $go=microtime(true)+1.0; $procs=[]; $slice=(int)ceil(N/6);
@@ -72,10 +72,10 @@ for ($k=0;$k<6;$k++) {
 $signedTotal=0; $wall=0.0; $slowest=0.0;
 foreach ($procs as $k=>[$h,$pp]) { $o=stream_get_contents($pp[1]); $e=stream_get_contents($pp[2]); proc_close($h); $j=json_decode((string)$o,true);
     ok(is_array($j) && trim((string)$e)==='',"Süreç $k: ".substr($e.$o,0,300)); $signedTotal+=$j['signed']; $wall=max($wall,$j['sec']); $slowest=max($slowest,$j['slow']); }
-$due=intdiv(N,4)*3; // 1. sürüm + 3. sürüm + imzasız
+$due=intdiv(N,4)*3; // 1. sürüm + 4. sürüm + imzasız
 ok($signedTotal===$due,"İmzalanan bayi sayısı yanlış: $signedTotal / $due");
 // Her bayinin tam bir güncel imzası olmalı (karışma ya da tekrar yok)
-$bad=(int)$db->query("SELECT COUNT(*) FROM (SELECT partner_id,SUM(version>=4) v4 FROM dealer_agreement WHERE partner_id LIKE 'olc-%' GROUP BY partner_id HAVING v4<>1) x")->fetchColumn();
+$bad=(int)$db->query("SELECT COUNT(*) FROM (SELECT partner_id,SUM(version>=5) v4 FROM dealer_agreement WHERE partner_id LIKE 'olc-%' GROUP BY partner_id HAVING v4<>1) x")->fetchColumn();
 ok($bad===0,"$bad bayide güncel imza sayısı 1 değil (karışma ya da tekrar)");
 ok((int)$db->query("SELECT COUNT(DISTINCT partner_id) FROM dealer_agreement WHERE partner_id LIKE 'olc-%'")->fetchColumn()===N,'İmzası olmayan bayi kaldı');
 ok((int)$db->query("SELECT COUNT(*) FROM dealer_agreement WHERE partner_id LIKE 'olc-%' AND account_id<>CONCAT('acc-',partner_id)")->fetchColumn()===0,'Bir bayinin imzası başka bayiye yazıldı');

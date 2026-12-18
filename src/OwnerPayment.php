@@ -7,8 +7,12 @@ use RuntimeException;
 
 /**
  * Hasta sahibi borç ödemesi (hasta sahibi girişinden):
- * - Kartla: bayinin KENDİ PayTR mağazası; PayTR bildirimi imzayla doğrulanınca tutar en eski borçlu satıştan başlayarak
- *   tahsilat olarak kasaya işlenir (otomatik).
+ * - Kartla: bayinin KENDİ sanal POS'u. İki altyapı birlikte tanımlanabilir: TEB Sanal POS (Türkiye Ekonomi Bankası A.Ş.,
+ *   3D Pay Hosting) ve PayTR. Bayi birincil altyapıyı seçer; birincisi açılamazsa diğeri kendiliğinden devreye girer.
+ *   PayTR: imzalı bildirim. TEB: imzalı dönüş + bankanın API'sinden kesin teyit (tarayıcıdan gelen bilgi tek başına tahsilat yazmaz).
+ *   Tutar en eski borçlu satıştan başlayarak tahsilat olarak kasaya işlenir (otomatik).
+ * - Aynı ödeme hiçbir koşulda iki kez işlenmez: satır önce atomik olarak 'settling' durumuna alınır (yarışta yalnız biri kazanır).
+ *   Borç ödeme sırasında başka yoldan kapanmışsa TEB tahsilatı iptal (Void) edilir, olmazsa klinik ekranında iade bekler.
  * - Havale: bayinin IBAN'ı ve ödeme kodu gösterilir; hasta sahibi "havale yaptım" der, klinik (bayi/şube yöneticisi)
  *   bankada görünce onaylar, tahsilat o zaman işlenir.
  * Ayarlar bayiye özeldir; VetZimo merkezinin hesabı kullanılmaz.
@@ -16,8 +20,24 @@ use RuntimeException;
 final class OwnerPayment
 {
     private const ENDPOINT = 'https://www.paytr.com/odeme/api/get-token';
+    /** Ödeme sayfasındaki onay metninin sürümü (kabul kaydıyla birlikte saklanır). */
+    public const TERMS_VERSION = 1;
+    private static bool $columns = false;
 
     public function __construct(private readonly PDO $db, private readonly string $key, private readonly array $config = []) {}
+
+    /** TEB ve onay kaydı sütunları (canlıda migration da ekler; yoksa ilk kullanımda eklenir). */
+    private function columns(): void
+    {
+        if (self::$columns) return;
+        $cols = array_column($this->db->query('SHOW COLUMNS FROM owner_payment')->fetchAll(PDO::FETCH_ASSOC), 'Field');
+        if (!in_array('gateway', $cols, true) || !in_array('terms_at', $cols, true)) {
+            $this->db->exec("ALTER TABLE owner_payment ADD COLUMN IF NOT EXISTS gateway varchar(8) COLLATE ascii_bin NOT NULL DEFAULT '',
+                ADD COLUMN IF NOT EXISTS terms_at bigint DEFAULT NULL, ADD COLUMN IF NOT EXISTS terms_version smallint unsigned NOT NULL DEFAULT 0,
+                ADD COLUMN IF NOT EXISTS terms_ip varchar(64) NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS bank_ref varchar(80) NOT NULL DEFAULT ''");
+        }
+        self::$columns = true;
+    }
 
     private static function sid(string $partner): string { return substr(hash('sha256', 'owner-pay:'.$partner), 0, 32); }
 
@@ -34,12 +54,33 @@ final class OwnerPayment
         $out = ['card' => ($s['card'] ?? false) === true, 'merchantId' => (string)($s['merchantId'] ?? ''), 'test' => ($s['test'] ?? true) === true,
             'hasKey' => ($s['key'] ?? '') !== '', 'hasSalt' => ($s['salt'] ?? '') !== '',
             'bank' => ($s['bank'] ?? false) === true, 'iban' => (string)($s['iban'] ?? ''), 'beneficiary' => (string)($s['beneficiary'] ?? ''), 'bankName' => (string)($s['bankName'] ?? ''),
-            'banks' => array_values(array_filter(is_array($s['banks'] ?? null) ? $s['banks'] : [], 'is_array'))];
+            'banks' => array_values(array_filter(is_array($s['banks'] ?? null) ? $s['banks'] : [], 'is_array')),
+            'cardProvider' => ($s['cardProvider'] ?? '') === 'paytr' ? 'paytr' : 'teb',
+            // Bayi yöneticisinin Ödeme, İade ve Sorumluluk Koşulları onayı (kim, ne zaman, hangi sürüm).
+            'terms' => is_array($s['terms'] ?? null) ? ['at' => (int)($s['terms']['at'] ?? 0), 'by' => (string)($s['terms']['by'] ?? ''), 'version' => (int)($s['terms']['version'] ?? 0),
+                'current' => (int)($s['terms']['version'] ?? 0) >= self::TERMS_VERSION] : null];
+        $out['teb'] = $this->tebPos($partner, $s)->settings(); // banka adresleri herkese açıktır; sırlar yalnız var/yok olarak döner
         if ($secrets) {
             $out['key'] = ($s['key'] ?? '') !== '' ? Totp::decrypt($s['key'], $this->key) : '';
             $out['salt'] = ($s['salt'] ?? '') !== '' ? Totp::decrypt($s['salt'], $this->key) : '';
         }
         return $out;
+    }
+
+    /** Bayinin kendi TEB üye işyeri bilgileriyle çalışan protokol nesnesi. */
+    private function tebPos(string $partner, ?array $raw = null): TebPos
+    {
+        $s = $raw ?? $this->raw($partner);
+        return new TebPos($this->db, $this->key, $this->config, is_array($s['teb'] ?? null) ? $s['teb'] : []);
+    }
+
+    /** Açık kart altyapıları, birincil önce: ['teb','paytr'] gibi. */
+    public function providers(string $partner): array
+    {
+        $s = $this->settings($partner);
+        $list = array_keys(array_filter(['teb' => $s['teb']['enabled'], 'paytr' => $s['card']]));
+        usort($list, static fn($a, $b) => ($a === $s['cardProvider'] ? 0 : 1) <=> ($b === $s['cardProvider'] ? 0 : 1));
+        return $list;
     }
 
     private static function manager(array $actor): void
@@ -56,7 +97,15 @@ final class OwnerPayment
         if ($merchant !== '' && !preg_match('/\A[0-9]{3,12}\z/', $merchant)) throw new RuntimeException('PayTR mağaza numarası yalnız rakamlardan oluşur.', 422);
         $iban = strtoupper(preg_replace('/\s+/', '', (string)($b->iban ?? '')) ?? '');
         if ($iban !== '' && !self::validIban($iban)) throw new RuntimeException('IBAN geçersiz (TR ile başlayan 26 karakter).', 422);
+        $provider = (string)($b->cardProvider ?? ($old['cardProvider'] ?? 'teb'));
+        if (!in_array($provider, ['teb', 'paytr'], true)) throw new RuntimeException('Birincil kart altyapısı geçersiz.', 422);
+        // TEB bilgileri gönderilmezse kayıtlı olanlar aynen kalır (eski ekranlar TEB ayarını silemez).
+        $teb = is_object($b->teb ?? null) ? (new TebPos($this->db, $this->key, $this->config, []))->build($b->teb, is_array($old['teb'] ?? null) ? $old['teb'] : [])
+            : (is_array($old['teb'] ?? null) ? $old['teb'] : []);
         $new = ['card' => ($b->card ?? false) === true, 'merchantId' => $merchant, 'test' => ($b->test ?? true) === true, 'key' => $old['key'] ?? '', 'salt' => $old['salt'] ?? '',
+            'cardProvider' => $provider, 'teb' => $teb,
+            'terms' => ($b->terms ?? false) === true ? ['at' => time(), 'by' => mb_substr((string)($actor['name'] ?? ''), 0, 120), 'account' => (string)($actor['account_id'] ?? ''), 'version' => self::TERMS_VERSION]
+                : (is_array($old['terms'] ?? null) ? $old['terms'] : null),
             'bank' => ($b->bank ?? false) === true, 'iban' => $iban, 'beneficiary' => mb_substr(trim((string)($b->beneficiary ?? '')), 0, 120), 'bankName' => mb_substr(trim((string)($b->bankName ?? '')), 0, 80)];
         // Ek banka hesapları (farklı bankalar için en çok 4 IBAN daha).
         $new['banks'] = [];
@@ -96,6 +145,13 @@ final class OwnerPayment
         $q = $this->db->prepare('SELECT id,branch_id,customer_name,amount,method,status,reference,created_at,paid_at,decided_by FROM owner_payment WHERE partner_id=? ORDER BY created_at DESC LIMIT 100');
         $q->execute([$actor['partner_id']]);
         $rows = array_map(static fn($r) => ['amount' => (int)$r['amount'], 'created_at' => (int)$r['created_at'], 'paid_at' => $r['paid_at'] === null ? null : (int)$r['paid_at'], 'code' => strtoupper(substr($r['id'], 0, 8))] + $r, $q->fetchAll(PDO::FETCH_ASSOC));
+        $this->columns();
+        $extra = $this->db->prepare('SELECT id,gateway,terms_at,bank_ref FROM owner_payment WHERE partner_id=? ORDER BY created_at DESC LIMIT 100');
+        $extra->execute([$actor['partner_id']]);
+        $more = [];
+        foreach ($extra->fetchAll(PDO::FETCH_ASSOC) as $x) $more[$x['id']] = ['gateway' => $x['gateway'] ?: ($x['bank_ref'] === '' ? '' : 'teb'), 'terms_at' => $x['terms_at'] === null ? null : (int)$x['terms_at'], 'bank_ref' => $x['bank_ref']];
+        foreach ($rows as &$row) $row += $more[$row['id']] ?? ['gateway' => '', 'terms_at' => null, 'bank_ref' => ''];
+        unset($row);
         if (($actor['role'] ?? '') === 'branch') $rows = array_values(array_filter($rows, static fn($r) => $r['branch_id'] === ($actor['branch_id'] ?? '')));
         return ['settings' => ($actor['role'] ?? '') === 'dealer' ? $this->settings($actor['partner_id']) : null, 'payments' => $rows];
     }
@@ -131,7 +187,11 @@ final class OwnerPayment
         $s = $this->settings($actor['partner_id']);
         $q = $this->db->prepare('SELECT id,amount,method,status,created_at FROM owner_payment WHERE partner_id=? AND customer_id=? ORDER BY created_at DESC LIMIT 10');
         $q->execute([$actor['partner_id'], $actor['customer_id']]);
-        return ['debt' => $debt, 'card' => $s['card'], 'bank' => $s['bank'] ? ['iban' => $s['iban'], 'beneficiary' => $s['beneficiary'], 'bankName' => $s['bankName']] : null,
+        $providers = $this->providers($actor['partner_id']);
+        // Ödeme ekranında onaya sunulan metinler: kliniğin ödeme ve iade koşulları + platform ödeme koşulları ve kliniğin KVKK aydınlatması.
+        $legal = new ClinicLegal($this->db);
+        $terms = ['clinic' => $legal->url($actor['partner_id'], 'odeme-kosullari'), 'kvkk' => $legal->url($actor['partner_id'], 'kvkk-aydinlatma'), 'platform' => '/platform/yasal/odeme-kosullari'];
+        return ['debt' => $debt, 'card' => $providers !== [], 'cardProvider' => $providers[0] ?? '', 'termsVersion' => self::TERMS_VERSION, 'terms' => $terms, 'bank' => $s['bank'] ? ['iban' => $s['iban'], 'beneficiary' => $s['beneficiary'], 'bankName' => $s['bankName']] : null,
             'banks' => $s['bank'] ? array_merge([['iban' => $s['iban'], 'beneficiary' => $s['beneficiary'], 'bankName' => $s['bankName']]], $s['banks']) : [],
             'payments' => array_map(static fn($r) => ['amount' => (int)$r['amount'], 'created_at' => (int)$r['created_at'], 'code' => strtoupper(substr($r['id'], 0, 8))] + $r, $q->fetchAll(PDO::FETCH_ASSOC))];
     }
@@ -153,12 +213,36 @@ final class OwnerPayment
         $state = $this->ownerState($actor['partner_id'], (string)$actor['customer_id']);
         $client = null;
         foreach ($state->clients ?? [] as $c) if (($c->id ?? '') === $actor['customer_id']) { $client = $c; break; }
-        $this->db->prepare('INSERT INTO owner_payment(id,partner_id,branch_id,customer_id,membership_id,customer_name,amount,method,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
-            ->execute([$id, $actor['partner_id'], (string)($client->branch ?? $actor['branch_id'] ?? ''), $actor['customer_id'], $actor['membership_id'],
-                mb_substr((string)($client->name ?? $actor['name'] ?? ''), 0, 160), $amount, $method, 'pending', $now]);
-        $code = strtoupper(substr($id, 0, 8));
-        if ($method === 'bank') return ['id' => $id, 'method' => 'bank', 'code' => $code, 'amount' => $amount, 'bank' => $info['bank']];
-        return ['id' => $id, 'method' => 'card', 'url' => $this->token($id, $actor, $client, $amount, $ip, $origin, $back)];
+        $this->columns();
+        $insert = function (string $rowId, string $gateway) use ($actor, $client, $amount, $method, $now, $b, $ip): void {
+            $this->db->prepare('INSERT INTO owner_payment(id,partner_id,branch_id,customer_id,membership_id,customer_name,amount,method,status,created_at,gateway,terms_at,terms_version,terms_ip) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+                ->execute([$rowId, $actor['partner_id'], (string)($client->branch ?? $actor['branch_id'] ?? ''), $actor['customer_id'], $actor['membership_id'],
+                    mb_substr((string)($client->name ?? $actor['name'] ?? ''), 0, 160), $amount, $method, 'pending', $now, $gateway,
+                    ($b->terms ?? false) === true ? $now : null, ($b->terms ?? false) === true ? self::TERMS_VERSION : 0, mb_substr($ip, 0, 64)]);
+        };
+        if ($method === 'bank') {
+            $insert($id, '');
+            return ['id' => $id, 'method' => 'bank', 'code' => strtoupper(substr($id, 0, 8)), 'amount' => $amount, 'bank' => $info['bank']];
+        }
+        // Kart: birincil altyapı; açılamazsa (banka/servis yanıt vermedi) diğer tanımlı altyapı denenir.
+        $last = null;
+        foreach ($this->providers($actor['partner_id']) as $provider) {
+            $rowId = $last === null ? $id : bin2hex(random_bytes(16));
+            $insert($rowId, $provider);
+            try {
+                if ($provider === 'teb') return ['id' => $rowId, 'method' => 'card', 'gateway' => 'teb', 'url' => rtrim($origin, '/').'/api/owner-pay/teb/go/'.$rowId.'-'.$this->goSig($rowId)];
+                return ['id' => $rowId, 'method' => 'card', 'gateway' => 'paytr', 'url' => $this->token($rowId, $actor, $client, $amount, $ip, $origin, $back)];
+            } catch (RuntimeException $e) {
+                $this->db->prepare("UPDATE owner_payment SET status='failed' WHERE id=? AND status='pending'")->execute([$rowId]);
+                $last = $e;
+            }
+        }
+        throw $last ?? new RuntimeException('Bu ödeme yöntemi kliniğinizde açık değil.', 422);
+    }
+
+    private function goSig(string $id): string
+    {
+        return substr(hash_hmac('sha256', 'owner-teb-go:'.$id, $this->key), 0, 32);
     }
 
     private function token(string $id, array $actor, ?object $client, int $amount, string $ip, string $origin, string $back = ''): string
@@ -216,9 +300,11 @@ final class OwnerPayment
         $total = (string)($post['total_amount'] ?? '');
         $expected = base64_encode(hash_hmac('sha256', $oid.$s['salt'].$status.$total, $s['key'], true));
         if ($s['key'] === '' || !hash_equals($expected, (string)($post['hash'] ?? ''))) throw new RuntimeException('Ödeme bildirimi imzası geçersiz.', 400);
-        if ($row['status'] !== 'pending') return 'OK';
-        if ($status === 'success' && ctype_digit($total) && (int)$total >= (int)$row['amount']) $this->apply($row, 'Kredi kartı (online)', 'PayTR', $now);
-        else $this->db->prepare("UPDATE owner_payment SET status='failed',reference=? WHERE id=? AND status='pending'")->execute([mb_substr((string)($post['failed_reason_msg'] ?? 'Ödeme tamamlanmadı'), 0, 100), $row['id']]);
+        if ($row['status'] !== 'pending' || !$this->claim($row['id'], ['pending'])) return 'OK'; // aynı bildirim ikinci kez/eşzamanlı gelirse işlenmez
+        try {
+            if ($status === 'success' && ctype_digit($total) && (int)$total >= (int)$row['amount']) $this->apply($row, 'Kredi kartı (online)', 'PayTR', $now);
+            else $this->db->prepare("UPDATE owner_payment SET status='failed',reference=? WHERE id=? AND status='settling'")->execute([mb_substr((string)($post['failed_reason_msg'] ?? 'Ödeme tamamlanmadı'), 0, 100), $row['id']]);
+        } catch (\Throwable $e) { $this->release($row['id'], 'pending'); throw $e; }
         return 'OK';
     }
 
@@ -235,7 +321,8 @@ final class OwnerPayment
         $by = mb_substr((string)($actor['name'] ?? $actor['identifier'] ?? 'Klinik'), 0, 120);
         if (($b->action ?? '') === 'approve') {
             if (($b->verified ?? false) !== true) throw new RuntimeException('Tutarın hesabınıza geçtiğini işaretleyin.', 422);
-            $this->apply($row, 'Havale/EFT', $by, $now);
+            if (!$this->claim($id, ['pending', 'review'])) throw new RuntimeException('Bu havale az önce işlendi.', 409);
+            try { $this->apply($row, 'Havale/EFT', $by, $now); } catch (\Throwable $e) { $this->release($id, $row['status']); throw $e; }
         } elseif (($b->action ?? '') === 'reject') {
             $this->db->prepare("UPDATE owner_payment SET status='rejected',decided_by=? WHERE id=?")->execute([$by, $id]);
         } else throw new RuntimeException('Karar geçersiz.', 422);
@@ -369,12 +456,162 @@ final class OwnerPayment
     {
         $t = htmlspecialchars($token, ENT_QUOTES, 'UTF-8');
         return '<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">'
-            .'<title>Güvenli ödeme</title><link rel="stylesheet" href="/permit-sign.css?v=6"><link rel="stylesheet" href="/owner-pay-link.css?v=1"></head><body><main class="pm" id="payRoot" data-token="'.$t.'">'
-            .'<section class="pm-card"><p>Yükleniyor…</p></section></main><script src="/owner-pay-link.js?v=1" type="module"></script></body></html>';
+            .'<title>Güvenli ödeme</title><link rel="stylesheet" href="/permit-sign.css?v=6"><link rel="stylesheet" href="/owner-pay-link.css?v=2"></head><body><main class="pm" id="payRoot" data-token="'.$t.'">'
+            .'<section class="pm-card"><p>Yükleniyor…</p></section></main><script src="/owner-pay-link.js?v=2" type="module"></script></body></html>';
+    }
+
+    // ---------------- TEB Sanal POS (bayinin kendi üye işyeri) ----------------
+
+    /** Kart ödemesi sonuç sayfası (kişisel veri içermez). */
+    public static function resultPage(string $d, bool $app, string $message = ''): string
+    {
+        [$title, $text, $tone] = match ($d) {
+            'paid' => ['Ödemeniz alındı', 'Teşekkür ederiz. Ödemeniz bankanızdan onaylandı ve kliniğinizdeki borcunuzdan düşüldü.', 'ok'],
+            'failed' => ['Ödeme tamamlanmadı', 'Kartınızdan tutar çekilmedi. Ödeme sayfasından tekrar deneyebilir ya da havale/EFT seçebilirsiniz.', 'bad'],
+            'returned' => ['Borcunuz zaten kapanmış', 'Ödeme sırasında borcunuz başka bir yolla kapandığı için bu kart işlemi iptal edildi ya da iade sürecine alındı. İade, kartınıza bankanızın süresi içinde yansır; klinik sizinle iletişime geçer.', 'warn'],
+            'error' => ['Ödeme sayfası açılamadı', $message !== '' ? $message : 'Bağlantı geçersiz.', 'bad'],
+            default => ['Ödemeniz kontrol ediliyor', 'Bankanın onayı bekleniyor. Kartınızdan tutar çekildiyse birkaç dakika içinde borcunuzdan otomatik düşülür; tekrar ödeme yapmayın.', 'warn'],
+        };
+        $e = fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $color = ['ok' => '#0f9d6b', 'bad' => '#d64545', 'warn' => '#c98a00'][$tone];
+        return '<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>'.$e($title).'</title>'
+            .'<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;box-sizing:border-box;font:16px/1.55 system-ui,sans-serif;background:#f4f7fb;color:#14213d}'
+            .'@media(prefers-color-scheme:dark){body{background:#0f172a;color:#e2e8f0}main{background:#111c33!important;border-color:#24324f!important}}'
+            .'main{max-width:440px;width:100%;padding:28px 24px;border:1px solid #d8e1ee;border-radius:18px;background:#fff;text-align:center;box-shadow:0 12px 40px rgba(20,33,61,.08)}'
+            .'.i{width:54px;height:54px;margin:0 auto 12px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:28px;font-weight:800;background:'.$color.'}h1{font-size:1.2rem;margin:0 0 8px}p{margin:0 0 14px;opacity:.85}'
+            .'a{display:inline-block;margin-top:6px;padding:11px 18px;border-radius:12px;background:#00a19a;color:#fff;font-weight:700;text-decoration:none}small{display:block;margin-top:14px;opacity:.6}</style></head><body><main>'
+            .'<div class="i" aria-hidden="true">'.($tone === 'ok' ? '✓' : ($tone === 'bad' ? '!' : '…')).'</div><h1>'.$e($title).'</h1><p>'.$e($text).'</p>'
+            .($app ? '<a href="/app">Uygulamaya dön</a>' : '<p>Bu sayfayı kapatabilir ya da SMS ile gelen ödeme bağlantısını yeniden açabilirsiniz.</p>')
+            .'<small>Kart ödemeleri Türkiye Ekonomi Bankası A.Ş. (TEB) Sanal POS altyapısında 3D Secure ile yapılır; kart bilgileri VetZimo’ya ve kliniğe ulaşmaz.</small></main></body></html>';
+    }
+
+    /** Satırı atomik olarak işleme alır: eşzamanlı iki istekten yalnız biri true alır. */
+    private function claim(string $id, array $from): bool
+    {
+        $q = $this->db->prepare("UPDATE owner_payment SET status='settling' WHERE id=? AND status IN (".implode(',', array_fill(0, count($from), '?')).')');
+        $q->execute(array_merge([$id], $from));
+        return $q->rowCount() === 1;
+    }
+
+    private function release(string $id, string $to): void
+    {
+        $this->db->prepare("UPDATE owner_payment SET status=? WHERE id=? AND status='settling'")->execute([$to, $id]);
+    }
+
+    private function row(string $id): ?array
+    {
+        $this->columns();
+        $q = $this->db->prepare('SELECT * FROM owner_payment WHERE id=?');
+        $q->execute([$id]);
+        return $q->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
+    /** Bankaya yönlendirme formu. Bağlantı imzalıdır (tahmin edilemez), yalnız bekleyen ve 1 saatten yeni TEB ödemesi için çalışır. */
+    public function tebLaunch(string $ref, string $origin, int $now): array
+    {
+        if (!preg_match('/\A([a-f0-9]{32})-([a-f0-9]{32})\z/', $ref, $m) || !hash_equals($this->goSig($m[1]), $m[2])) throw new RuntimeException('Ödeme bağlantısı geçersiz.', 404);
+        $row = $this->row($m[1]);
+        if (!$row || $row['gateway'] !== 'teb' || $row['method'] !== 'card') throw new RuntimeException('Ödeme bulunamadı.', 404);
+        if ($row['status'] !== 'pending') throw new RuntimeException($row['status'] === 'paid' ? 'Bu ödeme zaten alındı.' : 'Bu ödeme artık açılamaz. Ödeme sayfasından yeniden başlatın.', 409);
+        if ((int)$row['created_at'] < $now - 3600) throw new RuntimeException('Ödeme bağlantısının süresi doldu. Ödeme sayfasından yeniden başlatın; kartınızdan hiçbir tutar çekilmedi.', 410);
+        return $this->tebPos($row['partner_id'])->form(['oid' => 'VZT'.$row['id'], 'amount' => (int)$row['amount']], $origin, '/api/owner-pay/teb/return');
+    }
+
+    /**
+     * Bankadan dönen tarayıcı formu. Karar bankanın API teyidine göre verilir.
+     * Dönüş: ['result' => paid|failed|checking, 'link' => hesapsız ödeme bağlantısından mı geldi].
+     */
+    public function tebReturn(string $raw, int $now): array
+    {
+        if ($raw === '' || strlen($raw) > 16384) return ['result' => 'failed', 'link' => true];
+        $p = TebPos::parseBody($raw);
+        $oid = '';
+        foreach ($p as $k => $v) if (strcasecmp((string)$k, 'oid') === 0 || strcasecmp((string)$k, 'ReturnOid') === 0 && $oid === '') $oid = (string)$v;
+        if (!preg_match('/\AVZT([a-f0-9]{32})\z/', $oid, $m)) return ['result' => 'failed', 'link' => true];
+        $row = $this->row($m[1]);
+        if (!$row || $row['gateway'] !== 'teb') return ['result' => 'failed', 'link' => true];
+        $ret = $this->tebPos($row['partner_id'])->readReturn($p);
+        $r = $this->tebSettle($row, $ret['valid'] && $ret['oid'] === $oid ? $ret : null, $now);
+        return ['result' => match ($r) { 'paid' => 'paid', 'failed' => 'failed', 'voided', 'refund' => 'returned', default => 'checking' }, 'link' => $row['membership_id'] === 'link'];
+    }
+
+    /**
+     * Kesin sonuç: yalnız bankanın ORDERSTATUS yanıtı.
+     * approved + tutar eşit → borç yeterliyse tahsilat; borç artık yoksa Void (olmazsa 'refund': klinik iade eder).
+     * declined → failed. Banka yanıt vermedi → pending kalır, mutabakat görevi tekrar sorar.
+     */
+    private function tebSettle(array $row, ?array $ret, int $now): string
+    {
+        if ($row['status'] !== 'pending') return (string)$row['status'];
+        if (!$this->claim($row['id'], ['pending'])) return (string)($this->row($row['id'])['status'] ?? 'unknown');
+        $oid = 'VZT'.$row['id'];
+        $set = function (string $status, string $ref = '', string $note = '') use ($row): void {
+            $this->db->prepare("UPDATE owner_payment SET status=?,bank_ref=IF(?='',bank_ref,?),reference=IF(?='',reference,?) WHERE id=? AND status='settling'")
+                ->execute([$status, $ref, mb_substr($ref, 0, 80), $note, mb_substr($note, 0, 120), $row['id']]);
+        };
+        try {
+            $teb = $this->tebPos($row['partner_id']);
+            $bank = $teb->status($oid);
+            if ($bank['state'] === 'approved') {
+                $ref = trim(($bank['auth'] ?? '').' '.($bank['trans'] ?? ''));
+                if ($bank['amount'] !== (int)$row['amount']) { $set('hold', $ref, 'Banka tutarı uyuşmuyor; TEB panelinden kontrol edin'); return 'hold'; }
+                if ($this->apply($row + ['status' => 'settling'], 'Kredi kartı (online)', 'TEB Sanal POS', $now, true)) {
+                    $this->db->prepare('UPDATE owner_payment SET bank_ref=? WHERE id=?')->execute([mb_substr($ref, 0, 80), $row['id']]);
+                    return 'paid';
+                }
+                // Borç bu arada kapanmış: çift tahsilat olmasın diye kart işlemi iptal edilir.
+                if ($teb->void($oid)) { $set('voided', $ref, 'Borç kapanmıştı; kart işlemi iptal edildi'); return 'voided'; }
+                $set('refund', $ref, 'Borç kapanmıştı; iade gerekiyor');
+                return 'refund';
+            }
+            if ($bank['state'] === 'declined' || $bank['state'] === 'missing' && ($ret !== null && !$ret['approved'] || (int)$row['created_at'] < $now - 3600)) {
+                $set('failed', '', $ret['message'] ?? 'Ödeme tamamlanmadı');
+                return 'failed';
+            }
+            $set('pending');
+            return 'checking';
+        } catch (\Throwable $e) {
+            $this->release($row['id'], 'pending');
+            throw $e;
+        }
+    }
+
+    /** Zamanlanmış görev: tarayıcısı dönmeyen TEB ödemelerini bankadan sorar; yarıda kalmış işlemleri serbest bırakır. */
+    public function tebReconcile(int $now): array
+    {
+        $this->columns();
+        $this->db->prepare("UPDATE owner_payment SET status='pending' WHERE status='settling' AND gateway='teb' AND created_at<?")->execute([$now - 600]);
+        $q = $this->db->prepare("SELECT * FROM owner_payment WHERE gateway='teb' AND status='pending' AND created_at BETWEEN ? AND ? ORDER BY created_at LIMIT 50");
+        $q->execute([$now - 3 * 86400, $now - 90]);
+        $stats = [];
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            try { $r = $this->tebSettle($row, null, $now); } catch (\Throwable) { $r = 'error'; }
+            $stats[$r] = ($stats[$r] ?? 0) + 1;
+        }
+        // 3 günü geçen ve bankada hiç görünmeyen denemeler kapanır.
+        $this->db->prepare("UPDATE owner_payment SET status='failed',reference='Süre doldu' WHERE gateway='teb' AND status='pending' AND created_at<?")->execute([$now - 3 * 86400]);
+        return $stats;
+    }
+
+    /** Klinik (bayi yöneticisi): iade bekleyen TEB tahsilatını tam tutarla iade eder (TEB Credit). */
+    public function tebRefund(array $actor, object $b): array
+    {
+        self::manager($actor);
+        if (($b->confirm ?? false) !== true) throw new RuntimeException('İadeyi onaylayın.', 422);
+        $row = $this->row((string)($b->id ?? ''));
+        if (!$row || $row['partner_id'] !== $actor['partner_id'] || $row['gateway'] !== 'teb') throw new RuntimeException('Ödeme bulunamadı.', 404);
+        if (!$this->claim($row['id'], ['refund'])) throw new RuntimeException('Bu ödeme iade beklemiyor.', 409);
+        if ($this->tebPos($row['partner_id'])->refund('VZT'.$row['id'], (int)$row['amount'])) {
+            $this->db->prepare("UPDATE owner_payment SET status='refunded',decided_by=? WHERE id=? AND status='settling'")->execute([mb_substr((string)($actor['name'] ?? 'Klinik'), 0, 120), $row['id']]);
+        } else {
+            $this->release($row['id'], 'refund');
+            throw new RuntimeException('TEB iadeyi onaylamadı. TEB Sanal POS panelinden kontrol edin.', 502);
+        }
+        return $this->dealer($actor);
     }
 
     /** Tutarı en eski borçlu satıştan başlayarak tahsilat olarak kasaya işler. Fazla kalan kısım işlenmez (borç kadar). */
-    private function apply(array $row, string $method, string $by, int $now): void
+    private function apply(array $row, string $method, string $by, int $now, bool $strict = false): bool
     {
         $repo = new WorkspaceRepository($this->db);
         for ($try = 0; $try < 3; $try++) {
@@ -383,6 +620,8 @@ final class OwnerPayment
             if (!$state) throw new RuntimeException('Klinik verisi bulunamadı.', 404);
             $old = unserialize(serialize($state));
             $left = (int)$row['amount'];
+            // Sıkı kip (TEB): borç ödeme sırasında başka yoldan azaldıysa hiçbir şey yazılmaz; çağıran tahsilatı iptal eder.
+            if ($strict && array_sum(array_column($this->debts($state, $row['customer_id']), 'left')) < $left) return false;
             $date = (new \DateTimeImmutable('@'.$now))->setTimezone(new \DateTimeZone('Europe/Istanbul'))->format('Y-m-d');
             foreach ($this->debts($state, $row['customer_id']) as $d) {
                 if ($left <= 0) break;
@@ -394,7 +633,7 @@ final class OwnerPayment
             Finance::validate($old, $state);
             if ($repo->save('partner:'.$row['partner_id'], $data['revision'], $state) !== null) {
                 $this->db->prepare("UPDATE owner_payment SET status='paid',paid_at=?,decided_by=? WHERE id=?")->execute([$now, $by, $row['id']]);
-                return;
+                return true;
             }
         }
         throw new RuntimeException('Kasa güncellendi. Tekrar deneyin.', 409);

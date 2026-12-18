@@ -26,7 +26,7 @@ Veteriner klinikleri {marka} üzerinde kendi hasta sahiplerine, hayvanlara, rand
 - **İletişim:** e-posta adresi, telefon numarası, klinik ve fatura adresi.
 - **Mesleki bilgi:** veteriner hekim olup olmadığı, klinikteki görev ve yetki rolü, bağlı olunan şube.
 - **Müşteri işlem:** başvuru içeriği, seçilen paket, abonelik ve sipariş geçmişi, destek talepleri ve yazışmalar.
-- **Finans:** fatura bilgileri, ödeme bildirimi ve tahsilat kayıtları. Kart bilgileri Şirket tarafından saklanmaz; kartlı ödemeler yetkili ödeme kuruluşları üzerinden yürütülür.
+- **Finans:** fatura bilgileri, ödeme bildirimi ve tahsilat kayıtları, sipariş numarası, banka onay/referans numarası, ödeme koşullarının onay zamanı, sürümü ve IP adresi. Kart numarası, son kullanma tarihi ve güvenlik kodu Şirket tarafından görülmez ve saklanmaz; kartlı ödemeler Türkiye Ekonomi Bankası A.Ş. (TEB) Sanal POS ve yetkili ödeme kuruluşları üzerinden yürütülür.
 - **İşlem güvenliği:** kullanıcı hesabı, şifrenin geri döndürülemez özeti, iki adımlı doğrulama kayıtları, IP adresi, oturum ve cihaz bilgileri, giriş-çıkış zamanları, işlem günlükleri.
 - **Pazarlama:** yalnızca açık rızanız veya ticari ileti onayınız bulunması hâlinde kampanya ve bilgilendirme tercihleriniz.
 
@@ -67,7 +67,10 @@ Kişisel verileriniz, yukarıdaki amaçlarla sınırlı ve ölçülü olmak üze
 - Hizmeti sizin adınıza sunan yetkili bayi ve iş ortakları (yalnızca ilgili klinik hesabıyla sınırlı olarak),
 - Kanunen yetkili kamu kurum ve kuruluşları ile yargı mercileri.
 
-### 6.1 Yurt dışına aktarım
+### 6.1 Ödeme işlemlerinde aktarım
+Abonelik ödemelerinde, ödemenin gerçekleştirilmesi ve doğrulanması için gerekli kimlik, iletişim ve işlem bilgileri KVKK m.8/2 uyarınca m.5/2-c (sözleşmenin ifası), m.5/2-ç (hukuki yükümlülük) ve m.5/2-f (çift ödeme ve dolandırıcılığın önlenmesi) hukuki sebeplerine dayanılarak Türkiye Ekonomi Bankası A.Ş. (TEB) ve kartınızı çıkaran bankayla paylaşılır. Kliniklerin hasta sahiplerinden aldığı ödemelerde veri sorumlusu ilgili kliniktir; Şirket bu verileri veri işleyen sıfatıyla, kliniğin talimatıyla işler. Ödeme verileri yurt dışına aktarılmaz; ayrıntılar **Ödeme, İade ve Sorumluluk Koşulları**'nda yer alır.
+
+### 6.2 Yurt dışına aktarım
 Bazı altyapı hizmetleri (örneğin anlık bildirim, harita ve rota, mesajlaşma veya yapay zekâ destekli yardımcı özellikler) sunucuları yurt dışında bulunan sağlayıcılar aracılığıyla çalışabilir. Bu aktarımlar, KVKK'nın 9. maddesinde öngörülen yeterlilik kararı, Kurul tarafından ilan edilen standart sözleşme veya diğer uygun güvenceler ya da bu maddede sayılan istisnai hâller çerçevesinde yapılır. Yapay zekâ destekli özelliklere yalnızca görevin gerektirdiği asgari içerik gönderilir; kimlik numarası, ödeme bilgisi gibi veriler bu sağlayıcılarla paylaşılmaz.
 
 ## 7. Saklama süreleri ve imha

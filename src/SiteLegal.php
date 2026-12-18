@@ -15,6 +15,7 @@ final class SiteLegal
         'kullanim-sartlari' => 'Kullanım Şartları',
         'cerez-politikasi' => 'Çerez Politikası',
         'kullanim-sozlesmesi' => 'VetZimo Kullanım Sözleşmesi',
+        'odeme-kosullari' => 'Ödeme, İade ve Sorumluluk Koşulları',
     ];
     /** Kliniklerin ortak yasal metin şablonları: yönetici düzenler, her klinik kendi bilgileriyle (ClinicLegal) yayımlar. Satış sitesinde görünmez. */
     public const CLINIC_DOCS = [
@@ -23,6 +24,7 @@ final class SiteLegal
         'klinik-gizlilik-politikasi' => 'Gizlilik Politikası',
         'klinik-cerez-politikasi' => 'Çerez Politikası',
         'klinik-kullanim-kosullari' => 'Kullanım Koşulları',
+        'klinik-odeme-kosullari' => 'Ödeme ve İade Koşulları',
     ];
     public const SHORT = [
         'kvkk-aydinlatma' => 'KVKK Aydınlatma',
@@ -30,6 +32,7 @@ final class SiteLegal
         'kullanim-sartlari' => 'Kullanım Şartları',
         'cerez-politikasi' => 'Çerez Politikası',
         'kullanim-sozlesmesi' => 'Kullanım Sözleşmesi',
+        'odeme-kosullari' => 'Ödeme ve İade Koşulları',
     ];
     public const COMPANY_FIELDS = [
         'marka' => ['Marka', 120], 'unvan' => ['Ticaret unvanı', 200], 'adres' => ['Adres', 300],
@@ -45,22 +48,23 @@ final class SiteLegal
     public const DEFAULT_DATE = '2026-11-24';
     /** Varsayılan metni sonradan güncellenen belgeler: [tarih, sürüm] (süre bitişi, 30 gün saklama ve yedek maddesi;
      *  2026-12-15 kullanım sözleşmesi: SMS kural dışı iletilerin düzeltilmesi/iptali, gönderici adı değişikliği, spam ve kredi iadesizliği). */
-    private const DEFAULT_REVISIONS = ['kullanim-sozlesmesi' => ['2026-12-15', 4], 'kullanim-sartlari' => ['2026-12-03', 3], 'kvkk-aydinlatma' => ['2026-12-03', 3],
+    private const DEFAULT_REVISIONS = ['kullanim-sozlesmesi' => ['2026-12-18', 5], 'kullanim-sartlari' => ['2026-12-18', 4], 'kvkk-aydinlatma' => ['2026-12-18', 4],
+        'odeme-kosullari' => ['2026-12-18', 1], 'klinik-odeme-kosullari' => ['2026-12-18', 1],
         'gizlilik-politikasi' => ['2026-12-03', 2],
         // Klinik metinleri mevzuata göre kapsamlı yenilendi (KVKK m.4-14 ve 7499 sayılı değişiklik, 6563, 6502, TBK/TTK/VUK saklama süreleri, çerez rehberi);
         // 2026-12-03: hizmet sağlayıcı "Vetzimo (Soft Zimo Yazılım Tasarım İthalat İhracat A.Ş.)" olarak açık unvanla yazıldı.
-        'klinik-kvkk-aydinlatma' => ['2026-12-03', 3], 'klinik-acik-riza' => ['2026-12-03', 3], 'klinik-gizlilik-politikasi' => ['2026-12-03', 3],
-        'klinik-cerez-politikasi' => ['2026-12-02', 2], 'klinik-kullanim-kosullari' => ['2026-12-03', 3]];
+        'klinik-kvkk-aydinlatma' => ['2026-12-18', 4], 'klinik-acik-riza' => ['2026-12-03', 3], 'klinik-gizlilik-politikasi' => ['2026-12-03', 3],
+        'klinik-cerez-politikasi' => ['2026-12-02', 2], 'klinik-kullanim-kosullari' => ['2026-12-18', 4]];
     /** Önceki varsayılan metinlerin özetleri: kayıtlı kopya bunlardan biriyle birebir aynıysa (hiç düzenlenmemişse) güncel varsayılan gösterilir. */
     private const SUPERSEDED = [
-        'klinik-kvkk-aydinlatma' => ['a02a5a820e167987f6e4b12d74241d6bb80d52460647ce73f5d3ac9be4a8b2c6', '5ec4d793267b0793020b33ba4f22a2faf19043774a3047363c156533179fc860'],
+        'klinik-kvkk-aydinlatma' => ['a02a5a820e167987f6e4b12d74241d6bb80d52460647ce73f5d3ac9be4a8b2c6', '5ec4d793267b0793020b33ba4f22a2faf19043774a3047363c156533179fc860', '5fe37e7034766c81325d48b075b0f1503e2c13bf834a3e74c919598132fbc938'],
         'klinik-acik-riza' => ['fdbb9c519ac949620e93cb93d2153db41a2c8d7ed014d0cc272e810c299e9218', 'b7ce75a4995abbdd603100082e3726262ce443ba39f9e8b0d8d069ae8c7a9ad8'],
         'klinik-gizlilik-politikasi' => ['a85706e5b612da0e19793fc750717cdbbcb4f575c97e42d4d17c65f7a2f4dfba', 'ec584bebc6672aa2cab10c36fdb28ba2b6c0caba909fba9ba8482956991a14d5'],
         'klinik-cerez-politikasi' => ['96b0881e15871c56b994faffc91760f1c1882c4eccf32900d4fd7df9858d7e7f'],
-        'klinik-kullanim-kosullari' => ['0ab79ffdf889cbedcbb75d648222fdae05240f655e39d137756298e38bb466f5', '98a66ffb642a0a2731ef22c24c536220ee0e2c1b45a2f73780b87697d4871fff'],
-        'kullanim-sozlesmesi' => ['2e86ae2668fee6b9f8cca489f4d4d661349bb990e61eefc994277b1e767f460a', '27d937af973e6c59e9f2e44b584c3867b1e3b15d1a50d34c6881355287554c1b'],
-        'kullanim-sartlari' => ['63b2ee436803472f2072c8da5f80ef43999717b143c18b590ba788b7f3daba5b'],
-        'kvkk-aydinlatma' => ['558a7ae24971e57b5ce641b7de0e73d9ec44e941f69523b0f58c669e8df49106'],
+        'klinik-kullanim-kosullari' => ['0ab79ffdf889cbedcbb75d648222fdae05240f655e39d137756298e38bb466f5', '98a66ffb642a0a2731ef22c24c536220ee0e2c1b45a2f73780b87697d4871fff', 'ef01174893b7e7a542eb89c2b2b81c8645e65cfa6e203aed45f939ded4f323a2'],
+        'kullanim-sozlesmesi' => ['2e86ae2668fee6b9f8cca489f4d4d661349bb990e61eefc994277b1e767f460a', '27d937af973e6c59e9f2e44b584c3867b1e3b15d1a50d34c6881355287554c1b', '59f1015a01fa12ce472a40aa0e29bb52bc37374fcfe322466a6f4b8b92243059'],
+        'kullanim-sartlari' => ['63b2ee436803472f2072c8da5f80ef43999717b143c18b590ba788b7f3daba5b', '76d8e53ab545609d04b7df90b1b0630eb1665ee9b574c9bde845b254738423bd'],
+        'kvkk-aydinlatma' => ['558a7ae24971e57b5ce641b7de0e73d9ec44e941f69523b0f58c669e8df49106', '76cfa6784f5a3a1e42e9fcd74e3337816f10f410065c7e0eeed466926f8f3f43'],
         'gizlilik-politikasi' => ['e3e7e7239e468f7771582dca0684623d899ac4f9fa94d62685f7639d41a8b98b'],
     ];
 

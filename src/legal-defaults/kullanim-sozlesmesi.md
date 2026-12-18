@@ -19,10 +19,16 @@ Vetzimo ({unvan}), abonelik süresince Platform'u Abone'nin mesleki faaliyetleri
 ## 4. Deneme (demo), abonelik ve ödeme
 - Deneme süresi Paket'te belirtilen süre kadardır; deneme hesabı da bu sözleşmenin tüm hükümlerine tabidir.
 - Ücretli abonelik, ödemenin Vetzimo ({unvan})'ya ulaştığı ya da havale ödemesinin yönetici tarafından doğrulandığı anda başlar. Denemeden pakete geçişte deneme süresi sona erer ve girilen veriler korunur.
-- Kartla ödemeler lisanslı ödeme kuruluşu altyapısında 3D Secure ile alınır; kart bilgileri Vetzimo ({unvan}) sunucularına ulaşmaz ve saklanmaz.
+- Kartla abonelik ödemeleri Türkiye Ekonomi Bankası A.Ş. (TEB) Sanal POS altyapısında 3D Secure ile alınır; kart bilgileri yalnız bankanın güvenli sayfasında girilir, Vetzimo ({unvan}) sunucularına ulaşmaz ve saklanmaz. Paket, ödeme bankanın imzalı sonucu ve sorgu servisiyle doğrulanmadan ya da havale tutarı hesaba ulaşıp onaylanmadan tanımlanmaz.
 - Abonelik dönemi bitmeden yenilenmezse erişim kısıtlanabilir; veriler 15. maddedeki süre boyunca korunur.
 - Fiyatlar KDV dahil veya hariç olarak açıkça gösterilir. Vetzimo ({unvan}) fiyatları ileriye dönük değiştirebilir; ödenmiş dönemin fiyatı değişmez.
 - Hizmet dijital içerik ve anında ifa edilen bir hizmet olduğundan, başlamış bir dönem için ücret iadesi yapılmaz. Vetzimo ({unvan})'dan kaynaklanan ve 7 günden uzun süren kesintilerde, kesinti süresine düşen bedel bir sonraki döneme mahsup edilir.
+
+### 4.1 Sanal POS, Havale/EFT ve hasta sahibi tahsilatı
+- Abone, hasta sahiplerinden kartla tahsilat için kendi adına Türkiye Ekonomi Bankası A.Ş. (TEB) ile Sanal POS (üye işyeri) sözleşmesi ve/veya PayTR Ödeme ve Elektronik Para Kuruluşu A.Ş. ile mağaza sözleşmesi yapabilir ve bu sözleşmelerden aldığı bilgileri ödeme ayarlarına kendisi girer. Tahsil edilen tutar doğrudan Abone'nin hesabına geçer; Vetzimo ({unvan}) fon toplamaz, tutmaz, aktarmaz ve 6493 sayılı Kanun kapsamında ödeme hizmeti sunmaz, yalnız yazılım altyapısını sağlar.
+- Abone; banka ve ödeme kuruluşu bilgilerinin doğruluğundan ve gizliliğinden, talep ettiği tutardan, fatura/makbuz düzenlenmesinden (213 sayılı Vergi Usul Kanunu m.229 ve devamı), iade ve itirazların süresinde yanıtlanmasından ve hasta sahibinin 6698 sayılı Kanun m.10 uyarınca aydınlatılmasından sorumludur. Havale/EFT bildirimlerini, tutar hesabına ulaştıktan sonra onaylar.
+- Vetzimo ({unvan}); ödeme sonucunun banka imzası ve sorgu servisiyle doğrulanmasından, çift tahsilat ve ödemesiz kayıt engellerinin işletilmesinden ve ödeme verilerinin 6698 sayılı Kanun m.12 uyarınca güvenle işlenmesinden sorumludur; banka ve ödeme kuruluşunun onay/ret kararlarından, kesintilerinden, komisyon ve blokaj uygulamalarından, harcama itirazı sonuçlarından ve Abone'nin hatalı girdiği bilgilerden sorumlu değildir. Kast ve ağır ihmal hâlleri (6098 sayılı Türk Borçlar Kanunu m.115) saklıdır.
+- Sanal POS ve Havale/EFT ödemelerinde tarafların hak ve sorumlulukları, kanun maddeleriyle birlikte {marka} sitesinde yayımlanan **Ödeme, İade ve Sorumluluk Koşulları**'nda ayrıntılı olarak düzenlenmiştir. Bu koşullar sözleşmenin ayrılmaz parçasıdır; Abone, kendisi ve Kullanıcıları adına bu koşulları kabul ettiğini beyan eder.
 
 ## 5. Hesap güvenliği ve yetkilendirme
 - Abone ve Yetkili Kullanıcılar şifre, doğrulama kodu ve aktivasyon bağlantılarını gizli tutar; hesap paylaşılamaz. Ekip hesaplarında iki adımlı doğrulama kullanılması önerilir.

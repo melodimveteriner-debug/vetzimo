@@ -23,3 +23,11 @@
 .op-row .op-actions{grid-column:1/-1}
 @media (max-width:560px){.op-row{grid-template-columns:1fr auto}.op-row .op-st{grid-column:1/-1;justify-self:start}}
 .op-banks{display:grid;gap:8px;margin:6px 0}.op-bank-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:8px;align-items:end;padding:8px;border:1px dashed var(--line,#ddd);border-radius:10px}
+.op-set{display:grid;gap:10px;margin:0;padding:12px 14px 14px;border:1px solid color-mix(in srgb,currentColor 14%,transparent);border-radius:14px;min-width:0}
+.op-set legend{padding:0 6px;font-weight:700}
+.op-adv summary{cursor:pointer;font-weight:600;font-size:.88rem}.op-adv[open]{display:grid;gap:8px}
+.op-terms{display:flex;gap:10px;align-items:flex-start;font-size:.88rem;line-height:1.5;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,currentColor 4%,transparent)}
+.op-terms input{margin-top:3px;flex:none;width:18px;height:18px}.op-terms a{font-weight:700;color:inherit;text-decoration:underline}
+.op-st.settling{color:#a15c00;background:color-mix(in srgb,#d97706 16%,transparent)}
+.op-st.hold,.op-st.refund{color:#9a3412;background:color-mix(in srgb,#ea580c 16%,transparent)}
+.op-st.voided,.op-st.refunded{color:#475569;background:color-mix(in srgb,#64748b 16%,transparent)}

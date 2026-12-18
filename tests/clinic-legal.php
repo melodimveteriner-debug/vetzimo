@@ -12,7 +12,7 @@ $legal=new ClinicLegal($db,'https://www.vetzimo.com');
 $dealer=['role'=>'dealer','partner_id'=>$partner,'name'=>'Dr. Yönetici'];
 $staff=['role'=>'staff','partner_id'=>$partner,'name'=>'Personel'];
 $o=$legal->overview($staff);
-ok(count($o['docs'])===5 && !$o['canEdit'] && !$o['filled'] && preg_match('~/yasal/[a-z0-9]{12}$~',$o['url'])===1,'Genel görünüm yanlış');
+ok(count($o['docs'])===6 && !$o['canEdit'] && !$o['filled'] && preg_match('~/yasal/[a-z0-9]{12}$~',$o['url'])===1,'Genel görünüm yanlış');
 ok((int)$db->query('SELECT COUNT(*) FROM clinic_legal_doc')->fetchColumn()===0,'Düzenlenmeyen metin ayrıca saklandı');
 try { $legal->saveProfile($staff,(object)['company'=>(object)['klinik'=>'X','adres'=>'Y','telefon'=>'1']],100); $leak=true; } catch (RuntimeException $e) { $leak=$e->getCode()!==403; }
 ok(!$leak,'Personel şirket bilgisini değiştirebildi');

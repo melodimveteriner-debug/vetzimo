@@ -51,6 +51,7 @@ final class MarketFooter
                 ['Sık sorulanlar', '/platform/sss', ' data-ui-text="faq"'], ['Demo talebi', '/platform/demo', ''], ['Klinik girişi', '/app', ' data-ui-text="clinic"']])
             .self::links('Yasal', [['KVKK Aydınlatma', '/platform/yasal/kvkk-aydinlatma', ''], ['Gizlilik Politikası', '/platform/yasal/gizlilik-politikasi', ''],
                 ['Kullanım Şartları', '/platform/yasal/kullanim-sartlari', ''], ['Çerez Politikası', '/platform/yasal/cerez-politikasi', ''],
+                ['Ödeme ve İade Koşulları', '/platform/yasal/odeme-kosullari', ''],
                 ['Başvuru bilgilendirmesi', '/platform/gizlilik', ' data-notice-open']])
             .'</div>'
             .'<div class="mf-wrap mf-trust" aria-label="Güvence"><span><b aria-hidden="true">🔒</b> SSL ile şifreli bağlantı</span><span><b aria-hidden="true">🛡️</b> KVKK aydınlatma ve açık rıza</span>'

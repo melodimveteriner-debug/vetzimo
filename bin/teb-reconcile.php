@@ -4,7 +4,7 @@ require_once dirname(__DIR__).'/src/autoload.php';
 
 // TEB Sanal POS mutabakatı: bankaya gidip tarayıcısı geri dönmeyen (sekme kapandı, bağlantı koptu) ya da teyit bekleyen
 // kart denemelerini bankanın API'sinden sorar. Ödeme alınmışsa paket/kredi açılır, reddedildiyse deneme kapanır,
-// aynı sipariş ikinci kez ödenmişse ikinci tahsilat iptal edilir. Cron satırı olmasa da CronGuard 3 dakikada bir başlatır.
+// aynı sipariş ikinci kez ödenmişse ikinci tahsilat iptal edilir. Bayilerin hasta sahibi TEB ödemeleri de burada sorulur. Cron satırı olmasa da CronGuard 3 dakikada bir başlatır.
 //   php bin/teb-reconcile.php
 use VetNet\Cpanel\Database;
 use VetNet\Cpanel\SaasPayment;
@@ -20,6 +20,11 @@ try {
     $key = (string)($config['encryptionKey'] ?? '');
     $stats = (new TebPos($db, $key, $config))->settings()['clientId'] === '' ? [] : (new SaasPayment($db, $key, $config))->tebReconcile(time());
     fwrite(STDOUT, 'TEB mutabakatı: '.($stats ? json_encode($stats, JSON_UNESCAPED_UNICODE) : 'bekleyen deneme yok').PHP_EOL);
+    // Hasta sahibi ödemeleri: bayilerin kendi TEB üye işyerleri (abonelik mutabakatından bağımsız; biri hata verse de diğeri çalışır).
+    try {
+        $owner = (new VetNet\Cpanel\OwnerPayment($db, $key, $config))->tebReconcile(time());
+        fwrite(STDOUT, 'Hasta sahibi TEB mutabakatı: '.($owner ? json_encode($owner, JSON_UNESCAPED_UNICODE) : 'bekleyen ödeme yok').PHP_EOL);
+    } catch (Throwable $ownerError) { fwrite(STDERR, 'Hasta sahibi TEB mutabakatı: '.get_class($ownerError).PHP_EOL); }
     VetNet\Cpanel\CronGuard::finish();
     exit(0);
 } catch (Throwable $error) {

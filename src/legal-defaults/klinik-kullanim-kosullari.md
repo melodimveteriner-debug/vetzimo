@@ -34,7 +34,8 @@ Web sitesi ve hasta sahibi portalı **{klinik}** tarafından sunulur. Hizmetin t
 
 ## 6. Ücretler ve ödemeler
 - Hizmet ücretleri klinik tarafından belirlenir ve talep etmeniz hâlinde önceden bildirilir. Muayene sonrasında ortaya çıkan ek işlemler için, acil ve hayati durumlar dışında, onayınız alınır.
-- Portal veya ödeme bağlantısı üzerinden yapılan ödemeler, 6493 sayılı Kanun kapsamında lisanslı ödeme kuruluşu aracılığıyla alınır. Kart bilgileriniz klinik veya Vetzimo (Soft Zimo Yazılım Tasarım İthalat İhracat A.Ş.) tarafından görülmez ve saklanmaz.
+- Portal veya ödeme bağlantısı üzerinden yapılan kartlı ödemeler, {klinik}'in Türkiye Ekonomi Bankası A.Ş. (TEB) Sanal POS altyapısında 3D Secure ile veya 6493 sayılı Kanun kapsamında lisanslı PayTR Ödeme ve Elektronik Para Kuruluşu A.Ş. aracılığıyla alınır; Havale/EFT ödemeleri {klinik}'in IBAN'ına yapılır. Kart bilgileriniz klinik veya Vetzimo (Soft Zimo Yazılım Tasarım İthalat İhracat A.Ş.) tarafından görülmez ve saklanmaz.
+- Ödeme, iade, itiraz ve tarafların sorumluluğuna ilişkin ayrıntılı hükümler, ödeme ekranında onayınıza sunulan **Ödeme ve İade Koşulları** metninde kanun maddeleriyle birlikte yer alır.
 - Mesafeli Sözleşmeler Yönetmeliği uyarınca, onayınızla ifasına başlanan veya ifası tamamlanan veteriner hizmetlerinde cayma hakkı kullanılamaz. İade ve itiraz talepleriniz için klinikle iletişime geçiniz.
 
 ## 7. Kullanıcı yükümlülükleri

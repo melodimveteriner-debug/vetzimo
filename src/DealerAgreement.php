@@ -13,7 +13,7 @@ final class DealerAgreement
 {
     public const SLUG = 'kullanim-sozlesmesi';
     /** Bu sürümden eski imzası olan bayi yöneticisi bir sonraki girişinde sözleşmeyi yeniden imzalar (personel kilitlenmez). */
-    public const RESIGN_FROM = 4;
+    public const RESIGN_FROM = 5;
 
     public function __construct(private readonly PDO $db) {}
 

@@ -24,6 +24,7 @@ final class ClinicLegal
         'gizlilik-politikasi' => 'Gizlilik Politikası',
         'cerez-politikasi' => 'Çerez Politikası',
         'kullanim-kosullari' => 'Kullanım Koşulları',
+        'odeme-kosullari' => 'Ödeme ve İade Koşulları',
     ];
     public const FIELDS = [
         'klinik' => ['Klinik adı', 160], 'unvan' => ['Ticari unvan / işletme sahibi', 200], 'adres' => ['Açık adres', 300],

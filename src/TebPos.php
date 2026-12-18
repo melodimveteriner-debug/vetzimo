@@ -28,7 +28,11 @@ final class TebPos
     private const HOST_SUFFIXES = ['teb.com.tr', 'asseco-see.com.tr'];
     private static bool $ready = false;
 
-    public function __construct(private readonly PDO $db, private readonly string $key, private readonly array $config = []) {}
+    /**
+     * $override: bayinin kendi TEB üye işyeri bilgileri (hasta sahibi ödemeleri). Verilirse merkez ayarı hiç okunmaz;
+     * biçim merkez ayarıyla aynıdır (anahtarlar şifreli).
+     */
+    public function __construct(private readonly PDO $db, private readonly string $key, private readonly array $config = [], private readonly ?array $override = null) {}
 
     /** Kart denemeleri tablosu (canlıda migration da hazırlar; ilk kullanımda yoksa burada oluşur). */
     public function ensure(): void
@@ -65,6 +69,7 @@ final class TebPos
     // ---------------- Ayarlar ----------------
     private function raw(): array
     {
+        if ($this->override !== null) return $this->override;
         CenterSlots::repair($this->db);
         $q = $this->db->prepare("SELECT payload FROM center_management WHERE id=? AND kind='tebpos'");
         $q->execute([CenterSlots::TEBPOS]);
@@ -99,7 +104,15 @@ final class TebPos
 
     public function saveSettings(object $b): array
     {
-        $old = $this->raw();
+        $new = $this->build($b, $this->raw());
+        $this->db->prepare("INSERT INTO center_management(id,kind,payload) VALUES (?,'tebpos',?) ON DUPLICATE KEY UPDATE payload=VALUES(payload)")
+            ->execute([CenterSlots::TEBPOS, json_encode($new, JSON_THROW_ON_ERROR)]);
+        return $this->settings();
+    }
+
+    /** Formdan gelen ayarı doğrular, boş bırakılan sırları korur, sırları şifreler (merkez ve bayi ayarı aynı kurallarla). */
+    public function build(object $b, array $old): array
+    {
         $test = ($b->test ?? true) === true;
         $client = trim((string)($b->clientId ?? ''));
         if ($client !== '' && !preg_match('/\A[0-9]{5,20}\z/', $client)) throw new RuntimeException('TEB mağaza numarası (Client ID) yalnız rakamlardan oluşur.', 422);
@@ -122,9 +135,7 @@ final class TebPos
         if ($new['enabled'] && ($new['clientId'] === '' || $new['storeKey'] === '' || $new['apiUser'] === '' || $new['apiPass'] === '')) {
             throw new RuntimeException('TEB ile kart ödemesini açmak için mağaza numarası, mağaza anahtarı, API kullanıcı adı ve API şifresi gerekli.', 422);
         }
-        $this->db->prepare("INSERT INTO center_management(id,kind,payload) VALUES (?,'tebpos',?) ON DUPLICATE KEY UPDATE payload=VALUES(payload)")
-            ->execute([CenterSlots::TEBPOS, json_encode($new, JSON_THROW_ON_ERROR)]);
-        return $this->settings();
+        return $new;
     }
 
     /** Banka adresi beyaz listesi: https + TEB/NestPay alan adı + beklenen yol. Testlerde yalnız config ile 127.0.0.1 açılır. */
@@ -162,12 +173,13 @@ final class TebPos
     }
 
     /** Bankaya gönderilecek form (3D_PAY_HOSTING). Kart alanı yoktur. */
-    public function form(array $attempt, string $origin): array
+    public function form(array $attempt, string $origin, string $returnPath = '/api/saas/teb/return'): array
     {
         $s = $this->settings(true);
         if (!$s['enabled'] || $s['storeKey'] === '') throw new RuntimeException('Kartla ödeme şu anda kapalı.', 422);
         $this->checkUrl($s['gate'], self::GATE_PATH);
-        $back = rtrim($origin, '/').'/api/saas/teb/return';
+        if (!in_array($returnPath, ['/api/saas/teb/return', '/api/owner-pay/teb/return'], true)) throw new RuntimeException('Dönüş adresi geçersiz.', 500);
+        $back = rtrim($origin, '/').$returnPath;
         $fields = ['clientid' => $s['clientId'], 'storetype' => '3D_PAY_HOSTING', 'hashAlgorithm' => 'ver3', 'TranType' => 'Auth',
             'amount' => number_format(((int)$attempt['amount']) / 100, 2, '.', ''), 'currency' => '949', 'oid' => (string)$attempt['oid'],
             'okUrl' => $back, 'failUrl' => $back, 'rnd' => bin2hex(random_bytes(10)), 'lang' => 'tr', 'Instalment' => '', 'refreshtime' => '5'];

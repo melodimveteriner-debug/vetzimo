@@ -3,3 +3,5 @@
 .pl-copy{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px dashed #e4e0f0}.pl-copy strong{overflow-wrap:anywhere}
 .pl-bank{margin:8px 0;padding:8px 10px;border:1px solid #ece8f6;border-radius:10px}
 .pm-card .pm-primary,.pm-card .pm-secondary{width:100%;margin-top:8px}
+.pl-terms{display:flex;gap:10px;align-items:flex-start;margin:4px 0 6px;font-size:.88rem;line-height:1.5;text-align:left}
+.pl-terms input{margin-top:3px;flex:none;width:18px;height:18px}.pl-terms a{font-weight:700;color:inherit}
