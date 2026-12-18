@@ -30,6 +30,7 @@ $get=fn()=>json_decode((string)file_get_contents($state),true);
 $put(['orders'=>[]]);
 $sock=stream_socket_server('tcp://127.0.0.1:0');$port=(int)substr(strrchr(stream_socket_get_name($sock,false),':'),1);fclose($sock);
 $srv=proc_open(['php','-S','127.0.0.1:'.$port,__DIR__.'/fixtures/teb-mock.php'],[1=>['file','/dev/null','w'],2=>['file','/dev/null','w']],$pipes,null,['TEB_MOCK_STATE'=>$state,'PATH'=>getenv('PATH')]);
+register_shutdown_function(function() use ($srv,$state){ @proc_terminate($srv); @unlink($state); }); // ✗ (exit) durumunda da kapanır
 usleep(500000);
 $bank='http://127.0.0.1:'.$port;
 $q1=fn(string $sql,array $a=[])=>(function() use ($db,$sql,$a){$s=$db->prepare($sql);$s->execute($a);return $s;})();

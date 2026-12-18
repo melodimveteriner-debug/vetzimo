@@ -40,6 +40,7 @@ $paytrMock=tempnam(sys_get_temp_dir(),'paytrmock').'.php';
 file_put_contents($paytrMock,'<?php header("Content-Type: application/json"); echo json_encode(["status"=>"success","token"=>"Tok".bin2hex(random_bytes(8))]);');
 $pport=$free();
 $srv2=proc_open(['php','-S','127.0.0.1:'.$pport,$paytrMock],[1=>['file','/dev/null','w'],2=>['file','/dev/null','w']],$pp1,null,['PATH'=>getenv('PATH')]);
+register_shutdown_function(function() use ($srv,$srv2,$state,$paytrMock){ @proc_terminate($srv); @proc_terminate($srv2); @unlink($state); @unlink($paytrMock); }); // ✗ (exit) durumunda da kapanır
 usleep(600000);
 $bank='http://127.0.0.1:'.$port;
 $PAYTR_DOWN=$bank.'/odeme';            // TEB sahtesinde bu yol 503 döner → PayTR açılamadı

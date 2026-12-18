@@ -227,7 +227,7 @@ export function mountDebtReminders(root, api) {
     const pay = el("section", "", {className: "dr-card dr-pay"});
     const chosen = all.filter(d => state.selected.has(d.client)).map(d => d.client);
     pay.append(el("h2", tr("Ödeme talebi gönder")),
-      el("p", tr("Seçilen hasta sahiplerine toplam borcu, kliniğinizin adı ve telefonu ile güvenli ödeme bağlantısı içeren kısa SMS gider; hasta sahibinin uygulama hesabı varsa aynı anda bildirim de düşer. Bağlantıdan kartla (PayTR) veya havale/EFT ile ödenir; kartla ödeme kasaya otomatik işlenir."), {className: "dr-muted"}));
+      el("p", tr("Seçilen hasta sahiplerine toplam borcu, kliniğinizin adı ve telefonu ile güvenli ödeme bağlantısı içeren kısa SMS gider; hasta sahibinin uygulama hesabı varsa aynı anda bildirim de düşer. Bağlantıdan kartla (TEB Sanal POS veya PayTR) ya da havale/EFT ile ödenir; kartla ödeme kasaya otomatik işlenir."), {className: "dr-muted"}));
     if (chosen.length) {
       const s0 = all.find(d => state.selected.has(d.client));
       pay.append(el("p", tr("Örnek") + ": " + api.clinic().name + ": " + tr("Sayın") + " " + s0.name + ", " + tr("toplam") + " " + plain(s0.cents) + " TL " + tr("ödemeniz bulunmaktadır. Güvenli ödeme:") + " vetzimo.com/p/•••••• " + (api.clinic().phone ? tr("Bilgi:") + " " + api.clinic().phone : ""), {className: "dr-sample"}));
