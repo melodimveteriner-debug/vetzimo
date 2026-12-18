@@ -5,6 +5,8 @@ Karşılaştırma verisi, Türkiye'de satılan 10 veteriner hasta takip program�
 belirttiği özelliklerden derlenmiştir; program adları bilerek yazılmaz (yalnız Program A, B … olarak gösterilir).
 Tanıtımında belirtilmeyen özellik "—" (belirtilmemiş) gösterilir, "yok" denmez."""
 import html
+import os
+import subprocess
 
 e = html.escape
 
@@ -371,7 +373,7 @@ TEXT = {
  'eyebrow': 'KARŞILAŞTIRMA',
  'title': 'Neden bizi tercih etmelisiniz?',
  'lead': 'VetZimo’yu Türkiye’de satılan 10 veteriner hasta takip programıyla özellik özellik karşılaştırdık. İlk sütun VetZimo; diğer programlar en çok özelliği olandan en aza doğru sıralandı.',
- 'score': 'Toplam özellik',
+ 'score': 'Karşılaştırılan özellikler',
  'feature': 'Özellik',
  'total': 'Toplam',
  'yes': 'Var',
@@ -399,6 +401,14 @@ TEXT = {
 LETTERS = 'ABCDEFGHIJ'
 
 
+def system_total():
+    # Sistemdeki toplam özellik sayısı tek kaynaktan gelir: paket karşılaştırmasındaki "61/61 özellik" ile aynı (Commerce::featureScore).
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run(['php', '-r', 'require "src/autoload.php"; echo \\VetNet\\Cpanel\\Commerce::featureScore([])["total"];'],
+                         cwd=root, capture_output=True, text=True, check=True).stdout.strip()
+    return int(out)
+
+
 def compare_html():
     rows = [r for _, group in ROWS for r in group]
     total = len(rows)
@@ -424,7 +434,7 @@ def compare_html():
     foot = f'<tr><th scope="row">{t["total"]}</th><td class="vc-us">{total}</td>' + ''.join(f'<td>{counts[p]}</td>' for p in order) + '</tr>'
     return (f'<section class="vc-compare" data-ms-compare data-edit-area="Karşılaştırma">'
             f'<header class="vc-head"><span class="eyebrow">{t["eyebrow"]}</span><h2>{t["title"]}</h2><p>{t["lead"]}</p></header>'
-            f'<div class="vc-stats"><div><b>{total}</b><span>{t["stat1"]} · {t["stat1l"]}</span></div><div><b>{only}</b><span>{t["stat2l"]}</span></div><div><b>{t["stat3"]}</b><span>{t["stat3l"]}</span></div></div>'
+            f'<div class="vc-stats"><div><b>{system_total()}</b><span>{t["stat1"]} · {t["stat1l"]}</span></div><div><b>{only}</b><span>{t["stat2l"]}</span></div><div><b>{t["stat3"]}</b><span>{t["stat3l"]}</span></div></div>'
             f'<div class="vc-score-box"><h3>{t["score"]}</h3><ol class="vc-score">{score}</ol></div>'
             f'<p class="vc-legend"><span>{yes} {t["legend_yes"]}</span><span>{no} {t["legend_no"]}</span><span><small class="vc-only">{t["only"]}</small> {t["legend_only"]}</span></p>'
             f'<p class="vc-hint">{t["scroll"]}</p>'

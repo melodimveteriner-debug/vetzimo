@@ -37,6 +37,10 @@ ok(str_contains($tr,'Neden bizi tercih etmelisiniz?') && str_contains($tr,'HER Z
 ok((bool)preg_match('~<header class="intro">.*?</header><section class="vc-compare" data-ms-compare~s',$tr),'Karşılaştırma sayfanın en üstünde (başlığın hemen altında) değil');
 ok(strpos($tr,'data-ms-compare')<strpos($tr,'data-ms-showcase'),'Karşılaştırma vitrinden sonra kalmış');
 ok(str_contains((string)file_get_contents($root.'/bin/market-features.py'),"lambda m: m.group(1) + compare_html()"),'Üretici karşılaştırmayı en üste koymuyor');
+// Toplam özellik sayısı her yerde aynı: karşılaştırmadaki "N özellik · tek sistemde" = paketlerdeki "N/N özellik" (tek kaynak)
+$sysTotal=\VetNet\Cpanel\Commerce::featureScore([])['total'];
+ok((bool)preg_match('~<div class="vc-stats"><div><b>(\d+)</b>~',$tr,$st) && (int)$st[1]===$sysTotal,'Karşılaştırmadaki toplam özellik ('.($st[1] ?? '?').') paketlerdeki toplamla ('.$sysTotal.') aynı değil');
+ok(str_contains($tr,'Karşılaştırılan özellikler') && !str_contains($tr,'>Toplam özellik<'),'Puan başlığı karşılaştırılan özellik olduğunu belirtmiyor');
 ok(str_contains($tr,'<h3>14 dilde arayüz</h3>') && !str_contains($tr,'<h3>13 dilde arayüz</h3>'),'Dil sayısı 14 değil');
 preg_match('~<thead>(.*?)</thead>~s',$tr,$th);
 $heads=array_values(array_filter(array_map('trim',preg_split('~<[^>]+>~',$th[1] ?? ''))));
