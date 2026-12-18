@@ -1296,7 +1296,7 @@ try {
         $center=new Center($db,$config);
         // Departmanlar yalnız kendi işlemlerini yapar (sunucuda zorunlu); diğer her şey merkez sahibine aittir.
         $departmentActions=[
-            'dealer'=>['GET'=>['info-requests','saas-orders','paytr','tebpos','subscriptions','plans','addons','addon-partner','partners','partner','partner-hub','appearance'],'POST'=>['info-request-status','saas-orders','teb-check','teb-approve','subscription','subscription-upgrade','subscription-upgrade-end','addon-load','addon-credit','partner-note','partner-reactivate','reauth']],
+            'dealer'=>['GET'=>['info-requests','saas-orders','paytr','tebpos','subscriptions','plans','addons','addon-partner','partners','partner','partner-hub','appearance'],'POST'=>['info-request-status','saas-orders','teb-check','teb-approve','subscription','subscription-upgrade','subscription-upgrade-end','addon-load','addon-credit','partner-note','reauth','partner-reactivate']],
             'support'=>['GET'=>['appearance','contact-messages','contact-message'],'POST'=>['reauth','contact-reply','contact-status','contact-delete']],
         ];
         $allowedDepartments=array_keys(array_filter($departmentActions,static fn(array $m): bool=>in_array($action,$m[$method] ?? [],true)));

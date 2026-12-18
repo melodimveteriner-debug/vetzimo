@@ -99,6 +99,6 @@ ok($e(fn()=>$center->reissueActivation(['account_id'=>$admin],$created['id'],$no
 $idx=(string)file_get_contents(dirname(__DIR__).'/public/index.php'); $js=(string)file_get_contents(dirname(__DIR__).'/public/center-ops.js');
 ok(strpos($idx,'$path,$shortMatch')<strpos($idx,'$path,$consentMatch'),'kısa bağlantı rotası onam rotasından önce');
 ok(substr_count($idx,'$path,$shortMatch')===1,'kısa bağlantı rotası tek (mükerrer yok)');
-ok(str_contains($idx,"'partner-note','partner-reactivate','reauth'") && str_contains($idx,"\$action==='partner-reactivate'"),'rota + bayi departmanı izni');
+ok(str_contains($idx,"'partner-note','reauth','partner-reactivate']") && str_contains($idx,"\$action==='partner-reactivate'"),'rota + bayi departmanı izni');
 ok(str_contains($js,"call('partner-reactivate',{partnerId:id})") && str_contains($js,'Aktivasyon bağlantısını tekrar gönder'),'bayi sayfasında buton');
 echo "short-link-route: tamam\n";
