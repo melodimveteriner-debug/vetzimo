@@ -7,7 +7,7 @@ $bot = file_get_contents(__DIR__.'/../public/vebot.js');
 $ok(substr_count($app, 'function vzCashByDay(') === 1, 'vzCashByDay yok veya mükerrer');
 $ok(str_contains($app, 'cx=new Set(vzYP("sales").filter(E=>E.status==="İptal")') && str_contains($app, 'if(E.status==="İptal")continue;'), 'iptal satış ciroda sayılıyor');
 $ok(str_contains($app, '["Borç silme","İndirim"].includes(E.method)'), 'borç silme/indirim ciroya giriyor');
-$ok(str_contains($app, '<div class="hn-tile t-blue"><span>${ae("Bu ay ciro")}</span>') && !str_contains($app, '<span>${ae("Bu ay satış")}</span>'), 'Genel Bakış hâlâ "Bu ay satış" (tahsil edilmemiş dahil) gösteriyor');
+$ok(preg_match('/<div class="hn-tile t-blue"( data-hn-money)?><span>\$\{ae\("Bu ay ciro"\)\}<\/span>/', $app) && !str_contains($app, '<span>${ae("Bu ay satış")}</span>'), 'Genel Bakış hâlâ "Bu ay satış" (tahsil edilmemiş dahil) gösteriyor');
 $ok(str_contains($app, '"Bugün henüz tahsilat yok"'), 'bugün kutusu tahsilat diliyle değil');
 $ok(str_contains($app, '["Ciro (tahsil edilen)",Ht(a.cash)'), 'satış raporu ilk kartı tahsil edilen ciro değil');
 $ok(!str_contains($bot, 'Toplam satış (ciro)'), 'VeBot satış tutarını ciro diye gösteriyor');

@@ -2079,3 +2079,6 @@ select.vz-locked{pointer-events:none;background-color:var(--brand-tint,#f3f0ff);
 .vz-fd-tag.is-new{color:color-mix(in srgb,#16a34a 70%,var(--ink,#000))}
 .vz-fd-tag.is-del{color:color-mix(in srgb,#dc2626 75%,var(--ink,#000))}
 @media (max-width:560px){.vz-fresh-dlg li{gap:8px;padding:10px 4px}.vz-fd-txt{font-size:.86rem}}
+
+/* Klinik Nabzı: bayi yöneticisinde Muhasebe özeti tüm şubelerin toplamıdır */
+.hn-fin-sum small.hn-scope{font-size:.66rem;font-weight:700;color:var(--muted,#5b6475);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
