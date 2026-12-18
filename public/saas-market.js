@@ -135,11 +135,11 @@ function home() {
 const price=value=>value===null?"Teklif isteyin":new Intl.NumberFormat("tr-TR",{style:"currency",currency:"TRY"}).format(value/100);
 function packages(plans) {
   return intro("PAKETLER VE FİYATLAR","Kliniğiniz için doğru kapsam","Aylık ve yıllık seçenekleri karşılaştırın. Fiyatı belirlenmemiş paketler için teklif isteyebilirsiniz.")+
-  `<div class="toggle" role="group" aria-label="Faturalama dönemi"><button type="button" data-period="monthly" aria-pressed="true">Aylık</button><button type="button" data-period="yearly" aria-pressed="false">Yıllık</button></div>
+  `<div class="toggle" role="group" aria-label="Faturalama dönemi"><button type="button" data-period="monthly" aria-pressed="false">Aylık</button><button type="button" data-period="yearly" aria-pressed="true">Yıllık</button></div>
   <!-- vetnet-package-catalog -->${plans.length?`<div class="cards plans">${plans.map(plan=>`<article class="card"><span class="eyebrow">VetZimo</span><h2>${escape(plan.name)}</h2><p>${escape(plan.description)}</p>
-  <div data-price="monthly"><strong>${price(plan.monthly)}</strong><small>${plan.monthly===null?"Görüşme sonrası fiyat":plan.vat==="included"?"Aylık · KDV dahil":"Aylık · KDV hariç"}</small></div>
-  <div data-price="yearly" hidden><strong>${price(plan.yearly)}</strong><small>${plan.yearly===null?"Görüşme sonrası fiyat":plan.vat==="included"?"Yıllık · KDV dahil":"Yıllık · KDV hariç"}</small></div>
-  <a class="button outline" data-plan-link href="${base}/deneme?plan=${encodeURIComponent(plan.id)}&amp;donem=monthly">Bilgi isteyin ↗</a></article>`).join("")}</div>
+  <div data-price="monthly" hidden><strong>${price(plan.monthly)}</strong><small>${plan.monthly===null?"Görüşme sonrası fiyat":plan.vat==="included"?"Aylık · KDV dahil":"Aylık · KDV hariç"}</small></div>
+  <div data-price="yearly"><strong>${price(plan.yearly)}</strong><small>${plan.yearly===null?"Görüşme sonrası fiyat":plan.vat==="included"?"Yıllık · KDV dahil":"Yıllık · KDV hariç"}</small></div>
+  <a class="button outline" data-plan-link href="${base}/deneme?plan=${encodeURIComponent(plan.id)}&amp;donem=yearly">Bilgi isteyin ↗</a></article>`).join("")}</div>
   <h2>Paket karşılaştırması</h2><div class="table-scroll" tabindex="0" role="region" aria-label="Paket karşılaştırması"><table><thead><tr><th scope="col">Kapsam</th>${plans.map(p=>`<th scope="col">${escape(p.name)}</th>`).join("")}</tr></thead><tbody>
   ${saasTerms.map(([key,label])=>`<tr><th scope="row">${label}</th>${plans.map(p=>`<td>${escape(termValue(p.terms[key]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`:"<p>Şu anda yayında paket yok.</p>"}<!-- /vetnet-package-catalog -->`;
 }
@@ -153,7 +153,7 @@ function application(kind,url,preview) {
   return `<div class="split form-layout"><div>${intro("VetZimo · İLETİŞİM",title,copy)}${preview?"<p class=\"demo-note\">Test ortamında örnek iletişim bilgileri kullanın.</p>":""}</div>
   <form class="card application" method="post" action="/api/saas/applications" data-application>
     <input type="hidden" name="kind" value="${kind}"><input type="hidden" name="notice" value="${saasNotice}">
-    <input type="hidden" name="plan" value="${escape(plan)}"><input type="hidden" name="billing" value="${url.searchParams.get("donem")==="yearly"?"yearly":"monthly"}">
+    <input type="hidden" name="plan" value="${escape(plan)}"><input type="hidden" name="billing" value="${url.searchParams.get("donem")==="monthly"?"monthly":"yearly"}">
     <div class="form-grid"><label>Ad soyad<input name="name" maxlength="120" autocomplete="name" required></label>
     <label>Klinik veya işletme<input name="clinic" maxlength="160" autocomplete="organization" required></label>
     <label>E-posta adresi (zorunlu)<input name="email" type="email" maxlength="254" autocomplete="email" required></label>

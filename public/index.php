@@ -1118,8 +1118,9 @@ try {
         reply((new VetNet\Cpanel\BusinessReport($db))->build($reportActor,(string)($_GET['from'] ?? ''),(string)($_GET['to'] ?? ''),$branchParam));
     }
     if ($path==='/api/clinic/year-review' && $method==='GET') {
-        // Yıl Özeti: tüm paketler ve tüm klinik kullanıcıları; ciro yetkisi olmayana yalnız klinik sayılar döner (BusinessReport::yearSummary).
+        // Yıl Özeti: tüm paketlerde yalnız bayi yöneticisi görür (personel, şube yöneticisi, çiftçi ve hasta sahibi görmez).
         $reportActor=$workspaces->actor($_COOKIE,$now);
+        if (($reportActor['role'] ?? '')!=='dealer') throw new RuntimeException('Yıl Özeti yalnız bayi yöneticisine açıktır.',403);
         if (!hash_equals((string)$reportActor['membership_id'],(string)($_SERVER['HTTP_X_VETNET_SCOPE'] ?? ''))) throw new RuntimeException('Çalışma alanı oturumu değişti.',409);
         $branchParam=isset($_GET['branch'])?(string)$_GET['branch']:null;
         if ($branchParam!==null && $branchParam!=='' && !preg_match('/\A[A-Za-z0-9_-]{1,80}\z/',$branchParam)) throw new RuntimeException('Şube geçersiz.',422);
@@ -1129,6 +1130,7 @@ try {
     if ($path==='/api/clinic/year-review/info' && $method==='POST') {
         // "Yenilikler hakkında bilgi almak için tıklayın": talep merkez paneline düşer ve merkeze bildirilir (aynı kullanıcı günde bir kez).
         $infoActor=$workspaces->actor($_COOKIE,$now);
+        if (($infoActor['role'] ?? '')!=='dealer') throw new RuntimeException('Yıl Özeti yalnız bayi yöneticisine açıktır.',403);
         if (!hash_equals((string)$infoActor['membership_id'],(string)($_SERVER['HTTP_X_VETNET_SCOPE'] ?? ''))) throw new RuntimeException('Çalışma alanı oturumu değişti.',409);
         $body=input(2000);
         reply((new VetNet\Cpanel\YearInfoRequest($db,(string)($config['encryptionKey'] ?? '')))->request($infoActor,(int)($body->year ?? 0),is_string($body->segment ?? null)?$body->segment:'pet',(string)($_SERVER['REMOTE_ADDR'] ?? ''),$now));
@@ -1187,7 +1189,7 @@ try {
         }
         exit;
     }
-    if (in_array($path,['/api/saas/store','/api/saas/store/order','/api/saas/store/reference','/api/saas/store/addon'],true)) {
+    if (in_array($path,['/api/saas/store','/api/saas/store/order','/api/saas/store/reference','/api/saas/store/addon','/api/saas/store/cancel'],true)) {
         // Abonelik mağazası: demo/denemeden pakete geçiş ve yenileme (kart: PayTR, havale: yönetici onayı).
         $actor=$workspaces->actor($_COOKIE,$now);
         if ($actor['role']!=='dealer') throw new RuntimeException('Bayi yöneticisi yetkisi gerekli.',403);
@@ -1210,6 +1212,7 @@ try {
             $body=input(4096);
             if ($path==='/api/saas/store/order') reply($payment->order($actor,$body,(string)($_SERVER['REMOTE_ADDR'] ?? ''),$origin,$now));
             if ($path==='/api/saas/store/reference') { $payment->reference($actor,$body); reply(['ok'=>true]); }
+            if ($path==='/api/saas/store/cancel') reply($payment->cancel($actor,$body,$now));
             if ($path==='/api/saas/store/addon') reply($payment->addonOrder($actor,$body,(string)($_SERVER['REMOTE_ADDR'] ?? ''),$origin,$now));
         }
         throw new RuntimeException('Mağaza işlemi desteklenmiyor.',405);

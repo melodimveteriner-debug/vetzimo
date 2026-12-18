@@ -260,7 +260,7 @@ export async function mountCenterSuite(ui,session){
   // Abonelik satışı: kart (TEB Sanal POS · 3D Pay Hosting) ve havale. Kart ödemesi bankanın API'sinden teyit edilince otomatik açılır.
   // TEB açık değilken eski PayTR ayarları kullanılır (geçiş dönemi); TEB açılınca yeni kart ödemelerinin tamamı TEB'den alınır.
   const [teb,{rows,gateway}]=await Promise.all([call('tebpos'),call('saas-orders')]);
-  const labels={pending:'Ödeme bekleniyor',review:'Havale kontrolü',paid:'Ödendi',failed:'Başarısız',rejected:'Reddedildi'};
+  const labels={pending:'Ödeme bekleniyor',review:'Havale kontrolü',paid:'Ödendi',failed:'Başarısız',rejected:'Reddedildi',cancelled:'Bayi iptal etti'};
   const attemptLabels={open:'Bankada / dönüş bekleniyor',hold:'Banka teyidi bekleniyor',paid:'Tahsil edildi',declined:'Banka reddetti',expired:'Yarıda bırakıldı',
    dup:'Çift ödeme',voided:'Çift ödeme iptal edildi',refund:'İade gerekli',refunding:'İade sürüyor',refunded:'İade edildi'};
   const confirmButton=(text,sure,fn)=>{let armed=false;const b=button(text,async()=>{if(!armed){armed=true;b.textContent=sure;return;}await fn();});return b;};
@@ -866,7 +866,7 @@ export async function mountCenterSuite(ui,session){
  };
  const hubClose=()=>{hubBar?.remove();hubBar=null;hubUrl('');};
  const dateTr=v=>{if(!v)return'—';const d=typeof v==='number'?new Date(v*1000):new Date(String(v).length===10?v+'T00:00:00':String(v).replace(' ','T'));return isNaN(d)?String(v):d.toLocaleDateString('tr-TR',{day:'numeric',month:'short',year:'numeric'});};
- const orderLabels={pending:'Ödeme bekleniyor',review:'Havale kontrolü',paid:'Ödendi',failed:'Başarısız',rejected:'Reddedildi'};
+ const orderLabels={pending:'Ödeme bekleniyor',review:'Havale kontrolü',paid:'Ödendi',failed:'Başarısız',rejected:'Reddedildi',cancelled:'Bayi iptal etti'};
 
  const dateTimeTr=v=>{if(!v)return'—';const d=typeof v==='number'?new Date(v*1000):new Date(String(v).replace(' ','T'));return isNaN(d)?String(v):d.toLocaleString('tr-TR',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Europe/Istanbul'});};
  const hidePinned=new Set();

@@ -7,6 +7,9 @@
 .pk-card h2{margin:0;font-size:1.35rem}.pk-card>p{margin:0;opacity:.8;line-height:1.5;font-size:.94rem}
 .pk-badge{position:absolute;top:-12px;left:20px;padding:4px 12px;border-radius:999px;font-size:.74rem;font-weight:700;color:#fff;background:linear-gradient(90deg,var(--brand-bg,#713fa9),#1aa6b7);background-size:200% 100%;animation:pk-shine 3s linear infinite}
 .pk-price{display:grid;gap:2px}.pk-price strong{font-size:1.7rem;letter-spacing:-.01em}.pk-price small{opacity:.7}
+.pk-price .pk-save{justify-self:start;margin-top:4px;padding:2px 10px;border-radius:999px;font-style:normal;font-weight:800;font-size:.8rem;letter-spacing:.02em;color:#0b6b3a;background:#d9f7e6;border:1px solid #9fe2bd}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .pk-price .pk-save{color:#9ff0c4;background:rgba(34,160,95,.18);border-color:rgba(159,240,196,.35)}}
+:root[data-theme=dark] .pk-price .pk-save{color:#9ff0c4;background:rgba(34,160,95,.18);border-color:rgba(159,240,196,.35)}
 .pk-points{list-style:none;margin:0;padding:0;display:grid;gap:7px;font-size:.92rem}
 .pk-points li{position:relative;padding-left:24px;line-height:1.45}
 .pk-points li::before{content:"";position:absolute;left:0;top:.2em;width:16px;height:16px;border-radius:50%;background:#1baf7a;

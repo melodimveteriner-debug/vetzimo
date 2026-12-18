@@ -172,6 +172,16 @@
 .vzs-order-meta{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px;color:var(--muted);font-size:.82rem}
 .vzs-order-meta b{color:var(--ink)}
 .vzs-order>p{margin:6px 0 0;font-size:.85rem}
+.vzs-order.s-cancelled{--s:var(--muted)}
+.vzs-order-cancel{display:flex;justify-content:flex-end;margin-top:10px}
+.vzs-order-cancel .vzs-cancel{min-height:36px;padding:6px 14px;font-size:.84rem;border-color:color-mix(in srgb,var(--bad) 45%,var(--line));color:var(--bad);background:transparent}
+.vzs-order-cancel .vzs-cancel:hover{background:color-mix(in srgb,var(--bad) 9%,transparent)}
+.vzs-cancel-sure{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;width:100%;padding:10px 12px;border-radius:12px;border:1px solid color-mix(in srgb,var(--bad) 35%,var(--line));background:color-mix(in srgb,var(--bad) 7%,var(--paper,#fff))}
+.vzs-cancel-sure>span{flex:1 1 220px;font-size:.84rem;color:var(--ink)}
+.vzs-cancel-sure .button{min-height:36px;padding:6px 14px;font-size:.84rem}
+.vzs-order-cancel [hidden]{display:none!important}
+.vzs-cancel-sure .vzs-cancel-yes{background:var(--bad);border-color:var(--bad);color:#fff}
+@media (max-width:560px){.vzs-order-cancel{justify-content:stretch}.vzs-order-cancel .vzs-cancel,.vzs-cancel-sure .button{flex:1 1 auto}}
 .vzs-back{margin-top:22px}
 
 @keyframes vzsFlow{0%{background-position:0% 30%}100%{background-position:100% 70%}}

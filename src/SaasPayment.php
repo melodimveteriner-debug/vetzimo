@@ -93,7 +93,7 @@ final class SaasPayment
     // ---------------- Sipariş ----------------
     public function orders(string $partner): array
     {
-        $q = $this->db->prepare('SELECT id,plan_id,plan_name,period,amount,method,status,reference,instruction,starts_on,ends_on,created_at,paid_at FROM saas_order WHERE partner_id=? ORDER BY created_at DESC LIMIT 100');
+        $q = $this->db->prepare('SELECT id,plan_id,plan_name,period,amount,method,status,reference,instruction,starts_on,ends_on,created_at,paid_at FROM saas_order WHERE partner_id=? AND status<>\'cancelled\' ORDER BY created_at DESC LIMIT 100');
         $q->execute([$partner]);
         return array_map(static fn($r) => ['amount' => (int)$r['amount'], 'created_at' => (int)$r['created_at'], 'paid_at' => $r['paid_at'] === null ? null : (int)$r['paid_at'], 'instruction' => self::visible((string)$r['instruction'])] + $r, $q->fetchAll(PDO::FETCH_ASSOC));
     }
@@ -295,7 +295,7 @@ final class SaasPayment
                 $l->execute([$oid]);
                 $now2 = (string)$l->fetchColumn();
                 if (!in_array($now2, ['open', 'hold'], true)) { $result = $now2; $mine = false; }
-                elseif ($order && $order['status'] === 'pending' && $order['method'] === 'card' && (int)$order['amount'] === (int)$a['amount']) {
+                elseif ($order && in_array($order['status'], ['pending', 'cancelled'], true) && $order['method'] === 'card' && (int)$order['amount'] === (int)$a['amount']) {
                     $this->activate($order, $now);
                     $this->db->prepare("UPDATE saas_card_attempt SET status='paid',auth_code=?,trans_id=?,proc_code='00',md_status=?,note='',checks=checks+1,checked_at=?,finished_at=? WHERE oid=?")
                         ->execute([$bank['auth'], $bank['trans'], $ret['md'] ?? $a['md_status'], $now, $now, $oid]);
@@ -405,12 +405,40 @@ final class SaasPayment
             $l = $this->db->prepare("SELECT status,amount FROM saas_card_attempt WHERE oid=? FOR UPDATE");
             $l->execute([$oid]);
             $a = $l->fetch(PDO::FETCH_ASSOC);
-            if (!$order || !$a || $a['status'] !== 'hold' || $order['status'] !== 'pending' || (int)$order['amount'] !== (int)$a['amount']) throw new RuntimeException('Onay bekleyen kart denemesi bulunamadı.', 409);
+            if (!$order || !$a || $a['status'] !== 'hold' || !in_array($order['status'], ['pending', 'cancelled'], true) || (int)$order['amount'] !== (int)$a['amount']) throw new RuntimeException('Onay bekleyen kart denemesi bulunamadı.', 409);
             $this->activate($order, $now);
             $this->db->prepare("UPDATE saas_card_attempt SET status='paid',note='Yönetici TEB panelinden doğruladı',finished_at=? WHERE oid=?")->execute([$now, $oid]);
             $this->db->prepare("UPDATE saas_order SET reference=? WHERE id=?")->execute([mb_substr('TEB '.$oid.' · elle doğrulandı', 0, 100), $orderId]);
             $this->db->commit();
         } catch (\Throwable $e) { if ($this->db->inTransaction()) $this->db->rollBack(); throw $e; }
+    }
+
+    /**
+     * Bayi yöneticisi vazgeçtiği siparişi kaldırır (Siparişlerim'de "Siparişi iptal et").
+     * - Yalnız kendi siparişi; ödeme bekleyen, tamamlanmayan ya da reddedilen sipariş kaldırılabilir.
+     * - Havale bildirimi yapılmış (yönetici kontrolünde) ya da ödenmiş sipariş kaldırılamaz.
+     * - Satır silinmez, 'cancelled' olur: yönetici kayıtta görür, bayinin listesinden çıkar.
+     * - Kart ödeme sayfası açıkken iptal edilip banka yine de onay verirse ödeme boşa gitmez: tebSettle/callback
+     *   iptal edilmiş siparişi de açar (para alınmışsa paket verilir).
+     */
+    public function cancel(array $actor, object $b, int $now): array
+    {
+        $id = (string)($b->id ?? '');
+        if (!preg_match('/\A[a-f0-9]{32}\z/', $id)) throw new RuntimeException('Sipariş bulunamadı.', 404);
+        $this->db->beginTransaction();
+        try {
+            $q = $this->db->prepare('SELECT id,status,method FROM saas_order WHERE id=? AND partner_id=? FOR UPDATE');
+            $q->execute([$id, $actor['partner_id']]);
+            $row = $q->fetch(PDO::FETCH_ASSOC);
+            if (!$row) throw new RuntimeException('Sipariş bulunamadı.', 404);
+            if ($row['status'] === 'cancelled') { $this->db->commit(); return ['ok' => true, 'already' => true]; }
+            if ($row['status'] === 'review') throw new RuntimeException('Bu sipariş için havale bildirimi yapılmış; yönetici kontrolündeyken kaldırılamaz. Vazgeçtiyseniz destek talebi açın.', 409);
+            if (!in_array($row['status'], ['pending', 'failed', 'rejected'], true)) throw new RuntimeException('Ödenmiş sipariş kaldırılamaz.', 409);
+            $this->db->prepare("UPDATE saas_order SET status='cancelled',reference=? WHERE id=?")
+                ->execute([mb_substr('Bayi iptal etti · '.gmdate('Y-m-d H:i', $now).' UTC', 0, 100), $id]);
+            $this->db->commit();
+        } catch (\Throwable $e) { if ($this->db->inTransaction()) $this->db->rollBack(); throw $e; }
+        return ['ok' => true, 'already' => false];
     }
 
     public function reference(array $actor, object $b): void
@@ -453,7 +481,8 @@ final class SaasPayment
             $q = $this->db->prepare("SELECT * FROM saas_order WHERE id=? AND method='card' FOR UPDATE");
             $q->execute([$oid]);
             $row = $q->fetch(PDO::FETCH_ASSOC);
-            if ($row && $row['status'] === 'pending') {
+            // İptal edilmiş sipariş: yalnız başarılı ödeme gelirse paket açılır (para alınmışsa boşa gitmez); başarısızsa iptal kalır.
+            if ($row && ($row['status'] === 'pending' || ($row['status'] === 'cancelled' && $status === 'success'))) {
                 if ($status === 'success' && ctype_digit($total) && (int)$total >= (int)$row['amount']) {
                     $this->activate($row, $now);
                     $paidNow = true;

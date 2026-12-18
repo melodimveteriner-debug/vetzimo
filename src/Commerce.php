@@ -522,13 +522,18 @@ final class Commerce
             $cards.='<article class="pk-card'.$featured.'" style="--i:'.$n.'">'.($featured?'<span class="pk-badge">En çok tercih edilen</span>':'').'<div class="pk-head"><div><h2>'.$e($plan['name']).'</h2><p>'.$e($plan['description']).'</p></div>'.self::scoreRing($plan).'</div>';
             foreach (['monthly'=>'Aylık','yearly'=>'Yıllık'] as $key=>$label) {
                 $price=$plan[$key];
+                // Sayfa yıllık açılır: yıllık fiyatı girilmemiş pakette "Fiyat eklenecek" yerine aylık fiyat gösterilir.
+                if ($key==='yearly' && $price===null && is_int($plan['monthly'] ?? null)) { $price=$plan['monthly']; $label='Aylık'; }
                 $free=(int)($plan['rank'] ?? -1)===0 && $price===null && ($plan['id'] ?? '')==='ucretsiz';
                 // Kurumsal (en üst seviye) teklifle satılır; diğer ücretli paketlerde fiyat girilmemişse "Fiyat eklenecek" yazar.
                 $quote=($plan['id'] ?? '')==='ozel';
                 $amount=$free?'Ücretsiz':($price===null?($quote?'Teklif isteyin':'Fiyat eklenecek'):number_format($price/100,2,',','.').' ₺');
                 $vat=$plan['vat']==='included'?'KDV dahil':'+ KDV';
+                // Yıllık fiyat aylığın 12 katından düşükse kazanç oranı (dilden bağımsız, yalnız rakam) gösterilir.
+                $save=$key==='yearly' && is_int($price) && is_int($plan['monthly'] ?? null) && $plan['monthly']>0 && $price<$plan['monthly']*12
+                    ? '<em class="pk-save">−%'.max(1,(int)floor(100-$price*100/($plan['monthly']*12))).'</em>' : '';
                 $note=$free?'<span>'.max(1,(int)(((array)($plan['terms'] ?? []))['trial'] ?? 14)).'</span> <span>günlük deneme</span>':($price===null?($quote?$label:$label.' · '.$vat):$label.' · '.$vat);
-                $cards.='<div class="pk-price" data-price="'.$key.'"'.($key==='yearly'?' hidden':'').'><strong>'.$amount.'</strong><small>'.$note.'</small></div>';
+                $cards.='<div class="pk-price" data-price="'.$key.'"'.($key==='monthly'?' hidden':'').'><strong>'.$amount.'</strong><small>'.$note.'</small>'.$save.'</div>';
             }
             $giftN=(int)($plan['giftSms'] ?? 0);
             if ($gift['enabled'] && $giftN>0) {
@@ -541,9 +546,9 @@ final class Commerce
             $buyable=$pid!=='ucretsiz' && $pid!=='ozel';
             if ($buyable) {
                 // Pro, Plus ve fiyatı girilmiş diğer paketler: doğrudan ödeme ekranı (kart / havale)
-                $cards.='<a class="button '.($featured?'primary':'outline').'" data-plan-link href="/platform/satin-al?plan='.rawurlencode($pid).'&amp;donem=monthly">Satın Alın</a></article>';
+                $cards.='<a class="button '.($featured?'primary':'outline').'" data-plan-link href="/platform/satin-al?plan='.rawurlencode($pid).'&amp;donem=yearly">Satın Alın</a></article>';
             } else {
-                $cards.='<a class="button '.($featured?'primary':'outline').'" data-plan-link href="/platform/deneme?plan='.rawurlencode($pid).'&amp;donem=monthly">'.($pid==='ucretsiz'?'Ücretsiz başlayın':($pid==='ozel'?'Teklif isteyin':'Bilgi alın')).'</a></article>';
+                $cards.='<a class="button '.($featured?'primary':'outline').'" data-plan-link href="/platform/deneme?plan='.rawurlencode($pid).'&amp;donem=yearly">'.($pid==='ucretsiz'?'Ücretsiz başlayın':($pid==='ozel'?'Teklif isteyin':'Bilgi alın')).'</a></article>';
             }
         }
         $head='<thead><tr><th scope="col">Özellik</th>';
@@ -587,7 +592,7 @@ final class Commerce
             foreach ($plans as $plan) $new.='<td>'.(self::highlights($plan)[$label]?$tick:$cross).'</td>';
             $new.='</tr>';
         }
-        return '<link rel="stylesheet" href="/market-plans.css?v=6"><div class="pk-cards">'.$cards.'</div>'
+        return '<link rel="stylesheet" href="/market-plans.css?v=7"><div class="pk-cards">'.$cards.'</div>'
             .'<section class="pk-compare"><h2 class="sub-title">Paketleri karşılaştırın</h2>'.$legend
             .'<div class="table-scroll pk-table" tabindex="0" role="region" aria-label="Paket karşılaştırması"><table>'.$head.'<tbody>'.$body.'</tbody></table></div>'
             .'<h3 class="pk-new-title"><span class="pk-new-badge">Yeni</span> <span>Son eklenen özellikler</span></h3>'

@@ -1,6 +1,6 @@
 import {opsFetch} from "./center-ops.js";
 import {paginate} from "./paged.js?v=2";
-import {saasTerms,termValue} from "./saas-market.js?v=3";
+import {saasTerms,termValue} from "./saas-market.js?v=4";
 import {termDate,termStatus} from "./saas-subscription.js";
 
 // VetZimo Mağaza: abonelik paketleri, kendi telefonunuzun SMS/WhatsApp paketleri, VetZimo SMS (kurumsal başlık) paketleri,
@@ -41,7 +41,7 @@ const reduced=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function ensureStyles(){
   if (document.getElementById("vzs-style")) return;
   const link=document.createElement("link");
-  link.id="vzs-style";link.rel="stylesheet";link.href="/store-shop.css?v=5";
+  link.id="vzs-style";link.rel="stylesheet";link.href="/store-shop.css?v=6";
   document.head.append(link);
 }
 
@@ -342,6 +342,20 @@ export async function mountCreditShop(ui,{section=""}={}) {
             await mountCreditShop(ui,{section:"siparisler"});status.textContent=row.period==="addon"?"Ödeme bildiriminiz alındı. Yönetici kontrolünden sonra ek paket krediniz tanımlanır.":"Ödeme bildiriminiz alındı. Yönetici kontrolünden sonra aboneliğiniz açılır.";
           }));
           item.append(box);
+        }
+        // Vazgeçilen sipariş: ödeme bekleyen / tamamlanmayan / reddedilen sipariş kaldırılabilir (havale bildirilmiş ya da ödenmiş olan kaldırılamaz).
+        if (["pending","failed","rejected"].includes(row.status)) {
+          const bar=div("vzs-order-cancel");
+          const ask=click("🗑 Siparişi iptal et",()=>{ask.hidden=true;sure.hidden=false;sure.querySelector("button")?.focus();},false,"vzs-cancel");
+          const sure=div("vzs-cancel-sure");sure.hidden=true;sure.setAttribute("role","group");sure.setAttribute("aria-label","Sipariş iptali onayı");
+          const msg=el("span",row.status==="pending"&&row.method==="card"?"Sipariş kaldırılsın mı? Kart ödemesini bankada tamamladıysanız paketiniz yine de açılır.":"Sipariş listenizden kaldırılsın mı?");
+          const yes=click("Evet, iptal et",async()=>{
+            yes.disabled=true;
+            try { await opsFetch("/api/saas/store/cancel",{id:row.id},data.scopeId); await mountCreditShop(ui,{section:"siparisler"});status.textContent="Sipariş iptal edildi ve listenizden kaldırıldı."; }
+            catch(error){ yes.disabled=false;msg.textContent=error?.message||"Sipariş iptal edilemedi."; }
+          },false,"vzs-cancel-yes");
+          const no=click("Vazgeç",()=>{sure.hidden=true;ask.hidden=false;ask.focus();});
+          sure.append(msg,yes,no);bar.append(ask,sure);item.append(bar);
         }
         list.append(item);
       }
