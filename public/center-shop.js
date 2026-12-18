@@ -41,7 +41,7 @@ const reduced=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function ensureStyles(){
   if (document.getElementById("vzs-style")) return;
   const link=document.createElement("link");
-  link.id="vzs-style";link.rel="stylesheet";link.href="/store-shop.css?v=2";
+  link.id="vzs-style";link.rel="stylesheet";link.href="/store-shop.css?v=3";
   document.head.append(link);
 }
 
@@ -204,9 +204,14 @@ export async function mountCreditShop(ui,{section=""}={}) {
         return c;
       }));
       if (!plans.length) grid.append(el("p","Şu anda satışta paket bulunmuyor.",{className:"suite-muted"}));
+      // Son eklenen özellikler: satış sitesindeki "Son eklenen özellikler" tablosuyla aynı satırlar ve aynı kural (Commerce::highlights).
+      const labels=plans.length?Object.keys(plans[0].highlights||{}):[];
+      compare.hidden=!labels.length;
+      if (labels.length) compare.innerHTML=`<table><caption><span class="vzs-new">Yeni</span> Son eklenen özellikler</caption><thead><tr><th scope="col">Özellik</th>${plans.map(p=>`<th scope="col"${current?.plan_name===p.name&&!trial?' class="vz"':""}>${esc(p.name)}</th>`).join("")}</tr></thead><tbody>${labels.map(l=>`<tr><th scope="row">${esc(l)}</th>${plans.map(p=>{const on=!!p.highlights?.[l];return `<td${current?.plan_name===p.name&&!trial?' class="vz"':""}>${icon(on?"check":"cross",on?"vzs-tick":"vzs-x")}<span class="sr">${on?"Evet":"Hayır"}</span></td>`;}).join("")}</tr>`).join("")}</tbody></table>`;
     };
+    const compare=div("vzs-compare vzs-new-compare");compare.setAttribute("tabindex","0");compare.setAttribute("role","region");compare.setAttribute("aria-label","Son eklenen özellikler");
     draw();
-    return [sectionHead("ABONELİK PAKETLERİ","Kliniğinize uygun paketi seçin","Hasta, aşı, randevu, stok, muhasebe, onam, web sitesi ve tüm modüller tek abonelikte. Yıllık ödemede daha avantajlı."),toggle,grid];
+    return [sectionHead("ABONELİK PAKETLERİ","Kliniğinize uygun paketi seçin","Hasta, aşı, randevu, stok, muhasebe, onam, web sitesi ve tüm modüller tek abonelikte. Yıllık ödemede daha avantajlı."),toggle,grid,compare];
   }
   function checkout(row){
     const amount=row.amounts?.[period],base=row[period];

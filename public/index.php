@@ -1119,7 +1119,7 @@ try {
             'addonKinds'=>array_map(static fn($k)=>$k[0],VetNet\Cpanel\AddonPackages::KINDS),
             'addonBalances'=>(new VetNet\Cpanel\AddonPackages($db))->balances($actor['partner_id']),
             'vetzimoSms'=>['available'=>(new VetNet\Cpanel\SmsProvider($db))->ready(),'active'=>(new VetNet\Cpanel\PhoneGateway($db))->smsVia($actor['partner_id'])==='netgsm'],
-            'plans'=>array_map(static fn($plan)=>$plan+['score'=>VetNet\Cpanel\Commerce::featureScore($plan),'amounts'=>['monthly'=>VetNet\Cpanel\SaasPayment::amount($plan,'monthly'),'yearly'=>VetNet\Cpanel\SaasPayment::amount($plan,'yearly')],
+            'plans'=>array_map(static fn($plan)=>$plan+['score'=>VetNet\Cpanel\Commerce::featureScore($plan),'highlights'=>VetNet\Cpanel\Commerce::highlights($plan),'amounts'=>['monthly'=>VetNet\Cpanel\SaasPayment::amount($plan,'monthly'),'yearly'=>VetNet\Cpanel\SaasPayment::amount($plan,'yearly')],
                 'purchasable'=>($methods['card']||$methods['bank']) && (VetNet\Cpanel\SaasPayment::amount($plan,'monthly')!==null || VetNet\Cpanel\SaasPayment::amount($plan,'yearly')!==null)],
                 array_values((new VetNet\Cpanel\Commerce($db))->publishedCatalog())),
         ]);

@@ -67,3 +67,7 @@
 .pk-card:nth-child(6n+2){--pk-ring:#12a08a}.pk-card:nth-child(6n+3){--pk-ring:#c8501e}.pk-card:nth-child(6n+4){--pk-ring:#2f8fd6}.pk-card:nth-child(6n+5){--pk-ring:#d23c78}.pk-card:nth-child(6n){--pk-ring:#b07a10}
 @keyframes pk-ring-in{from{opacity:0;transform:scale(.6) rotate(-90deg)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.pk-ring{animation:none}}
+/* Son eklenen özellikler: ana tablonun altında ayrı, vurgulu karşılaştırma */
+.pk-new-title{display:flex;align-items:center;gap:10px;margin:30px 0 12px;font-size:1.2rem}
+.pk-new-badge{padding:3px 10px;border-radius:999px;font-size:.72rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#fff;background:linear-gradient(90deg,var(--brand-bg,#713fa9),#1aa6b7)}
+.pk-table.pk-new{border-color:color-mix(in srgb,var(--brand-bg,#713fa9) 35%,transparent);box-shadow:0 14px 34px color-mix(in srgb,var(--brand-bg,#713fa9) 12%,transparent)}

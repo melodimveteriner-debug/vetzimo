@@ -445,6 +445,38 @@ final class Commerce
     ];
 
     /**
+     * Son eklenen özellikler: satış sitesi ve bayi mağazasında ayrı karşılaştırma tablosu. Yeni bir paket anahtarı açmaz;
+     * her satır var olan bir paket ayarına bağlıdır (all = her pakette, cap: = paket özelliği, mod: = temel modül).
+     * Yuvarlak gösterge (featureScore) bu satırları saymaz; sayısı değişmez.
+     */
+    public const HIGHLIGHT_ROWS=[
+        'Yıl Özeti: sesli ve görselli klinik yıl hikâyesi'=>'all',
+        'Özel gün ve hafta temaları (Klinik Nabzı)'=>'all',
+        'Raporlar merkezi: satış, kasa ve şube ayrımlı raporlar'=>'mod:reports',
+        'Alacaklar (senet, çek, ileri tarihli) ve gider vadeleri'=>'mod:expenses',
+        'Barkod ve ilaç karekoduyla hızlı satış'=>'mod:sales',
+        'Kendi alan adınızla klinik web sitesi'=>'cap:webSite',
+        'Senkronizasyon protokolleri ve kulak implantı'=>'cap:livestock',
+        'Saha güzergahı, gerçek yol rotası ve Hekim Çağır'=>'cap:livestock',
+        'Rasyon hazırlayıcı ve yem deposu'=>'cap:livestock',
+    ];
+
+    /** @return array<string,bool> Son eklenen özellik satırları: paketin ayarına göre var / yok. */
+    public static function highlights(array $plan): array
+    {
+        $out=[];
+        foreach (self::HIGHLIGHT_ROWS as $label=>$rule) {
+            if ($rule==='all') { $out[$label]=true; continue; }
+            [$kind,$key]=explode(':',$rule,2);
+            $out[$label]=$kind==='mod'
+                ? (($plan['modules'][$key] ?? (isset($plan['modules'])?'none':'write'))!=='none')
+                // Büyükbaş yalnız paketinde açıkça seçiliyse açılır (ClinicAccess::feature ile aynı kural).
+                : ($key==='livestock' ? (($plan['capabilities']['livestock'] ?? false)===true) : (($plan['capabilities'][$key] ?? true)!==false));
+        }
+        return $out;
+    }
+
+    /**
      * Paketin özellik sayısı: satış sitesindeki karşılaştırma tablosunun ✓ / ✗ satırlarıyla birebir aynı (temel modüller +
      * özellikler). Yönetim paneli, satış sitesi ve bayi mağazasındaki yuvarlak göstergeler bu tek hesabı kullanır.
      * @return array{on:int,total:int}
@@ -548,9 +580,18 @@ final class Commerce
         }
         $legend='<p class="pk-legend">'.$tick.' Pakette var '.$cross.' Pakette yok · Sınırlar aylık gönderim ve toplam kayıt sayısıdır.</p>'
             .'<p class="pk-legend">'.$paid.' Demoda ekranı görünür; ödeme gerektiren entegrasyonlar ücretli sürümde çalışır.</p>';
-        return '<link rel="stylesheet" href="/market-plans.css?v=5"><div class="pk-cards">'.$cards.'</div>'
+        // Son eklenen özellikler: ayrı tablo (yukarıdaki halka sayısı ana tabloyla birebir kalır).
+        $new='';
+        foreach (self::HIGHLIGHT_ROWS as $label=>$rule) {
+            $row++; $new.='<tr style="--r:'.$row.'"><th scope="row">'.$e($label).'</th>';
+            foreach ($plans as $plan) $new.='<td>'.(self::highlights($plan)[$label]?$tick:$cross).'</td>';
+            $new.='</tr>';
+        }
+        return '<link rel="stylesheet" href="/market-plans.css?v=6"><div class="pk-cards">'.$cards.'</div>'
             .'<section class="pk-compare"><h2 class="sub-title">Paketleri karşılaştırın</h2>'.$legend
-            .'<div class="table-scroll pk-table" tabindex="0" role="region" aria-label="Paket karşılaştırması"><table>'.$head.'<tbody>'.$body.'</tbody></table></div></section>';
+            .'<div class="table-scroll pk-table" tabindex="0" role="region" aria-label="Paket karşılaştırması"><table>'.$head.'<tbody>'.$body.'</tbody></table></div>'
+            .'<h3 class="pk-new-title"><span class="pk-new-badge">Yeni</span> <span>Son eklenen özellikler</span></h3>'
+            .'<div class="table-scroll pk-table pk-new" tabindex="0" role="region" aria-label="Son eklenen özellikler"><table>'.$head.'<tbody>'.$new.'</tbody></table></div></section>';
     }
 
     public function submit(object $body, string $key, ?Notifications $notifications=null, bool $autoDemo=false): array

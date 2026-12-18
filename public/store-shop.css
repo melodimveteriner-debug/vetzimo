@@ -209,3 +209,6 @@
 .vzs-pk-ring small{font-size:.62rem;font-weight:650;color:var(--muted,#64748b)}
 @keyframes vzsRingIn{from{opacity:0;transform:scale(.7) rotate(-40deg)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.vzs-pk-ring{animation:none}}
+/* Son eklenen özellikler karşılaştırması (satış sitesiyle aynı satırlar) */
+.vzs-new-compare{margin-top:22px}
+.vzs-new{display:inline-block;margin-inline-end:6px;padding:2px 9px;border-radius:999px;font-size:.68rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#fff;background:linear-gradient(90deg,#713fa9,#1aa6b7);vertical-align:middle}

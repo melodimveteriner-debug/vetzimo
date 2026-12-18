@@ -126,6 +126,176 @@ FEATURES_NEW = [
   'Sahadaki herkes aynı sürüde', ['Ekip üyesi SMS ile gelen davet ve PIN ile girer; herkes yalnız yetkili olduğu kaydı görür, yem fiyatı ve maliyet yalnız işletme sahibine açıktır.', 'Rasyon hazırlayıcı kuru madde, enerji, protein, lif, kalsiyum ve fosfor dengesini hesaplar; karma çizelgesi baş sayısına göre yükleme sırasıyla çıkar, son karar hekim veya zooteknistindir.', 'Resmî bildirim listesi, ağıl sayımı, RFID okuyucu, Excel ile hayvan aktarımı, karekodla doğrulanan satış belgesi, mera planı ve sürü risk uyarıları aynı bölümde.']),
 ]
 
+# Aralık 2026 yenilikleri: en yeni özellikler vitrinde en başta görünür.
+ART_CV = {
+ 'yearreview': '''<svg class="ms-art" viewBox="0 0 320 180" role="img" aria-label="Kliniğin yılı sesli ve hareketli bir hikâyeyle özetleniyor">
+  <rect x="18" y="16" width="284" height="148" rx="16" fill="#1f2a44"/>
+  <g class="ms-float"><text x="160" y="58" text-anchor="middle" font-size="30" font-weight="800" fill="#fff">2026</text></g>
+  <g><rect class="ms-fill ms-a" x="44" y="74" width="232" height="6" rx="3"/></g>
+  <g class="ms-slide"><rect x="40" y="92" width="72" height="50" rx="10" class="ms-b"/><text x="76" y="116" text-anchor="middle" font-size="16" font-weight="800" fill="#fff">4.812</text><text x="76" y="132" text-anchor="middle" font-size="8" fill="#fff">muayene</text></g>
+  <g class="ms-slide" style="animation-delay:.5s"><rect x="124" y="92" width="72" height="50" rx="10" class="ms-c"/><text x="160" y="116" text-anchor="middle" font-size="16" font-weight="800" fill="#fff">1.296</text><text x="160" y="132" text-anchor="middle" font-size="8" fill="#fff">yeni dost</text></g>
+  <g class="ms-slide" style="animation-delay:1s"><rect x="208" y="92" width="72" height="50" rx="10" class="ms-g"/><text x="244" y="116" text-anchor="middle" font-size="16" font-weight="800" fill="#fff">%18</text><text x="244" y="132" text-anchor="middle" font-size="8" fill="#fff">büyüme</text></g>
+  <g class="ms-pulse"><circle cx="276" cy="36" r="11" class="ms-a"/><path d="M272 30v12l9-6z" fill="#fff"/></g>
+  <g transform="translate(40 30)"><rect class="ms-bar ms-d" x="0" y="0" width="3" height="12" rx="1.5"/><rect class="ms-bar ms-d" x="6" y="0" width="3" height="12" rx="1.5" style="animation-delay:.2s"/><rect class="ms-bar ms-d" x="12" y="0" width="3" height="12" rx="1.5" style="animation-delay:.4s"/></g>
+ </svg>''',
+ 'festive': '''<svg class="ms-art" viewBox="0 0 320 180" role="img" aria-label="Klinik Nabzı ekranı özel güne göre kendiliğinden temalanıyor">
+  <rect x="18" y="18" width="284" height="144" rx="16" class="ms-soft"/>
+  <rect x="18" y="18" width="284" height="40" rx="16" class="ms-a"/>
+  <g class="ms-float"><path d="M58 30l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z" fill="#ffd166"/></g>
+  <text x="80" y="44" font-size="12" font-weight="700" fill="#fff">Dünya Hayvanları Koruma Günü</text>
+  <g class="ms-blink"><circle cx="270" cy="38" r="4" fill="#ffd166"/><circle cx="284" cy="30" r="3" fill="#fff"/><circle cx="256" cy="28" r="2.5" fill="#fff"/></g>
+  <g><rect class="ms-row ms-b" x="34" y="74" width="78" height="72" rx="12" opacity=".85"/><rect class="ms-row ms-c" x="122" y="74" width="78" height="72" rx="12" opacity=".85" style="animation-delay:.4s"/><rect class="ms-row ms-g" x="210" y="74" width="78" height="72" rx="12" opacity=".85" style="animation-delay:.8s"/></g>
+  <g fill="#fff" font-size="9" font-weight="700" text-anchor="middle"><text x="73" y="138">Randevu</text><text x="161" y="138">Aşı</text><text x="249" y="138">Ciro</text></g>
+  <g class="ms-pulse"><path d="M73 96c-6-8-18-2-12 8l12 10 12-10c6-10-6-16-12-8z" fill="#fff"/></g>
+  <g class="ms-stamp"><circle cx="161" cy="104" r="14" fill="#fff" opacity=".9"/><path class="ms-tick" d="M154 104l5 5 9-10"/></g>
+  <g class="ms-float"><text x="249" y="112" text-anchor="middle" font-size="18" font-weight="800" fill="#fff">₺</text></g>
+ </svg>''',
+ 'synch': '''<svg class="ms-art" viewBox="0 0 320 180" role="img" aria-label="Senkronizasyon protokolünün günleri takvime ve hatırlatmalara dönüşüyor">
+  <rect x="16" y="18" width="288" height="144" rx="16" class="ms-soft"/>
+  <text x="30" y="42" font-size="12" font-weight="700" fill="#1f2a44">Ovsynch protokolü · Sarıkız</text>
+  <path d="M40 92h240" stroke="#cbd5e1" stroke-width="4" stroke-linecap="round"/><path class="ms-fill" d="M40 92h170" stroke="#1baf7a" stroke-width="4" stroke-linecap="round"/>
+  <g font-size="9" font-weight="700" fill="#1f2a44" text-anchor="middle"><text x="48" y="120">0. gün</text><text x="118" y="120">7. gün</text><text x="188" y="120">9. gün</text><text x="262" y="120">10. gün</text></g>
+  <g fill="#64748b" font-size="8" text-anchor="middle"><text x="48" y="134">GnRH</text><text x="118" y="134">PGF2α</text><text x="188" y="134">GnRH</text><text x="262" y="134">Tohumlama</text></g>
+  <circle cx="48" cy="92" r="9" class="ms-g"/><circle cx="118" cy="92" r="9" class="ms-g"/><g class="ms-pulse"><circle cx="188" cy="92" r="10" class="ms-c"/></g><circle cx="262" cy="92" r="9" fill="#cbd5e1"/>
+  <g class="ms-slide"><rect x="196" y="50" width="96" height="26" rx="13" class="ms-a"/><text x="244" y="67" text-anchor="middle" font-size="9" font-weight="700" fill="#fff">Yarın 08:00 hatırlat</text></g>
+  <rect x="28" y="142" width="60" height="12" rx="6" fill="#e0f2fe"/><text x="58" y="151" text-anchor="middle" font-size="7.5" font-weight="700" fill="#0369a1">Kulak implantı</text>
+ </svg>''',
+ 'farmroute': '''<svg class="ms-art" viewBox="0 0 320 180" role="img" aria-label="Hekim, işletmeleri gerçek yol rotasıyla sırayla ziyaret ediyor">
+  <rect x="14" y="14" width="292" height="152" rx="16" fill="#e8f3ea"/>
+  <path d="M14 120q60-30 120-6t172-24" stroke="#fff" stroke-width="12" fill="none"/><path d="M90 14v152" stroke="#fff" stroke-width="10"/><path d="M210 14q-10 80 30 152" stroke="#fff" stroke-width="10" fill="none"/>
+  <path class="ms-route" d="M54 140q30-10 36-40t40-6 80 -8 40-48"/>
+  <g class="ms-float"><circle cx="54" cy="140" r="11" class="ms-a"/><text x="54" y="144" text-anchor="middle" font-size="10" font-weight="800" fill="#fff">H</text></g>
+  <g><circle cx="90" cy="100" r="9" class="ms-g"/><text x="90" y="104" text-anchor="middle" font-size="9" font-weight="800" fill="#fff">1</text></g>
+  <g><circle cx="210" cy="86" r="9" class="ms-g"/><text x="210" y="90" text-anchor="middle" font-size="9" font-weight="800" fill="#fff">2</text></g>
+  <g class="ms-pulse"><circle cx="250" cy="38" r="10" class="ms-c"/><text x="250" y="42" text-anchor="middle" font-size="9" font-weight="800" fill="#fff">3</text></g>
+  <g class="ms-slide"><rect x="168" y="124" width="126" height="32" rx="10" fill="#fff"/><text x="178" y="138" font-size="9" font-weight="700" fill="#1f2a44">42 km · 1 sa 05 dk</text><text x="178" y="150" font-size="8" fill="#0f7a50">Gerçek yol rotası</text></g>
+  <g class="ms-stamp"><rect x="24" y="24" width="98" height="24" rx="12" class="ms-c"/><text x="73" y="40" text-anchor="middle" font-size="9" font-weight="700" fill="#fff">Hekim Çağır</text></g>
+ </svg>''',
+ 'queue': '''<svg class="ms-art" viewBox="0 0 320 180" role="img" aria-label="Bekleme salonu ekranında sıradaki hasta çağrılıyor">
+  <rect x="20" y="18" width="190" height="120" rx="12" fill="#1f2a44"/><rect x="104" y="138" width="22" height="16" fill="#1f2a44"/><rect x="82" y="152" width="66" height="8" rx="4" fill="#1f2a44"/>
+  <text x="36" y="44" font-size="10" fill="#cbd5e1">ŞİMDİ ÇAĞRILIYOR</text>
+  <g class="ms-pulse"><text x="36" y="86" font-size="38" font-weight="800" fill="#ffd166">A-17</text></g>
+  <text x="36" y="108" font-size="11" fill="#fff">Muayene odası 2</text>
+  <g font-size="9" fill="#94a3b8"><text x="150" y="70">A-18</text><text x="150" y="86">A-19</text><text x="150" y="102">B-04</text></g>
+  <g class="ms-wave"><path d="M232 70q10 20 0 40"/></g><g class="ms-wave" style="animation-delay:.6s"><path d="M244 60q16 30 0 60"/></g>
+  <rect x="258" y="40" width="46" height="86" rx="10" class="ms-soft"/><g class="ms-stamp"><rect x="266" y="92" width="30" height="22" rx="7" class="ms-a"/><text x="281" y="107" text-anchor="middle" font-size="8" font-weight="700" fill="#fff">Çağır</text></g>
+  <g><rect class="ms-row ms-b" x="266" y="52" width="30" height="8" rx="4"/><rect class="ms-row ms-g" x="266" y="66" width="22" height="8" rx="4" style="animation-delay:.5s"/></g>
+ </svg>''',
+ 'vpack': '''<svg class="ms-art" viewBox="0 0 320 180" role="img" aria-label="Peşin satılan aşı paketinde her uygulamada bir doz düşüyor">
+  <rect x="18" y="20" width="160" height="140" rx="16" class="ms-soft"/>
+  <text x="32" y="44" font-size="12" font-weight="700" fill="#1f2a44">Yavru aşı paketi</text><text x="32" y="60" font-size="9" fill="#64748b">Peşin ödendi · 5 doz</text>
+  <g><circle cx="44" cy="90" r="11" class="ms-g"/><circle cx="72" cy="90" r="11" class="ms-g"/><g class="ms-stamp"><circle cx="100" cy="90" r="11" class="ms-g"/></g><circle cx="128" cy="90" r="11" fill="#e2e8f0"/><circle cx="156" cy="90" r="11" fill="#e2e8f0"/></g>
+  <g><path class="ms-tick" d="M39 90l4 4 7-8" stroke="#fff"/><path class="ms-tick" d="M67 90l4 4 7-8" stroke="#fff"/><path class="ms-tick" d="M95 90l4 4 7-8" stroke="#fff"/></g>
+  <rect x="32" y="116" width="132" height="30" rx="10" fill="#e3f6ec"/><text x="98" y="135" text-anchor="middle" font-size="11" font-weight="700" fill="#0f7a50">Kalan 2 doz</text>
+  <g class="ms-float" transform="translate(210 40)"><rect x="0" y="30" width="70" height="18" rx="9" class="ms-b"/><rect x="66" y="35" width="26" height="8" rx="3" fill="#94a3b8"/><rect x="-14" y="34" width="16" height="10" rx="3" class="ms-a"/><path d="M92 39h14" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/><rect class="ms-fill ms-d" x="6" y="34" width="40" height="10" rx="5" opacity=".7"/></g>
+  <text x="246" y="120" text-anchor="middle" font-size="10" font-weight="700" fill="#1f2a44">3/5 uygulandı</text>
+ </svg>''',
+ 'cashbox': '''<svg class="ms-art" viewBox="0 0 320 180" role="img" aria-label="Kasalar arası aktarım ve gün sonu sayımı">
+  <g><rect x="20" y="30" width="90" height="62" rx="12" class="ms-a"/><text x="32" y="52" font-size="10" font-weight="700" fill="#fff">Ana kasa</text><text x="32" y="78" font-size="15" font-weight="800" fill="#fff">₺18.420</text></g>
+  <g><rect x="210" y="30" width="90" height="62" rx="12" class="ms-b"/><text x="222" y="52" font-size="10" font-weight="700" fill="#fff">POS</text><text x="222" y="78" font-size="15" font-weight="800" fill="#fff">₺9.760</text></g>
+  <path d="M118 60h84" stroke="#cbd5e1" stroke-width="3" stroke-dasharray="6 6"/><g class="ms-move" style="--dx:70px"><circle cx="126" cy="60" r="9" fill="#ffd166"/><text x="126" y="64" text-anchor="middle" font-size="10" font-weight="800" fill="#1f2a44">₺</text></g>
+  <rect x="20" y="104" width="280" height="58" rx="12" class="ms-soft"/><text x="32" y="124" font-size="11" font-weight="700" fill="#1f2a44">Gün sonu sayımı</text>
+  <g font-size="9" fill="#64748b"><text x="32" y="142">Beklenen ₺18.420</text><text x="140" y="142">Sayılan ₺18.420</text></g>
+  <g class="ms-stamp"><rect x="232" y="114" width="58" height="36" rx="10" fill="#e3f6ec"/><path class="ms-tick" d="M246 132l6 6 12-12"/></g>
+ </svg>''',
+ 'hr': '''<svg class="ms-art" viewBox="0 0 320 180" role="img" aria-label="Vardiya planı, izin talebi ve onayı">
+  <rect x="16" y="18" width="190" height="144" rx="14" class="ms-soft"/>
+  <g font-size="8" font-weight="700" fill="#64748b" text-anchor="middle"><text x="70" y="36">Pzt</text><text x="102" y="36">Sal</text><text x="134" y="36">Çar</text><text x="166" y="36">Per</text></g>
+  <g font-size="9" font-weight="700" fill="#1f2a44"><text x="24" y="60">Ayşe</text><text x="24" y="90">Mert</text><text x="24" y="120">Elif</text><text x="24" y="150">Can</text></g>
+  <g><rect class="ms-row ms-a" x="56" y="50" width="60" height="14" rx="7"/><rect class="ms-row ms-b" x="120" y="50" width="60" height="14" rx="7" style="animation-delay:.3s"/><rect class="ms-row ms-g" x="56" y="80" width="124" height="14" rx="7" style="animation-delay:.6s"/><rect class="ms-row ms-c" x="88" y="110" width="60" height="14" rx="7" style="animation-delay:.9s"/><rect class="ms-row ms-e" x="56" y="140" width="92" height="14" rx="7" style="animation-delay:1.2s"/></g>
+  <g class="ms-slide"><rect x="218" y="36" width="88" height="108" rx="14" fill="#1f2a44"/><text x="230" y="58" font-size="10" font-weight="700" fill="#fff">İzin talebi</text><text x="230" y="76" font-size="8.5" fill="#cbd5e1">Elif · 2 gün</text><text x="230" y="90" font-size="8.5" fill="#cbd5e1">23–24 Ara</text>
+  <g class="ms-stamp"><rect x="230" y="104" width="64" height="24" rx="12" class="ms-g"/><text x="262" y="120" text-anchor="middle" font-size="9" font-weight="700" fill="#fff">Onaylandı</text></g></g>
+ </svg>''',
+ 'boss': '''<svg class="ms-art" viewBox="0 0 320 180" role="img" aria-label="Patron ekranında günün özeti ve şube karşılaştırması">
+  <rect x="16" y="16" width="288" height="148" rx="16" class="ms-soft"/>
+  <g><rect x="28" y="28" width="82" height="48" rx="10" class="ms-a"/><text x="38" y="46" font-size="8" fill="#fff">Bugün tahsilat</text><text x="38" y="66" font-size="14" font-weight="800" fill="#fff">₺24.380</text></g>
+  <g><rect x="119" y="28" width="82" height="48" rx="10" class="ms-b"/><text x="129" y="46" font-size="8" fill="#fff">Muayene</text><text x="129" y="66" font-size="14" font-weight="800" fill="#fff">38</text></g>
+  <g><rect x="210" y="28" width="82" height="48" rx="10" class="ms-c"/><text x="220" y="46" font-size="8" fill="#fff">Vadesi gelen</text><text x="220" y="66" font-size="14" font-weight="800" fill="#fff">₺6.150</text></g>
+  <g transform="translate(36 150)"><rect class="ms-bar ms-a" x="0" y="-50" width="14" height="50" rx="4"/><rect class="ms-bar ms-a" x="22" y="-34" width="14" height="34" rx="4" style="animation-delay:.15s"/><rect class="ms-bar ms-a" x="44" y="-58" width="14" height="58" rx="4" style="animation-delay:.3s"/><rect class="ms-bar ms-b" x="66" y="-40" width="14" height="40" rx="4" style="animation-delay:.45s"/><rect class="ms-bar ms-b" x="88" y="-62" width="14" height="62" rx="4" style="animation-delay:.6s"/><rect class="ms-bar ms-b" x="110" y="-46" width="14" height="46" rx="4" style="animation-delay:.75s"/></g>
+  <g class="ms-send"><rect x="196" y="96" width="96" height="56" rx="10" fill="#1f2a44"/><path d="M204 106l40 22 40-22" stroke="#fff" stroke-width="2.5" fill="none"/><text x="244" y="146" text-anchor="middle" font-size="8.5" font-weight="700" fill="#ffd166">Her akşam 20:00</text></g>
+ </svg>''',
+ 'iys': '''<svg class="ms-art" viewBox="0 0 320 180" role="img" aria-label="İletişim onayları İleti Yönetim Sistemi ile eşitleniyor">
+  <rect x="18" y="26" width="118" height="128" rx="14" class="ms-soft"/><text x="30" y="48" font-size="11" font-weight="700" fill="#1f2a44">Onaylar</text>
+  <g font-size="9" fill="#1f2a44"><text x="30" y="74">SMS</text><text x="30" y="102">Arama</text><text x="30" y="130">E-posta</text></g>
+  <g><rect x="92" y="64" width="30" height="14" rx="7" class="ms-g"/><circle cx="115" cy="71" r="5" fill="#fff"/><rect x="92" y="92" width="30" height="14" rx="7" class="ms-g"/><circle cx="115" cy="99" r="5" fill="#fff"/><rect x="92" y="120" width="30" height="14" rx="7" fill="#cbd5e1"/><circle cx="99" cy="127" r="5" fill="#fff"/></g>
+  <path d="M146 90h60" stroke="#cbd5e1" stroke-width="3" stroke-dasharray="6 6"/>
+  <g class="ms-move" style="--dx:48px"><rect x="146" y="82" width="16" height="16" rx="4" class="ms-a"/></g>
+  <g class="ms-spin" style="transform-origin:258px 90px"><circle cx="258" cy="90" r="44" fill="none" stroke="#1aa6b7" stroke-width="5" stroke-dasharray="40 20"/></g>
+  <circle cx="258" cy="90" r="32" class="ms-a"/><text x="258" y="96" text-anchor="middle" font-size="16" font-weight="800" fill="#fff">İYS</text>
+ </svg>''',
+ 'api': '''<svg class="ms-art" viewBox="0 0 320 180" role="img" aria-label="Açık API ile veriler okunuyor, webhook ile olaylar anında iletiliyor">
+  <rect x="16" y="20" width="150" height="140" rx="14" fill="#1f2a44"/>
+  <g font-family="ui-monospace,monospace" font-size="9"><text x="28" y="42" fill="#7dd3fc">GET /v1/appointments</text><text x="28" y="60" fill="#cbd5e1">{</text><text x="40" y="76" fill="#fde68a">"patient": "Pamuk",</text><text x="40" y="92" fill="#fde68a">"time": "10:30",</text><text x="40" y="108" fill="#86efac">"status": "ok"</text><text x="28" y="124" fill="#cbd5e1">}</text></g>
+  <g class="ms-blink"><rect x="28" y="134" width="6" height="12" fill="#86efac"/></g>
+  <path d="M176 60h50M176 120h50" stroke="#cbd5e1" stroke-width="3" stroke-dasharray="5 5"/>
+  <g class="ms-move" style="--dx:40px"><circle cx="180" cy="60" r="6" class="ms-b"/></g><g class="ms-move" style="--dx:40px;animation-delay:1.3s"><circle cx="180" cy="120" r="6" class="ms-c"/></g>
+  <rect x="234" y="38" width="70" height="44" rx="10" class="ms-soft"/><text x="269" y="64" text-anchor="middle" font-size="10" font-weight="700" fill="#1f2a44">Muhasebe</text>
+  <rect x="234" y="98" width="70" height="44" rx="10" class="ms-soft"/><text x="269" y="118" text-anchor="middle" font-size="10" font-weight="700" fill="#1f2a44">Webhook</text><text x="269" y="132" text-anchor="middle" font-size="8" fill="#0f7a50">imzalı</text>
+ </svg>''',
+ 'dues': '''<svg class="ms-art" viewBox="0 0 320 180" role="img" aria-label="Senet, çek ve gider vadeleri takvimde izleniyor">
+  <rect x="16" y="18" width="170" height="144" rx="14" class="ms-soft"/>
+  <rect x="16" y="18" width="170" height="30" rx="14" class="ms-a"/><text x="30" y="38" font-size="11" font-weight="700" fill="#fff">Aralık · vadeler</text>
+  <g fill="#e2e8f0"><rect x="28" y="58" width="26" height="20" rx="5"/><rect x="60" y="58" width="26" height="20" rx="5"/><rect x="92" y="58" width="26" height="20" rx="5"/><rect x="124" y="58" width="26" height="20" rx="5"/><rect x="28" y="84" width="26" height="20" rx="5"/><rect x="92" y="84" width="26" height="20" rx="5"/><rect x="124" y="84" width="26" height="20" rx="5"/><rect x="28" y="110" width="26" height="20" rx="5"/><rect x="60" y="110" width="26" height="20" rx="5"/><rect x="92" y="110" width="26" height="20" rx="5"/><rect x="28" y="136" width="26" height="20" rx="5"/><rect x="60" y="136" width="26" height="20" rx="5"/><rect x="92" y="136" width="26" height="20" rx="5"/><rect x="124" y="136" width="26" height="20" rx="5"/></g>
+  <g class="ms-pulse"><rect x="60" y="84" width="26" height="20" rx="5" class="ms-c"/></g><rect x="124" y="110" width="26" height="20" rx="5" class="ms-g"/>
+  <g class="ms-slide"><rect x="198" y="30" width="108" height="50" rx="12" fill="#fff"/><text x="210" y="50" font-size="9" font-weight="700" fill="#1f2a44">Senet · 3/6</text><text x="210" y="68" font-size="11" font-weight="800" fill="#eb6834">₺4.500 yarın</text></g>
+  <g class="ms-slide" style="animation-delay:.8s"><rect x="198" y="96" width="108" height="50" rx="12" fill="#fff"/><text x="210" y="116" font-size="9" font-weight="700" fill="#1f2a44">Tedarikçi faturası</text><text x="210" y="134" font-size="11" font-weight="800" fill="#0f7a50">₺12.800 ödendi</text></g>
+ </svg>''',
+ 'domain': '''<svg class="ms-art" viewBox="0 0 320 180" role="img" aria-label="Kliniğin web sitesi kendi alan adında güvenli bağlantıyla yayında">
+  <rect x="20" y="18" width="280" height="144" rx="14" class="ms-soft"/>
+  <rect x="20" y="18" width="280" height="30" rx="14" fill="#1f2a44"/><circle cx="36" cy="33" r="4" fill="#eb6834"/><circle cx="50" cy="33" r="4" fill="#ffd166"/><circle cx="64" cy="33" r="4" fill="#1baf7a"/>
+  <rect x="80" y="25" width="200" height="16" rx="8" fill="#fff"/><path d="M90 31a3 3 0 0 1 6 0v2h-6z" fill="none" stroke="#1baf7a" stroke-width="1.6"/><rect x="88" y="33" width="10" height="6" rx="1.5" class="ms-g"/>
+  <g class="ms-type"><text x="104" y="37" font-size="9" font-weight="700" fill="#1f2a44">www.patiklinik.com</text></g>
+  <rect x="36" y="62" width="130" height="14" rx="7" class="ms-a"/><rect x="36" y="84" width="104" height="8" rx="4" fill="#cbd5e1"/><rect x="36" y="98" width="116" height="8" rx="4" fill="#cbd5e1"/>
+  <g class="ms-stamp"><rect x="36" y="118" width="90" height="26" rx="13" class="ms-c"/><text x="81" y="135" text-anchor="middle" font-size="9" font-weight="700" fill="#fff">Randevu al</text></g>
+  <g class="ms-float"><circle cx="238" cy="104" r="40" class="ms-b" opacity=".9"/><path d="M216 112c6-10 16-12 22-8 6-4 16-2 22 8-6 8-38 8-44 0z" fill="#fff"/><circle cx="224" cy="92" r="5" fill="#fff"/><circle cx="252" cy="92" r="5" fill="#fff"/><circle cx="232" cy="82" r="4.5" fill="#fff"/><circle cx="244" cy="82" r="4.5" fill="#fff"/></g>
+ </svg>''',
+}
+
+FEATURES_CV = [
+ ('/platform/ozellikler/yil-ozeti', 'yearreview', 'Klinik', 'Yıl Özeti',
+  'Kliniğinizin yılı muayene, aşı, yeni hasta ve ciro rakamlarıyla sesli, görselli, tam ekran bir hikâyeye dönüşür; her yıl kendi verinizle yenilenir.',
+  'Bir yılın emeği tek bir hikâyede', ['Yalnız kendi kliniğinizin verisiyle hazırlanır; şubeler ve kedi-köpek ile büyükbaş bölümleri ayrı ayrı gösterilir.', 'Anlaşılır bir kadın sesiyle sesli ya da sessiz izlenir; başta ve sonda logo, yılın öne çıkan anları ve yenilikler yer alır.', 'Sondaki “Yenilikler hakkında bilgi al” düğmesiyle talebiniz bize ulaşır; ekibimiz sizi arayarak bilgi verir.']),
+ ('/platform/ozellikler/ozel-gun-temalari', 'festive', 'Klinik', 'Özel gün ve hafta temaları',
+  'Klinik Nabzı ekranı yılbaşı, bayramlar, Dünya Hayvanları Koruma Günü ve Veteriner Hekimler Günü gibi özel günlerde kendiliğinden temalanır.',
+  'Ekranınız takvimle birlikte değişir', ['Takvim, kullandığınız dile göre ilgili ülkenin resmî ve dinî bayramlarını, özel gün ve haftalarını izler.', 'Aynı gün birden çok özel gün varsa yalnız biri gösterilir; temalar birbirine karışmaz ve gün bitince kendiliğinden kalkar.', 'Kedi-köpek, büyükbaş ve iki bölümü birlikte kullanan paketlerin hepsinde, tüm şubelerde aynı şekilde çalışır.']),
+ ('/platform/ozellikler/ureme-protokolleri', 'synch', 'Büyükbaş', 'Senkronizasyon ve üreme protokolleri',
+  'Ovsynch, Presynch, CIDR ve kulak implantı protokollerini hayvana ya da gruba başlatın; her uygulama günü takvime ve hatırlatmalara kendiliğinden düşer.',
+  'Doğru gün, doğru uygulama', ['Hazır protokoller ve kendi protokolünüz: her adımın günü, ilacı ve saati bir kez tanımlanır, sonra tek dokunuşla uygulanır.', 'Kulak implantının takılma ve çıkarılma günleri izlenir; çıkarılmayan implant için uyarı verilir.', 'Uygulamalar hayvan kartına, iş listesine ve tohumlama kaydına bağlanır; gebelik kontrol günü de kendiliğinden planlanır.']),
+ ('/platform/ozellikler/guzergah-hekim-cagir', 'farmroute', 'Büyükbaş', 'Güzergah takvimi, Hekim Çağır ve gerçek yol rotası',
+  'Günün işletme ziyaretleri gerçek yol mesafesine göre sıralanır; çiftçi “Hekim Çağır” ile talep açar, hekim yola çıkınca ve yaklaşınca bildirim alır.',
+  'Sahada daha az yol, daha çok hasta', ['Rota kuş uçuşu değil, gerçek karayolu mesafe ve süresiyle hesaplanır; sıra tek dokunuşla en kısa yola göre düzenlenir.', 'Güzergah takviminde gün gün işletme ziyaretleri, acil çağrılar ve tekrarlayan ziyaretler birlikte görünür.', 'Hekim yola çıktığında ve işletmeye yaklaştığında çiftçiye bildirim gider; ziyaret sonunda fiş ve kayıtlar aynı karttan girilir.']),
+ ('/platform/ozellikler/siramatik', 'queue', 'Klinik', 'Sıramatik',
+  'Bekleme salonundaki hastalar sıra numarası alır; hekim tek dokunuşla çağırır, numara ve oda televizyon ekranında sesli duyurulur.',
+  'Kalabalık salon, düzenli sıra', ['Gelen hasta randevulu veya randevusuz olarak sıraya eklenir; bekleme süresi canlı izlenir.', 'Salondaki herhangi bir televizyon veya tablet, bir bağlantıyla çağrı ekranına dönüşür; ek cihaz gerekmez.', 'Her şubenin sırası ayrıdır; günün ortalama bekleme süresi ekranda izlenir.']),
+ ('/platform/ozellikler/asi-paketleri', 'vpack', 'Klinik', 'Aşı paketleri',
+  'Yavru aşı serisi veya yıllık aşı paketini peşin satın; her uygulamada paketten bir doz düşer, kalan doz hasta kartında görünür.',
+  'Peşin satış, şeffaf takip', ['Paket içeriği, doz sayısı ve fiyatı bir kez tanımlanır; satış formunda tek seçimle satılır.', 'Aşı yapıldığında doz paketten düşer, ikinci kez ücret alınmaz; kalan doz ve sonraki aşı tarihi hasta kartında görünür.', 'Satılan paketler ve kalan dozlar paket ekranında ve patron ekranında ayrı izlenir.']),
+ ('/platform/ozellikler/coklu-kasa', 'cashbox', 'İşletme', 'Çoklu kasa ve gün sonu',
+  'Nakit, POS ve banka kasalarını ayrı tutun; kasalar arası aktarım yapın, günü sayım farkıyla birlikte kapatın.',
+  'Her kuruş yerli yerinde', ['Her şubenin kasaları ayrıdır; tahsilat ve giderler seçilen kasaya kendiliğinden işlenir.', 'Gün sonu sayımında beklenen ve sayılan tutar karşılaştırılır; fark açıklamasıyla kayıt altına alınır.', 'Kasa raporu gün, hafta ve ay olarak, kasaya ve tahsilat yöntemine göre ayrıntılı görünür.']),
+ ('/platform/ozellikler/insan-kaynaklari', 'hr', 'Ekip', 'İnsan kaynakları: izin, vardiya, mesai',
+  'Personel izin talebini uygulamadan gönderir; yönetici onaylar veya reddeder. Vardiya planı ve fazla mesai aynı ekranda.',
+  'Ekip planı tek bakışta', ['İzin talebi gelince bayi yöneticisine ve şube yöneticisine zil ve telefon bildirimi gider; karar personele bildirilir.', 'Haftalık vardiya planı şube şube hazırlanır; çakışan izin ve vardiya uyarı verir.', 'Kalan izin günleri ve fazla mesai personel bazında izlenir.']),
+ ('/platform/ozellikler/patron-ekrani', 'boss', 'İşletme', 'Patron ekranı ve günlük rapor e-postası',
+  'Tahsilat, muayene, aşı, alacak, gider ve stok uyarıları tek ekranda; her akşam günün özeti şube şube e-postanıza gelir.',
+  'Kliniğe uğramadan kliniği bilin', ['Bugün, bu hafta ve bu ay; tüm şubeler toplu ya da seçilen şube ayrı görünür.', 'Günlük rapor e-postasının saati ve açık-kapalı durumu sizin elinizde; önemli uyarılar her zaman iletilir.', 'Ciro ve kâr tüm raporlarla aynı hesap tanımına dayanır; rakamlar birbirini tutar.']),
+ ('/platform/ozellikler/iys-onaylari', 'iys', 'İletişim', 'İYS onay yönetimi',
+  'Hasta sahiplerinin SMS, arama ve e-posta izinleri İleti Yönetim Sistemi ile eşitlenir; izni olmayan kişiye ticari ileti gönderilmez.',
+  'Yasal uyum kendiliğinden', ['Onay formu, KVKK metni ve imza ile alınan izinler İYS bildirimine hazır hâle gelir.', 'İYS’de geri çekilen izin VetZimo’ya da yansır; kampanya gönderiminde bu kişiler kendiliğinden atlanır.', 'Bilgilendirme mesajları (randevu, aşı hatırlatması) ticari iletiden ayrı tutulur.']),
+ ('/platform/ozellikler/acik-api-webhook', 'api', 'Entegrasyon', 'Açık API ve webhook',
+  'Randevu, hasta, satış ve stok verilerini kendi yazılımlarınıza salt okunur API ile aktarın; yeni kayıtlar webhook ile anında bildirilsin.',
+  'Verileriniz sizin sisteminizle konuşsun', ['Her anahtar yalnız seçilen kapsamları okur; istek sınırı ve son kullanım tarihi tanımlanır.', 'Webhook iletileri imzalıdır; teslim edilemeyen ileti yeniden denenir ve kayıt defterinde görünür.', 'Anahtar oluşturma yalnız bayi yöneticisindedir; erişim kayıtları tarih ve IP ile izlenir.']),
+ ('/platform/ozellikler/alacak-gider-vadeleri', 'dues', 'İşletme', 'Alacaklar ve gider vadeleri',
+  'Senet, çek ve ileri tarihli ödemeleri satış formunda tanımlayın; tedarikçi faturaları ve giderlerin vadeleriyle birlikte tek yerden izleyin.',
+  'Vadesi kaçan ödeme kalmaz', ['Taksitli senet planı tek adımda oluşur; tahsil edilen taksit kasaya ve müşteri bakiyesine işlenir.', 'Vadesi yaklaşan alacak ve giderler için 24 saat önce bildirim ve e-posta gönderilir.', 'Kedi-köpek ve büyükbaş satışlarında aynı şekilde çalışır; alacak yaşlandırma raporu hazırdır.']),
+ ('/platform/ozellikler/ozel-alan-adi', 'domain', 'Web', 'Kendi alan adınızla web sitesi',
+  'VetZimo ile hazırladığınız klinik web sitesini kendi alan adınızda yayınlayın; güvenli bağlantı ve yönlendirmeler hazır gelir.',
+  'Kliniğiniz kendi adresinde', ['Alan adı talebi panelden gönderilir; yayına alındığında eski VetZimo adresi yeni adrese kalıcı olarak yönlenir.', 'Online randevu, iletişim formu, ilanlar ve ekip sayfası yeni adreste aynen çalışır.', 'Eski adres kalıcı olarak yönlendiği için arama motorlarındaki görünürlüğünüz korunur.']),
+]
+
+ART_NEW.update(ART_CV)
+FEATURES_NEW[:0] = FEATURES_CV
+
 # ───────────────────────── Karşılaştırma ─────────────────────────
 # Program anahtarları yalnız bu dosyada iç kullanımdır; sayfada hiçbir yerde ad geçmez.
 PROGRAMS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10']
@@ -149,6 +319,7 @@ ROWS = [
   ('Gebelik ve doğum takip cetveli', set()),
   ('Kronik hastalık takibi ve bakım koçu', set()),
   ('Klinik hesaplayıcılar: doz, infüzyon ve sıvı', set()),
+  ('Yıl Özeti: sesli ve görselli klinik yıl hikâyesi', set()),
  ]),
  ('Yapay zekâ', [
   ('Yapay zekâ klinik asistanı', {'p1', 'p2', 'p4'}),
@@ -185,6 +356,7 @@ ROWS = [
   ('İş takibi panosu', {'p1'}),
   ('Ekip profilleri, prim raporu ve ödüller', set()),
   ('Büyükbaş, koyun ve keçi hekimliği', {'p3', 'p5', 'p9'}),
+  ('Saha güzergahı, gerçek yol rotası ve Hekim Çağır', set()),
  ]),
  ('Altyapı', [
   ('Bulut tabanlı, kurulumsuz kullanım', {'p1', 'p2', 'p6'}),
