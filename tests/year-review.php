@@ -61,6 +61,6 @@ foreach ($procs as $p) { $out = trim(stream_get_contents($p)); pclose($p); if ($
 $index = file_get_contents($root.'/public/index.php');
 if (!str_contains($index, "isset(\$_GET['year'])") || !str_contains($index, "strncmp((string)\$row['updated'],\$year,4)===0")) { echo "HATA: releases yıl filtresi\n"; $fail++; }
 $app = file_get_contents($root.'/public/app.js');
-if (substr_count($app, 'tt==="overview"&&vzYr(e)') !== 1 || substr_count($app, 'import("./year-review.js?v=2")') !== 1 || substr_count($app, 'sub||vzYr(root.querySelector(".lv"),"lv")') !== 1) { echo "HATA: Genel Bakış bağlantısı\n"; $fail++; }
+if (substr_count($app, 'tt==="overview"&&vzYr(e)') !== 1 || substr_count($app, 'import("./year-review.js?v=3")') !== 1 || substr_count($app, 'sub||vzYr(root.querySelector(".lv"),"lv")') !== 1) { echo "HATA: Genel Bakış bağlantısı\n"; $fail++; }
 if ($fail) exit(1);
 echo "year-review: TAMAM\n";

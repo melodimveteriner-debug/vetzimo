@@ -46,7 +46,8 @@ function hijriAll(y, m, d) { const k = ['h', y, m, d].join('|'); if (k in calCac
 const fixed = (m, d, len = 1, before = 0) => y => { const s = iso(y, m, d); return [addDays(s, -before), addDays(s, len - 1)]; };
 
 // ===== Metin yardımcıları =====
-const CLOSE = { tr: 'Bu dönem gizle', en: 'Hide for now', de: 'Ausblenden', fr: 'Masquer', es: 'Ocultar', it: 'Nascondi', pt: 'Ocultar', nl: 'Verbergen', ru: 'Скрыть', ja: '非表示', ko: '숨기기', zh: '隐藏', id: 'Sembunyikan', fa: 'پنهان کن' };
+const CLOSE = { tr: 'Küçült', en: 'Minimize', de: 'Minimieren', fr: 'Réduire', es: 'Minimizar', it: 'Riduci', pt: 'Minimizar', nl: 'Minimaliseren', ru: 'Свернуть', ja: '最小化', ko: '최소화', zh: '最小化', id: 'Perkecil', fa: 'کوچک کن' };
+const OPEN = { tr: 'Temayı aç', en: 'Show theme', de: 'Thema anzeigen', fr: 'Afficher le thème', es: 'Mostrar tema', it: 'Mostra tema', pt: 'Mostrar tema', nl: 'Thema tonen', ru: 'Показать тему', ja: 'テーマを表示', ko: '테마 보기', zh: '显示主题', id: 'Tampilkan tema', fa: 'نمایش تم' };
 const ordTR = n => `${n}.`;
 
 // ===== Kurallar =====
@@ -567,7 +568,9 @@ export async function mountFestive(hero, opts = {}) {
   if (!hero || hero.querySelector('.hn-fest')) return null;
   const today = (window.__vzFestDate || opts.today || new Date().toISOString().slice(0, 10)).slice(0, 10), lang = opts.lang || langOf();
   const t = pickTheme(today, lang); if (!t) return null;
-  try { if (localStorage.getItem(hideKey(opts.scope || '', t))) return null; } catch { }
+  let off = false; try { off = !!localStorage.getItem(hideKey(opts.scope || '', t)); } catch { }
+  if (off) { miniFestive(hero, t, lang, opts); return t; }
+  hero.querySelector('.hf-mini')?.remove();
   const svg = await art(t); if (!hero.isConnected || hero.querySelector('.hn-fest')) return null;
   seed = 11 + today.length; const fx = fxHTML(t.fx);
   const rtl = lang === 'fa';
@@ -575,10 +578,27 @@ export async function mountFestive(hero, opts = {}) {
   hero.insertAdjacentHTML('afterbegin', `<div class="hf-fx" aria-hidden="true">${fx}${t.art === 'newyear' ? `<span class="hf-fly"><svg viewBox="0 0 120 40" fill="#fde68a" color="#fde68a"><g transform="translate(0 12)">${SLEIGH}</g><g transform="translate(44 4)">${REINDEER}</g><g transform="translate(80 0)">${REINDEER}</g></svg></span>` : ''}</div>`);
   hero.insertAdjacentHTML('beforeend', `<section class="hn-fest" data-fest="${esc(t.id)}" data-ui-preserve lang="${lang}"${rtl ? ' dir="rtl"' : ''} aria-label="${esc(t.title)}">
     <div class="hf-msg"><strong class="hf-title">${esc(t.title)}</strong><p>${esc(t.msg)}</p>${t.tag ? `<span class="hf-tag">${esc(t.tag)}</span>` : ''}</div>
-    <div class="hf-art">${svg}</div><button type="button" class="hf-x" data-hf-hide title="${esc(CLOSE[lang] || CLOSE.en)}" aria-label="${esc(CLOSE[lang] || CLOSE.en)}">×</button></section>`);
+    <div class="hf-art">${svg}</div><button type="button" class="hf-x" data-hf-hide title="${esc(CLOSE[lang] || CLOSE.en)}" aria-label="${esc(CLOSE[lang] || CLOSE.en)}">−</button></section>`);
   hero.querySelector('[data-hf-hide]')?.addEventListener('click', () => {
     try { localStorage.setItem(hideKey(opts.scope || '', t), '1'); } catch { }
     hero.querySelector('.hn-fest')?.remove(); hero.querySelector('.hf-fx')?.remove(); hero.classList.remove('hf-on', 'hf-' + t.kind);
+    miniFestive(hero, t, lang, opts)?.querySelector('button')?.focus({ preventScroll: true });
   });
   return t;
+}
+
+// Küçültülen tema: Klinik Nabzı içinde küçük "+ tema adı" düğmesi; tıklanınca tema yeniden açılır.
+function miniFestive(hero, t, lang, opts) {
+  if (!hero.isConnected) return null;
+  if (hero.querySelector('.hf-mini')) return hero.querySelector('.hf-mini');
+  const rtl = lang === 'fa', label = OPEN[lang] || OPEN.en;
+  hero.insertAdjacentHTML('beforeend', `<div class="hf-mini" data-ui-preserve lang="${lang}"${rtl ? ' dir="rtl"' : ''}><button type="button" data-hf-show title="${esc(label)}" aria-label="${esc(label)}: ${esc(t.title)}"><span aria-hidden="true">+</span>${esc(t.title)}</button></div>`);
+  const box = hero.querySelector('.hf-mini');
+  box.querySelector('[data-hf-show]').addEventListener('click', async () => {
+    try { localStorage.removeItem(hideKey(opts.scope || '', t)); } catch { }
+    box.remove();
+    await mountFestive(hero, opts);
+    hero.querySelector('[data-hf-hide]')?.focus({ preventScroll: true });
+  });
+  return box;
 }

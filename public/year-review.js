@@ -252,7 +252,9 @@ function hidden(api, year) { try { return localStorage.getItem(storeKey(api, yea
 /** Genel Bakış afişi. root = ana içerik; aynı afiş iki kez eklenmez. */
 export function mountYearBanner(root, api, opts = {}) {
   const per = opts.season || season();
-  if (!root || !per || root.querySelector(".yr-banner") || hidden(api, per.year)) return null;
+  if (!root || !per || root.querySelector(".yr-banner")) return null;
+  if (hidden(api, per.year)) return mountYearMini(root, api, opts, per);
+  root.querySelector(".yr-mini")?.remove();
   const T = api.tr;
   const el = document.createElement("section");
   el.className = "yr-banner" + (seg(api) === "lv" ? " yr-banner-lv" : "");
@@ -278,13 +280,45 @@ export function mountYearBanner(root, api, opts = {}) {
     if (b.dataset.yr === "hide") {
       try { localStorage.setItem(storeKey(api, per.year), "1"); } catch {}
       el.classList.add("yr-out");
-      setTimeout(() => el.remove(), RM ? 0 : 380);
+      setTimeout(() => { el.remove(); mountYearMini(root, api, opts, per); }, RM ? 0 : 380);
       return;
     }
     openYearStory(api, {season: per, sound: b.dataset.yr === "sound", opener: b});
   });
   const anchor = opts.after || root.querySelector(".clinic-urgent");
   anchor ? anchor.after(el) : root.prepend(el);
+  return el;
+}
+
+/** Gizlenen afişin yerine Klinik Nabzı'nın hemen üstünde küçük "Yıl özetiniz" bağlantısı; tıklanınca afiş geri gelir. */
+const PULSE = "[data-hn], .lv-hero";
+function mountYearMini(root, api, opts, per) {
+  if (root.querySelector(".yr-mini")) return root.querySelector(".yr-mini");
+  const T = api.tr;
+  const el = document.createElement("div");
+  el.className = "yr-mini" + (seg(api) === "lv" ? " yr-mini-lv" : "");
+  el.innerHTML = `<button type="button" data-yr-mini aria-label="${esc(un(T("Yıl özetiniz")))} ${esc(per.year)}">${ic("sparkle", 14)}<span>${T("Yıl özetiniz")}</span><b>${esc(per.year)}</b>${ic("play", 12)}</button>`;
+  const place = () => {
+    const pulse = root.querySelector(PULSE);
+    if (pulse) { pulse.before(el); return true; }
+    if (!el.isConnected) { const a = opts.after || root.querySelector(".clinic-urgent"); a ? a.after(el) : root.prepend(el); }
+    return false;
+  };
+  if (!place()) {
+    // Klinik Nabzı sonradan çizilirse bağlantı onun üstüne taşınır (en çok 15 sn izlenir).
+    const mo = new MutationObserver(() => { if (!el.isConnected || place()) mo.disconnect(); });
+    mo.observe(root, {childList: true, subtree: true});
+    setTimeout(() => mo.disconnect(), 15000);
+  }
+  el.querySelector("[data-yr-mini]").addEventListener("click", () => {
+    try { localStorage.removeItem(storeKey(api, per.year)); } catch {}
+    const at = el.previousElementSibling, parent = el.parentNode;
+    el.remove();
+    const banner = mountYearBanner(root, api, {...opts, season: per, after: at || opts.after});
+    if (banner && parent && !at) parent.prepend(banner);
+    banner?.scrollIntoView({behavior: RM ? "auto" : "smooth", block: "nearest"});
+    banner?.querySelector(".yr-b-play")?.focus({preventScroll: true});
+  });
   return el;
 }
 

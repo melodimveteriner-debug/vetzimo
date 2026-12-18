@@ -363,7 +363,7 @@ ROWS = [
   ('iOS, Android ve masaüstü uygulamaları', {'p1', 'p3'}),
   ('14 dilde arayüz', set()),
   ('Uygulama içi eğitim rehberi', {'p2', 'p3'}),
-  ('Ücretsiz başlangıç paketi', {'p7'}),
+  ('Ücretsiz deneme veya demo sürümü', ALL),
  ]),
 ]
 
